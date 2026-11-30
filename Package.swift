@@ -13,7 +13,7 @@ let package = Package(
         .package(path: "Vendor/SwiftTerm"),
         .package(
             url: "https://github.com/jedisct1/swift-sodium.git",
-            exact: "0.11.0"
+            exact: "0.12.0"
         ),
         .package(
             url: "https://github.com/sparkle-project/Sparkle.git",
