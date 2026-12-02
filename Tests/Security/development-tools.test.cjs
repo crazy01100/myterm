@@ -63,3 +63,47 @@ test('Google gax creates a working gRPC client with explicit local credentials',
  const response=await new Promise((resolve,reject)=>client.echo({value:'fixture'},{deadline:Date.now()+5000},(error,value)=>error?reject(error):resolve(value)));
  assert.deepEqual(response,{value:'fixture'});
 });
+
+test('node-gyp installs headers from a local Firebase CLI archive', async t => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const {execFile} = require('node:child_process');
+  const {promisify} = require('node:util');
+  const cli = createRequire(local.resolve('firebase-tools/package.json'));
+  const gyp = createRequire(local.resolve('node-gyp/package.json'));
+  const {createLocalBuildTarArchive} = cli('./lib/deploy/apphosting/util.js');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'myterm-header-roundtrip-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const header = 'headers/include/node/example.h';
+  const contents = '/* synthetic header */\n';
+  await fs.mkdir(path.dirname(path.join(root, header)), {recursive: true});
+  await fs.writeFile(path.join(root, header), contents);
+  const archive = await createLocalBuildTarArchive({backendId: 'myterm-fixture'}, root, [header]);
+  t.after(() => fs.rm(archive, {force: true}));
+  const destination = path.join(root, 'installed');
+  await promisify(execFile)(process.execPath, [
+    gyp.resolve('./bin/node-gyp.js'), 'install', process.versions.node,
+    '--tarball', archive, '--devdir', destination,
+  ]);
+  assert.equal(await fs.readFile(path.join(destination, process.versions.node, 'include/node/example.h'), 'utf8'), contents);
+});
+
+test('Firebase database and CLI WebSocket clients exchange an ordinary message', {timeout: 8000}, async t => {
+  const {once} = require('node:events');
+  const cli = createRequire(local.resolve('firebase-tools/package.json'));
+  const database = createRequire(local.resolve('@firebase/database'));
+  const {WebSocketServer} = cli('ws');
+  const server = new WebSocketServer({host: '127.0.0.1', port: 0});
+  t.after(() => {
+    for (const socket of server.clients) socket.terminate();
+    return new Promise(resolve => server.close(resolve));
+  });
+  await once(server, 'listening');
+  server.on('connection', socket => socket.on('message', bytes => socket.send(bytes.toString())));
+  const client = new (database('faye-websocket').Client)(`ws://127.0.0.1:${server.address().port}`);
+  t.after(() => client.close());
+  await once(client, 'open');
+  const received = once(client, 'message');
+  client.send('myterm-roundtrip');
+  assert.equal((await received)[0].data, 'myterm-roundtrip');
+});

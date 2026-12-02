@@ -14,6 +14,19 @@ class AuditPolicyTests(unittest.TestCase):
         self.assertFalse(a.affected('2.1.9','>= 2.2.0, <= 2.9.5'))
     def test_unknown_is_not_safe(self):
         for value in ['before commit','^2.9.5','>= 2.9.5-',None]:self.assertIsNone(a.affected('2.9.6',value))
+    def test_vendor_alternative_fixed_releases_require_proven_ancestry(self):
+        def compare(endpoint):
+            if '/v' not in endpoint:
+                raise ValueError('no bare tag')
+            return {'status': 'identical' if '/v1.21.0...' in endpoint else 'diverged'}
+
+        revision = 'a' * 40
+        with patch.object(a, 'gh', side_effect=compare):
+            self.assertTrue(a.vendor_is_patched('owner/repo', revision, '1.99.5, 1.21.0'))
+            self.assertFalse(a.vendor_is_patched('owner/repo', revision, '1.99.5, 1.22.0'))
+        with patch.object(a, 'gh', side_effect=ValueError('unavailable')):
+            self.assertIsNone(a.vendor_is_patched('owner/repo', revision, '1.99.5, 1.21.0'))
+
     def test_vendor_commit_ancestry(self):
         with patch.object(a,'gh',return_value={'status':'ahead'}) as call:
             self.assertTrue(a.vendor_is_patched('owner/repo','b'*40,'Anything after '+'a'*40))

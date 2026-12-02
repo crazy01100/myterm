@@ -64,7 +64,7 @@ function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} =
       throw Error('Unexpected Firebase import path: ' + file);
     }
     const matcher = checkedPackage(createRequire(file), 'minimatch');
-    if (consumer.version !== spec.version || matcher.version !== '11.0.4') {
+    if (consumer.version !== spec.version || matcher.version !== '11.0.10') {
       throw Error('Unreviewed minimatch or consumer version for ' + spec.name);
     }
     const bytes = fs.readFileSync(file);
