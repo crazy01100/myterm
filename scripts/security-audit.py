@@ -81,6 +81,16 @@ def repository_advisories(repo):
 
 def vendor_is_patched(repo,revision,patched):
     # Compare commit ancestry against the upstream fixed release, not a fabricated Vendor version.
+    # Upstreams may list the first fixed release on each maintained branch.
+    # Only expand an exact list of release numbers. Each still needs ancestry proof.
+    if re.fullmatch(r'\d+\.\d+\.\d+(?:,\s*\d+\.\d+\.\d+)+', patched):
+        outcomes = []
+        for version in patched.split(','):
+            outcome = vendor_is_patched(repo, revision, version.strip())
+            if outcome is True:
+                return True
+            outcomes.append(outcome)
+        return None if None in outcomes else False
     commit=re.search(r'(?<![a-f0-9])[a-f0-9]{40}(?![a-f0-9])',patched)
     candidates=[commit[0]] if commit else [patched,'v'+patched]
     for tag in candidates:

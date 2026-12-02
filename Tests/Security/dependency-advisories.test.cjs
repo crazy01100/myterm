@@ -13,9 +13,10 @@ const consumers=[cli,glob,readdir,hosting];
 const lock=local('./package-lock.json');
 const bracePaths=Object.keys(lock.packages).filter(p=>p.endsWith('/brace-expansion')).map(p=>local.resolve('./'+p));
 test('all installed brace branches preserve normal patterns',()=>{
- assert.equal(cli('glob/package.json').version,'14.0.3');
+ assert.equal(cli('glob/package.json').version,'14.0.7');
+ assert.equal(cli('cross-spawn/package.json').version,'7.1.2');
  const used=new Set(consumers.map(consumer=>{
-  assert.equal(consumer('minimatch/package.json').version,'11.0.4');
+  assert.equal(consumer('minimatch/package.json').version,'11.0.10');
   return createRequire(consumer.resolve('minimatch')).resolve('brace-expansion');
  }));
  assert.deepEqual(new Set(bracePaths),used);

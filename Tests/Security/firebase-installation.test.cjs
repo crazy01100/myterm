@@ -13,7 +13,7 @@ function fixture(t, {prepared = true} = {}) {
   const manifest = {devDependencies:{'firebase-tools':'15.37.0','@firebase/rules-unit-testing':'6.0.0'}};
   const lock = {packages:{'':manifest}};
   write('package.json',manifest);
-  for(const [name,version] of Object.entries({'firebase-tools':'15.37.0','@firebase/rules-unit-testing':'6.0.0','stream-json':'3.6.0','stream-chain':'4.2.5','csv-parse':'7.0.2','superstatic':'10.0.0','minimatch':'11.0.4'})) {
+  for(const [name,version] of Object.entries({'firebase-tools':'15.37.0','@firebase/rules-unit-testing':'6.0.0','stream-json':'3.6.0','stream-chain':'4.2.5','csv-parse':'7.0.2','superstatic':'10.0.0','minimatch':'11.0.10'})) {
     const peerDependencies = name === '@firebase/rules-unit-testing' ? {firebase:'^13.0.0'} : undefined;
     write('node_modules/'+name+'/package.json',{name,version,main:'index.js',peerDependencies});
     fs.writeFileSync(path.join(root,'node_modules',name,'index.js'),'throw Error("must not execute package code");');

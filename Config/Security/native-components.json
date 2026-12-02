@@ -1,6 +1,6 @@
 {
   "libsodium": {
     "version": "1.0.22",
-    "swiftSodiumRevision": "cfd195c76882aa9b997560ca7cb95d72fbf5db00"
+    "swiftSodiumRevision": "19d6edbb70bce36891993518cd399a043153007a"
   }
 }

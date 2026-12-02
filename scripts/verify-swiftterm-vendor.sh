@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
-revision=3219b171cacbe011635f1c1b6c47b0725ff56d3a
+revision=222bb3b8dfeeb64ebc37873f5564e5fd241fcbb5
 if [[ $# != 1 ]]; then
     echo "Usage: bash scripts/verify-swiftterm-vendor.sh /path/to/upstream-git-checkout" >&2
     exit 64
@@ -16,6 +16,13 @@ vendor="$project_dir/Vendor/SwiftTerm"
 diff <(cd "$snapshot" && find Sources/SwiftTerm -type f | LC_ALL=C sort) \
      <(cd "$vendor" && find Sources/SwiftTerm -type f | LC_ALL=C sort)
 cmp "$snapshot/LICENSE" "$vendor/LICENSE"
+tag=v1.21.0
+[[ "$(git -C "$upstream" rev-parse "$tag^{commit}")" == "$revision" ]]
+git -C "$upstream" show "$revision:Sources/SwiftTermBuildInfoGenerator/BuildInfoGenerator.swift" > "$snapshot/generator.swift"
+swiftc -parse-as-library "$snapshot/generator.swift" -o "$snapshot/generator"
+env -u SWIFTTERM_BUILD_BRANCH SWIFTTERM_BUILD_TAG="$tag" SWIFTTERM_BUILD_COMMIT="$revision" SWIFTTERM_BUILD_DIRTY=true \
+    "$snapshot/generator" "$snapshot" "$snapshot/SwiftTermBuildInfo.swift"
+cmp "$snapshot/SwiftTermBuildInfo.swift" "$vendor/Sources/SwiftTermBuildInfo.swift"
 while IFS= read -r file; do
     case "$file" in
         Sources/SwiftTerm/Mac/MacTerminalView.swift|Sources/SwiftTerm/Apple/AppleTerminalView.swift|Sources/SwiftTerm/LocalProcess.swift)

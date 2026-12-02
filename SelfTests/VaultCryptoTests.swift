@@ -230,6 +230,22 @@ do {
         nonce: Data(repeating: 0x22, count: 12),
         createdAt: fixedDate
     )
+    // Generated with swift-sodium 0.11.0 and the fixed synthetic inputs above.
+    let previousEnvelopeJSON = """
+    {
+      "authenticationTag": "o7ev3w7n/45NelJZ81TqxA==",
+      "ciphertext": "kcafqe/y/3rd726GbYo6Yko3brfrg88x4YFwVhlhS+k=",
+      "createdAt": 807811200,
+      "derivation": {"algorithm":"argon2id13","memoryLimitBytes":67108864,"operationsLimit":3,"salt":"EBESExQVFhcYGRobHB0eHw=="},
+      "formatVersion": 1, "id": "A0000000-B000-C000-D000-E00000000001",
+      "masterKeyVersion": 1, "nonce": "IiIiIiIiIiIiIiIi", "wrappingMethod": "passphrase"
+    }
+    """
+    let previousEnvelope = try JSONDecoder().decode(VaultKeyEnvelope.self, from: Data(previousEnvelopeJSON.utf8))
+    check(envelope == previousEnvelope, "fixed passphrase inputs reproduce the 0.11.0 envelope")
+    checkThrowing("the 0.11.0 passphrase envelope unwraps the original Master Key") {
+        try VaultKeyEnvelopeCrypto.openWithPassphrase(previousEnvelope, ownerUID: ownerUID, passphrase: passphrase) == masterKey
+    }
     check(envelope.derivation.algorithm == "argon2id13", "passphrase envelope records Argon2id v1.3")
     check(envelope.derivation.operationsLimit == 3, "passphrase envelope records its operations limit")
     check(
