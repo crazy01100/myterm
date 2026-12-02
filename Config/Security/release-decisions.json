@@ -229,7 +229,7 @@
     "scripts/security-release-policy.py": "f3d1c98e14dd6723473c9930f16ff70a2d1de3e27778a78889f8f51e99a00909",
     "scripts/security-ci-gate.py": "75012adc0a110c36ee8baee681c4b12f2e949269286495725a90e285aa6769cc",
     "scripts/security-sparkle-applicability.py": "5d6c24620bfc67f48cb0f51c6f0c2dc7c06310bdb880adb0b4f6245822072aa4",
-    "Config/Security/applicability/sparkle-package-update.json": "4ccff2e7f3cb6ccc2d8eab8a85716c3a7a9d921b94b59b6ba8d98cb88a4ab73b",
+    "Config/Security/applicability/sparkle-package-update.json": "a6bbb1ec3a5ce1927613ff742d4c52b0c08229b7a09a4d3eb094166d774c0663",
     "scripts/security-picomatch-applicability.py": "48ac7ece0be83674ee1c773402e9b46de6285dd95632a7f076a7aae36b57f912",
     "scripts/security-project-applicability.py": "edad20e6a129cec1c7bfb24c2c9d6dac893d6859f8b0a3864fead18b41a4aff4",
     "Config/Security/project-applicability.json": "4b8946ff069f24a2b3f5ed3d08b5fc4808ff8b3e97628b8d21717e9c72297ba2",
