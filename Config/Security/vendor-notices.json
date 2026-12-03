@@ -4519,6 +4519,18 @@
         {
           "id": "5fe38e686529aa56719f1feaf73cb74dfae6d77c0c423c218e18a978172507f4",
           "contentSHA256": "9d81f423651bc44b8239a4fb811fb60e16a91f8d6d02e0b3de856210058da7b9"
+        },
+        {
+          "id": "c52d913853fd0e778f8b323973155c93d82eb91f5dd9e1180c4c635c44eeef52",
+          "contentSHA256": "843c32d86f1cd671bb0420d9cbe96d5e87b04ec46382aa44c23ee003f27a67cb"
+        },
+        {
+          "id": "f3a0ff0cfef39f867fb7c81a91357c0aec1fb93dbd457c48508b8e2fe317d07b",
+          "contentSHA256": "e56c0d3c10fae8f9f12f4e888cb6274a8dff033dfd9d15201e3474e11f1a3a7d"
+        },
+        {
+          "id": "81cbcc13a9c61afacadabbf392886961d8fc56969a079b757569af2f1b81732a",
+          "contentSHA256": "e73635c6da428f7f7bcd4e8f5293ad05b4631fc50b6cb629869d120616722e58"
         }
       ],
       "reviewScope": "Change-detection initialization for exact project runtime and trust configuration; historical captures are not vulnerability waivers. Current package/core/native findings remain independently blocking.",
@@ -4584,6 +4596,10 @@
         {
           "id": "5d02d4931b52a6ca70368b92a46814837ceedc0ea9cc3175693cae0dbde43128",
           "contentSHA256": "fe02fdafd233da49a2d9631601406e667450efbd10765247e624d27688ad2480"
+        },
+        {
+          "id": "a240922cf530be02fada68fc82d7410d16a6c69684f1f1eb75bda96640e01328",
+          "contentSHA256": "a797db0fd8ff97ee2311a4bad28c60118c9eb567d5079e211d12ccef3b82dd58"
         }
       ],
       "reviewScope": "Release notice change-detection baseline for exact local Firebase CLI and loopback emulator policy; package advisories remain independently blocking"
@@ -4631,6 +4647,10 @@
         {
           "id": "7a8908d91ff88b6c81dd1e040b5bf43a499efe92ac9836442ebf34f17ba6c88b",
           "contentSHA256": "983ed3bb27bb9583cb82efb38719d8a3176a22fa20e8aef945fdcb2861dc82bd"
+        },
+        {
+          "id": "08005ccca34912a70b0f700c21d266c3f4dc1ae6f2138ac4c6866e166967293b",
+          "contentSHA256": "2d934b2b0e85d51f2b7ef60c7172e7370783373608d4727796adbf8cdc71f4dc"
         }
       ],
       "reviewScope": "Official changelog 46.0.5 through 50.0.2 reviewed against pinned official cryptography 50.0.2 wheels; package and native advisories still independently checked"

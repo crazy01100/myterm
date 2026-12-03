@@ -80,7 +80,7 @@
       "component": "glob",
       "scope": "development",
       "classification": "tool-availability",
-      "advisorySHA256": "c0c23041bdc9952bf30b0822fd8bf417f7c9ae86a45ae5c7e43bbd39e3885556",
+      "advisorySHA256": "4526e8101b017d13d88940b4e4c2eb1256c4d442a96f7607fca06d2ca024ed3e",
       "originVersions": {
         "project-npm-tool": [
           "13.0.6"
@@ -93,7 +93,7 @@
       "component": "glob",
       "scope": "github-actions",
       "classification": "tool-availability",
-      "advisorySHA256": "c0c23041bdc9952bf30b0822fd8bf417f7c9ae86a45ae5c7e43bbd39e3885556",
+      "advisorySHA256": "4526e8101b017d13d88940b4e4c2eb1256c4d442a96f7607fca06d2ca024ed3e",
       "originVersions": {
         "action/actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": [
           "10.5.0"
