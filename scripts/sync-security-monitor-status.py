@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Track coverage/official-notice review separately from vulnerability Issues."""
 import argparse
-import base64
 import datetime as dt
 import hashlib
 import importlib.util
@@ -12,12 +11,15 @@ import re
 import urllib.parse
 
 ROOT=Path(__file__).resolve().parents[1]
-MARKER='<!-- myterm-monitor-review:v1 -->'
 
 
 def load(name):
     spec=importlib.util.spec_from_file_location(name,ROOT/'scripts'/f'{name}.py')
     value=importlib.util.module_from_spec(spec);spec.loader.exec_module(value);return value
+
+
+monitor_state = load('security-monitor-state')
+MARKER = monitor_state.ISSUE_MARKER
 
 
 def notice_url(row):
@@ -78,9 +80,7 @@ def snapshot(report,root=ROOT):
 
 def render(state):
     fmt=load('security-issue-format');safe=fmt.safe
-    encoded=base64.urlsafe_b64encode(json.dumps(state,sort_keys=True).encode()).decode()
-    body=MARKER+'\n<!-- myterm-monitor-state:'+encoded+' -->\n'
-    body+='- **檢查時間**：'+fmt.display_time(state['checkedAt'])+'\n'
+    body='- **檢查時間**：'+fmt.display_time(state['checkedAt'])+'\n'
     body+='- **待確認覆蓋項目**：'+str(len(state['gaps']))+'\n'
     body+='- **未完成檢查**：'+str(state['operationalErrorCount'])+'\n'
     for row in state['gaps'][:50]:
@@ -102,9 +102,7 @@ def render(state):
             if row['key'] not in state.get('candidateKeys',[]):
                 body+='  本輪未列為候選，保留歷史；以當次完整報告與原 Issue 狀態判斷。\n'
         body+='\n完整觀測、歷史版本與來源環境保存在本頁狀態及監測報告；新適用證據出現時重開原 Issue。\n'
-    if len(body.encode('utf-8'))>60000:
-        raise ValueError('Monitor aggregate exceeds publication bound; nothing was dropped')
-    return body
+    return monitor_state.issue_body(state, body)
 
 
 def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
@@ -119,9 +117,7 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
     if len(managed)>1:raise ValueError('Duplicate monitor review Issues')
     issue=managed[0] if managed else None
     if issue:
-        match=re.search(r'<!-- myterm-monitor-state:([A-Za-z0-9_=+-]+) -->',issue['body'])
-        if not match:raise ValueError('Unrecognized monitor review state; preserve it')
-        old=json.loads(base64.urlsafe_b64decode(match[1]))
+        old=monitor_state.read_state(issue['body'])
         if old.get('candidates') or 'candidates' in state:
             current={r['key']:r for r in state.get('candidates',[])}
             for previous in old.get('candidates',[]):

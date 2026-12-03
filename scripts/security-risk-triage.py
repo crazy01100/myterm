@@ -6,6 +6,7 @@ never substitutes for provenance, source integrity, or mandatory stage checks.
 """
 import copy
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -173,7 +174,10 @@ def require_saved(report, api, root=ROOT):
     wanted = candidates(report, root)
     if not wanted:
         return None
-    prefix = '<!-- myterm-monitor-review:v1 -->'
+    spec = importlib.util.spec_from_file_location('monitor_state', Path(__file__).with_name('security-monitor-state.py'))
+    monitor_state = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(monitor_state)
+    prefix = monitor_state.ISSUE_MARKER
     issues = [i for i in api.pages('issues?state=open&creator=github-actions%5Bbot%5D')
               if i.get('state') == 'open' and i.get('user', {}).get('login') == 'github-actions[bot]'
               and i.get('body', '').startswith(prefix) and 'pull_request' not in i]
@@ -183,11 +187,7 @@ def require_saved(report, api, root=ROOT):
     if (issue.get('user', {}).get('login') != 'github-actions[bot]' or issue.get('state') != 'open'
             or not issue.get('body', '').startswith(prefix)):
         raise ValueError('Candidate aggregate readback changed')
-    import base64
-    match = re.search(r'<!-- myterm-monitor-state:([A-Za-z0-9_=+-]+) -->', issue['body'])
-    if not match or len(match[1]) > 900000:
-        raise ValueError('Missing bounded candidate state')
-    state = json.loads(base64.urlsafe_b64decode(match[1]))
+    state = monitor_state.read_state(issue['body'])
     if (state.get('triagePolicySHA256')!=report['riskTriage']['policySHA256']
             or state.get('candidateDigest')!=digest(candidate_payload(report))):
         raise ValueError('Candidate aggregate publication identity differs')
