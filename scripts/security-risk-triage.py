@@ -54,7 +54,7 @@ def configuration(root=ROOT):
     for n in data['preannouncements']:
         if (n.get('source') != 'node-blog' or n.get('runtime') != 'node'
                 or not re.fullmatch(r'https://nodejs\.org/en/blog/vulnerability/[a-z0-9-]+', n.get('url', ''))
-                or any(not re.fullmatch('[a-f0-9]{64}', n.get(k, '')) for k in ('id', 'contentSHA256'))
+                or any(not re.fullmatch('[a-f0-9]{64}', n.get(k, '')) for k in ('id', 'contentSHA256', 'feedSHA256', 'articleSHA256'))
                 or not re.fullmatch(r'24\.\d+\.\d+', n.get('runtimeVersion', ''))):
             raise ValueError('Invalid reviewed preannouncement')
     return data
@@ -155,10 +155,12 @@ def preannouncement(notice, report, root=ROOT):
     if not complete(report) or report.get('vendorNotices', {}).get('checksComplete') is not True:
         return False
     for row in configuration(root)['preannouncements']:
-        if all(notice.get(k) == row[k] for k in ('id', 'source', 'url', 'contentSHA256')):
-            actual = json.loads((root/'Config/Security/node-tools.json').read_text())['nodeVersion']
-            if actual != row['runtimeVersion']:
-                raise ValueError('Preannouncement runtime changed')
+        if all(notice.get(k) == row[k] for k in ('id', 'source', 'url', 'contentSHA256', 'feedSHA256', 'articleSHA256')):
+            pinned = json.loads((root/'Config/Security/node-tools.json').read_text())['nodeVersion']
+            node = report.get('runtimeAdvisories', {}).get('node', {})
+            expected = [{'origin': 'node-runtime/node', 'version': row['runtimeVersion']}]
+            if pinned != row['runtimeVersion'] or node.get('status') != 'complete' or node.get('sources') != expected:
+                raise ValueError('Reviewed preannouncement runtime evidence differs')
             return True
     return False
 

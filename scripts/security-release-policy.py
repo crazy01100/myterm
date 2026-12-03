@@ -214,6 +214,10 @@ def context(stage, version, build=None, assets=None, *, root=ROOT):
     return result
 
 
+def active_preannouncement_ids(root):
+    return {row['id'] for row in load('security-risk-triage').configuration(root)['preannouncements']}
+
+
 def classify(report, ctx, *, root=ROOT, reader=None):
     """Return a separate decision; never mutate report/findings/acceptedRisk."""
     reader = reader or (lambda path: load('security-source-review').gh_read(root, path))
@@ -262,10 +266,17 @@ def classify(report, ctx, *, root=ROOT, reader=None):
         decisions.append({'findingIndex': index, 'id': rule['id'], 'scope': rule['scope'],
                           'classification': rule['classification'], 'issueDisposition': 'retain-open',
                           'reason': 'Reviewed conditions verified; mandatory stage checks still apply'})
-    for notice in report['vendorNotices'].get('changes', []):
-        if triage is not None and load('security-risk-triage').preannouncement(notice, report, root):
-            preannouncements.append({**notice, 'classification': 'awaiting-details',
-                                     'issueDisposition': 'retain-aggregate'})
+    changes = report['vendorNotices'].get('changes', [])
+    active = active_preannouncement_ids(root)
+    if any(sum(n.get('id') == identifier for n in changes) != 1 for identifier in active):
+        raise ValueError('Missing or duplicate required preannouncement')
+    for notice in changes:
+        if notice.get('id') in active:
+            if triage is not None and load('security-risk-triage').preannouncement(notice, report, root):
+                preannouncements.append({**notice, 'classification': 'awaiting-details',
+                                         'issueDisposition': 'retain-aggregate'})
+            else:
+                unresolved_notices.append(notice)
             continue
         match = next((n for n in data['notices'] if all(notice.get(k) == n[k]
                       for k in ('id', 'source', 'url', 'contentSHA256'))), None)
