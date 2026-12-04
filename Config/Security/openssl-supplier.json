@@ -6,19 +6,19 @@
       "provider": "Ubuntu",
       "package": "libssl3t64",
       "sourcePackage": "openssl",
-      "version": "3.5.5-1ubuntu3.7",
+      "version": "3.5.5-1ubuntu3.8",
       "architecture": "amd64",
       "upstreamVersion": "3.5.5",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.7_amd64.deb",
-      "sha256": "3ff73e121f6cd4f19e80ab4329dfd914108b3936c9db3708200203a9b245b34d",
-      "size": 2368026,
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3.8_amd64.deb",
+      "sha256": "db84746b7efdaf19e9466578366e27c7510ba38cebaa44221fe3d270bbe6d67e",
+      "size": 2367892,
       "checksumSource": "https://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/binary-amd64/Packages.xz",
       "libraries": {
-        "/usr/lib/x86_64-linux-gnu/libssl.so.3": "63b47f444efa588e291e9b650a5ba2ab02f856356f2d50f13a2e477db9119e09",
-        "/usr/lib/x86_64-linux-gnu/libcrypto.so.3": "5385f0436ac2e284ba8c5fb1488874057c29c04be72dea32add832694f381e28"
+        "/usr/lib/x86_64-linux-gnu/libssl.so.3": "54623b6e74fb2349ce584c0becc90e490c8c4b14bee468b0bf45143d7f1441f0",
+        "/usr/lib/x86_64-linux-gnu/libcrypto.so.3": "d4e13113857c082b6b514a32e32e88eb160a4cfb654478f3fcb2078db8cc2622"
       },
       "changelogPath": "usr/share/doc/libssl3t64/changelog.Debian.gz",
-      "changelogSHA256": "c52a9e06f325f2e851fb5f64a042d5276403ce3beeb1544dfa0edbaa85158a54",
+      "changelogSHA256": "fddb92c739aafd6802083af469196c40ae7a459f648b02892c2269f0c9169ab7",
       "fixes": {
         "CVE-2026-14456": {
           "fixedVersion": "3.5.5-1ubuntu3.4",
