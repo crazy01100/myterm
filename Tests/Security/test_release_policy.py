@@ -54,7 +54,8 @@ def fixtures():
 class ReleaseClassificationTests(unittest.TestCase):
     def setUp(self):
         self.data, self.advisories, self.report, self.ctx = fixtures()
-        for name, value in (('policy', self.data), ('verify_sources', 'f'*64), ('action_assets', {}), ('npm_asset', {})):
+        for name, value in (('policy', self.data), ('verify_sources', 'f'*64), ('action_assets', {}), ('npm_asset', {}),
+                            ('active_preannouncement_ids', set())):
             p = patch.object(r, name, return_value=value); p.start(); self.addCleanup(p.stop)
 
     def classify(self):

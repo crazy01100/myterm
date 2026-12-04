@@ -120,6 +120,55 @@ class OfficialNoticeTests(unittest.TestCase):
                 f'<link rel="alternate" href="{urls[identifier]}"/><published>2099-01-01T00:00:00Z</published>'
                 f'<content>{body}</content></entry></feed>').encode()
 
+    def test_node_article_changes_with_unchanged_feed_and_stays_visible(self):
+        url = v.NODE_ARTICLE_URL
+        rss = f'<rss><channel><item><title>Security release</title><link>{url}</link><pubDate>today</pubDate></item></channel></rss>'.encode()
+        page = b'<html><main id="main"><p>Announcement</p></main></html>'
+        def feed(source):
+            return rss if source == 'node-blog' else self.feed(source)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cfg = root/v.CONFIG
+            cfg.parent.mkdir(parents=True)
+            node = v.entries(rss, 'node-blog')[0]
+            entries = {key: {'state': 'reviewed', 'entries': v.entries(feed(key), key)} for key in v.SOURCES}
+            cfg.write_text(json.dumps({'schemaVersion': 1, 'sources': entries}))
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': [node]}))
+            first = v.scan(root, feed, lambda _: page)
+            notice, = first['changes']
+            self.assertTrue(first['checksComplete'])
+            self.assertEqual(notice['feedSHA256'], node['contentSHA256'])
+            self.assertEqual(notice['articleSHA256'], hashlib.sha256(b'<p>Announcement</p>').hexdigest())
+            # Even an ordinary notice cursor cannot hide this active preannouncement.
+            entries['node-blog']['entries'] = [notice]
+            cfg.write_text(json.dumps({'schemaVersion': 1, 'sources': entries}))
+            self.assertEqual(v.scan(root, feed, lambda _: page)['changes'], [notice])
+            updated, = v.scan(root, feed, lambda _: page.replace(b'Announcement', b'Details'))['changes']
+            self.assertEqual(notice['feedSHA256'], updated['feedSHA256'])
+            self.assertNotEqual(notice['contentSHA256'], updated['contentSHA256'])
+
+            def offline(_):
+                raise OSError('unavailable')
+            entries['node-blog']['entries'] = [node]
+            cfg.write_text(json.dumps({'schemaVersion': 1, 'sources': entries}))
+            failed = v.scan(root, feed, offline)
+            self.assertFalse(failed['checksComplete'])
+            self.assertEqual(failed['changes'], [{'source': 'node-blog', **node}])
+            self.assertFalse(v.scan(root, self.feed, lambda _: page)['checksComplete'])
+
+    def test_official_article_requires_complete_unique_bounded_main(self):
+        body = '<p>更新</p>\n  <a href="/detail">Details</a>'
+        page = '<title>Website</title>\n<main\n id="main">' + body + '</main>'
+        self.assertEqual(v.article_digest(page.encode()), hashlib.sha256(body.encode()).hexdigest())
+        for raw in [b'<main id="main"></main>', page.split('</main>')[0].encode(),
+                    (page + page).encode(), page.replace('id="main"', 'id="content"').encode()]:
+            with self.subTest(page=raw), self.assertRaises(ValueError):
+                v.article_digest(raw)
+        with patch.object(v, 'ARTICLE_MAX_BYTES', 16), self.assertRaises(ValueError):
+            v.article_digest(page.encode())
+        with self.assertRaises(ValueError):
+            v.NoArticleRedirect().redirect_request(None, None, 302, '', {}, 'https://elsewhere.invalid/')
+
     def test_amended_notice_is_detected_without_cve_or_new_url(self):
         old = v.entries(self.feed(), 'python-blog')
         new = v.entries(self.feed(body='Correction'), 'python-blog')
@@ -145,6 +194,7 @@ class OfficialNoticeTests(unittest.TestCase):
     def test_one_unavailable_feed_retains_other_sources_and_pending_baseline_blocks(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); cfg = root/v.CONFIG; cfg.parent.mkdir(parents=True)
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': []}))
             policy = {'schemaVersion': 1, 'sources': {
                 key: {'state': 'reviewed', 'entries': v.entries(self.feed(key), key)} for key in v.SOURCES}}
             cfg.write_text(json.dumps(policy))
@@ -165,6 +215,7 @@ class OfficialNoticeTests(unittest.TestCase):
     def test_pending_cursor_cannot_suppress_unchanged_initial_notices(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);cfg=root/v.CONFIG;cfg.parent.mkdir(parents=True)
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': []}))
             policy={'schemaVersion':1,'sources':{key:{'state':'reviewed','entries':v.entries(self.feed(key),key)} for key in v.SOURCES}}
             policy['sources']['python-blog']['state']='pending'
             cfg.write_text(json.dumps(policy))
@@ -181,6 +232,7 @@ class OfficialNoticeTests(unittest.TestCase):
     def test_unknown_baseline_state_is_not_treated_as_reviewed(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);cfg=root/v.CONFIG;cfg.parent.mkdir(parents=True)
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': []}))
             cfg.write_text(json.dumps({'schemaVersion':1,'sources':{key:{'state':'accepted-by-default','entries':[]} for key in v.SOURCES}}))
             result=v.scan(root,self.feed)
             self.assertFalse(result['checksComplete'])
@@ -189,6 +241,7 @@ class OfficialNoticeTests(unittest.TestCase):
     def test_partial_review_survives_source_edits_without_hiding_new_notices(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);cfg=root/v.CONFIG;cfg.parent.mkdir(parents=True)
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': []}))
             scope=root/'scope';scope.write_bytes(b'local-only')
             policy={'schemaVersion':1,'sources':{key:{'state':'reviewed','entries':v.entries(self.feed(key),key)} for key in v.SOURCES}}
             policy['sources']['firebase-releases'].update(entries=[],sourceBindings={'scope':hashlib.sha256(scope.read_bytes()).hexdigest()})

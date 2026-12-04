@@ -66,7 +66,7 @@ class CandidateTests(unittest.TestCase):
         # preannouncements being retired after an official security release.
         self.policy['preannouncements']=[{'id':'1'*64,'source':'node-blog',
             'url':'https://nodejs.org/en/blog/vulnerability/synthetic-security-release',
-            'contentSHA256':'2'*64,'runtime':'node',
+            'contentSHA256':'2'*64,'articleSHA256':'3'*64,'feedSHA256':'4'*64,'runtime':'node',
             'runtimeVersion':json.loads((cfg/'node-tools.json').read_text())['nodeVersion']}]
         (cfg/'risk-triage.json').write_text(json.dumps(self.policy))
         f={'id':'CVE-2026-107496','component':'OpenSSL','scope':'development','version':'3.5.9',
@@ -80,6 +80,9 @@ class CandidateTests(unittest.TestCase):
                 'observedEnvironment':'ci','observedOrigins':['node-runtime/openssl'],
                 'toolchainCoverage':{'checksComplete':True},'packageMonitoring':{'queriesComplete':True},
                 'vendorNotices':{'checksComplete':True,'changes':[],'sources':[],'requiresNoticeReview':False}}
+        version = self.policy['preannouncements'][0]['runtimeVersion']
+        self.r['runtimeAdvisories'] = {'node': {'status': 'complete', 'sources': [
+            {'origin': 'node-runtime/node', 'version': version}]}}
         self.rebuild();self.api=ReadbackGitHub()
     def rebuild(self):
         f=copy.deepcopy(self.r['findings']);self.r['rawFindings']=f
@@ -229,6 +232,31 @@ class CandidateTests(unittest.TestCase):
             changed=release.classify(self.r,ctx,root=self.root)
             self.assertEqual(len(changed['unreviewedNotices']),1)
             self.assertEqual(changed['preannouncements'],[])
+    def test_article_mismatch_missing_notice_or_runtime_prevents_release_classification(self):
+        notice = copy.deepcopy(self.policy['preannouncements'][0])
+        self.r['vendorNotices'].update(changes=[notice], requiresNoticeReview=True)
+        self.rebuild()
+        ctx = {'stage': 'candidate', 'version': '1.11.1', 'build': '20261203120000',
+               'checkoutCommit': 'b'*40, 'observedEnvironment': 'ci'}
+        with patch.object(release,'verify_sources',return_value='f'*64), patch.object(release,'action_assets'), patch.object(release,'npm_asset'):
+            for field in ('articleSHA256', 'feedSHA256'):
+                changed = {**notice, field: '0'*64}
+                self.r['vendorNotices']['changes'] = [changed]
+                result = release.classify(self.r, ctx, root=self.root)
+                self.assertEqual(result['unreviewedNotices'], [changed])
+                self.assertFalse(result['preannouncements'])
+            for changes in ([], [notice, notice]):
+                self.r['vendorNotices']['changes'] = changes
+                with self.assertRaisesRegex(ValueError, 'required preannouncement'):
+                    release.classify(self.r, ctx, root=self.root)
+            self.r['vendorNotices']['changes'] = [notice]
+            self.r['runtimeAdvisories']['node']['sources'][0]['version'] = '24.0.0'
+            with self.assertRaisesRegex(ValueError, 'runtime evidence'):
+                release.classify(self.r, ctx, root=self.root)
+            self.r['vendorNotices']['checksComplete'] = False
+            with self.assertRaises(ValueError):
+                release.classify(self.r, ctx, root=self.root)
+
     def test_release_refuses_concrete_delivery_risk_even_if_candidate_before(self):
         self.promote()
         ctx={'stage':'candidate','version':'1.11.0','build':'20261112000100',

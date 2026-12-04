@@ -90,5 +90,16 @@
     }
   ],
   "projectRisks": [],
-  "preannouncements": []
+  "preannouncements": [
+    {
+      "id": "a996127784130f49b70bfddcf9ca17dd66716871353952bd00ff11ae6865a12a",
+      "source": "node-blog",
+      "url": "https://nodejs.org/en/blog/vulnerability/december-2026-security-releases",
+      "contentSHA256": "d36c53e8267f545d4f7668b1216316a848d1dccb681367cc9bcc4fbe88083361",
+      "articleSHA256": "f08fd54b1736c1f7bbfc229f0c7de4b395a97a2d3459c6ff1f09bbbd2db9dce2",
+      "runtime": "node",
+      "runtimeVersion": "24.22.3",
+      "feedSHA256": "78c9c9f1a84d0be694ae620e44dfd4f3852a775d44ca8af7dd903342caa2f1fc"
+    }
+  ]
 }

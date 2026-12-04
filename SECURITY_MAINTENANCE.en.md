@@ -74,6 +74,8 @@ Findings, raw findings and severity remain intact; riskTriage separately counts 
 
 Reviewed Node content that remains a preannouncement may be marked awaiting-details, retained for notification without automatically stopping release. Source, content and actual tool version must match exactly. New details, query failure or tool changes cannot inherit that treatment; concrete delivery risks still require assessment. Neither local notes nor GitHub Issue state authorize publication. This routing has no periodic renewal; ordinary temporary-exception rules remain unchanged.
 
+The December 9, 2026 Node security preannouncement is bound to its feed entry and the complete, unique `main#main` region of its official page, including the text and links. Issue #183 retains the notice while the release gate checks the observed Node runtime version, both fingerprints and the required queries. Changed content, a missing notice, or an unsuccessful query blocks publication pending review.
+
 ### Exact applicability of Sparkle update use
 
 `GHSA-gcjm-h3jh-p2vc` is scoped to the reviewed Sparkle 2.10.1 revision and the official MyTerm `.app` update path. Raw version matches remain; Sparkle is not labeled patched. Source evidence binds the standard build, ZIP, signing/verification entry points and official product/key. Released-App evidence independently retrieves all five official assets and verifies feed/ZIP signatures, version/Build/commit, actual Info.plist/framework identity, required signed feeds and App-only installation. A ZIP filename or HTTPS alone is insufficient; self-hosted, other products, Beta and unknown versions cannot inherit the result.

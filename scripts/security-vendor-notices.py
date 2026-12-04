@@ -2,6 +2,8 @@
 """Watch official notices that need not have a CVE or package advisory yet."""
 import datetime as dt
 import hashlib
+from html.parser import HTMLParser
+import http.client
 import importlib.util
 import json
 from pathlib import Path
@@ -21,12 +23,17 @@ SOURCES={
 }
 
 
+def https_context(root):
+    spec = importlib.util.spec_from_file_location('python_toolchain', ROOT/'scripts/python-toolchain.py')
+    trust = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trust)
+    return trust.https_context(root)
+
+
 def fetch(identifier):
     url,host=SOURCES[identifier]
-    spec=importlib.util.spec_from_file_location('python_toolchain',ROOT/'scripts/python-toolchain.py')
-    trust=importlib.util.module_from_spec(spec);spec.loader.exec_module(trust)
     request=urllib.request.Request(url,headers={'User-Agent':'MyTerm-official-notice-monitor'})
-    with urllib.request.urlopen(request,context=trust.https_context(ROOT),timeout=30) as response:
+    with urllib.request.urlopen(request,context=https_context(ROOT),timeout=30) as response:
         destination=urllib.parse.urlsplit(response.url)
         if (destination.scheme!='https' or destination.hostname!=host or destination.port not in (None,443)
                 or destination.username or destination.password):
@@ -34,6 +41,88 @@ def fetch(identifier):
         raw=response.read(4*1024*1024+1)
     if len(raw)>4*1024*1024:raise ValueError('Official feed exceeds limit')
     return raw
+
+
+# Only this official preannouncement was approved for article-level review.
+NODE_ARTICLE_URL = 'https://nodejs.org/en/blog/vulnerability/december-2026-security-releases'
+ARTICLE_MAX_BYTES = 1024 * 1024
+
+
+class MainArticle(HTMLParser):
+    """Locate the complete, unique main element in the published HTML."""
+    def __init__(self):
+        super().__init__()
+        self.start = None
+        self.end = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'main':
+            if self.start is not None or dict(attrs).get('id') != 'main':
+                raise ValueError('Ambiguous official article')
+            line, column = self.getpos()
+            self.start = (line, column + len(self.get_starttag_text()))
+
+    def handle_endtag(self, tag):
+        if tag == 'main':
+            if self.start is None or self.end is not None:
+                raise ValueError('Unexpected end of official article')
+            self.end = self.getpos()
+
+
+def article_digest(raw):
+    if len(raw) > ARTICLE_MAX_BYTES:
+        raise ValueError('Official article exceeds size limit')
+    text = raw.decode('utf-8')
+    parser = MainArticle()
+    parser.feed(text)
+    parser.close()
+    if parser.start is None or parser.end is None:
+        raise ValueError('Missing complete official article')
+    lines = text.split('\n')
+    def offset(position):
+        line, column = position
+        return sum(len(part) + 1 for part in lines[:line - 1]) + column
+    body = text[offset(parser.start):offset(parser.end)]
+    if not body.strip():
+        raise ValueError('Empty official article')
+    return hashlib.sha256(body.encode('utf-8')).hexdigest()
+
+
+def fetch_node_article(root):
+    # A moved page needs a new source review.
+    opener = urllib.request.build_opener(
+        NoArticleRedirect(),
+        urllib.request.HTTPSHandler(context=https_context(root)))
+    request = urllib.request.Request(NODE_ARTICLE_URL, headers={'User-Agent': 'MyTerm-official-notice-monitor'})
+    with opener.open(request, timeout=30) as response:
+        if response.status != 200 or response.url != NODE_ARTICLE_URL or response.headers.get_content_type() != 'text/html':
+            raise ValueError('Unexpected official article response')
+        return response.read(ARTICLE_MAX_BYTES + 1)
+
+
+class NoArticleRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('Official article must not redirect')
+
+
+def watched_node_entry(current, root):
+    rules = json.loads((root/'Config/Security/risk-triage.json').read_bytes())['preannouncements']
+    if rules == []:
+        return None
+    if len(rules) != 1 or rules[0]['url'] != NODE_ARTICLE_URL:
+        raise ValueError('Unreviewed article source')
+    matches = [row for row in current if row['url'] == NODE_ARTICLE_URL and row['id'] == rules[0]['id']]
+    if len(matches) != 1:
+        raise ValueError('Required Node preannouncement is missing')
+    return matches[0]
+
+
+def bind_article(row, raw):
+    body_sha = article_digest(raw)
+    feed_sha = row['contentSHA256']
+    row.update(articleSHA256=body_sha, feedSHA256=feed_sha,
+               contentSHA256=hashlib.sha256((feed_sha + ':' + body_sha).encode('ascii')).hexdigest())
+
 
 
 def entries(raw, identifier):
@@ -90,7 +179,7 @@ def compare(current, baseline):
     return {'changes':changes,'historyGap':bool(prior and not prior.keys()&observed.keys())}
 
 
-def scan(root=ROOT,fetcher=fetch):
+def scan(root=ROOT,fetcher=fetch,article_fetcher=fetch_node_article):
     policy=json.loads((root/CONFIG).read_text())
     if policy.get('schemaVersion')!=1 or set(policy.get('sources',{}))!=set(SOURCES):
         raise ValueError('Official notice source coverage changed')
@@ -104,7 +193,17 @@ def scan(root=ROOT,fetcher=fetch):
             # Notice cursors acknowledge content, not the entire source tree.
             # Artifact integrity and actual-version advisories are independent.
             current=entries(fetcher(identifier),identifier)
+            watched = None
+            if identifier == 'node-blog':
+                try:
+                    watched = watched_node_entry(current, root)
+                    if watched is not None:
+                        bind_article(watched, article_fetcher(root))
+                except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+                    result['errors'].append('node-blog: required preannouncement article unavailable')
             delta=compare(current,baseline['entries'])
+            if watched is not None and watched not in delta['changes']:
+                delta['changes'].append(watched)  # Keep the active preannouncement visible in #183.
             result['sources'].append({'id':identifier,'checkedAt':result['checkedAt'],'observedItems':len(current),
                                       'reviewState':baseline['state'],'historyGap':delta['historyGap'],
                                       'observedDigest':hashlib.sha256(json.dumps(
@@ -112,7 +211,7 @@ def scan(root=ROOT,fetcher=fetch):
             result['changes'].extend({'source':identifier,**row} for row in delta['changes'])
             if baseline['state']!='reviewed' or delta['historyGap']:
                 result['errors'].append(identifier+': baseline/history review required')
-        except (OSError,ValueError,KeyError,TypeError,ET.ParseError):
+        except (OSError,ValueError,KeyError,TypeError,http.client.HTTPException,ET.ParseError):
             result['errors'].append(identifier+': official feed unavailable')
     result['checksComplete']=not result['errors']
     # Initial captures are not accepted reviews, even if the feed is unchanged.

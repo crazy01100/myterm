@@ -80,7 +80,7 @@
       "component": "glob",
       "scope": "development",
       "classification": "tool-availability",
-      "advisorySHA256": "c0c23041bdc9952bf30b0822fd8bf417f7c9ae86a45ae5c7e43bbd39e3885556",
+      "advisorySHA256": "4526e8101b017d13d88940b4e4c2eb1256c4d442a96f7607fca06d2ca024ed3e",
       "originVersions": {
         "project-npm-tool": [
           "13.0.6"
@@ -93,7 +93,7 @@
       "component": "glob",
       "scope": "github-actions",
       "classification": "tool-availability",
-      "advisorySHA256": "c0c23041bdc9952bf30b0822fd8bf417f7c9ae86a45ae5c7e43bbd39e3885556",
+      "advisorySHA256": "4526e8101b017d13d88940b4e4c2eb1256c4d442a96f7607fca06d2ca024ed3e",
       "originVersions": {
         "action/actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9": [
           "10.5.0"
@@ -223,18 +223,19 @@
     "scripts/verify-public-update-site.sh": "99c8cc90e985b63dd4610fabdb47fff2476c96267ed7309eb144779e4f642d4e",
     "scripts/verify-release-assets.sh": "4571aacc5bcc79e1fc9ef9a35668a8f34073c8d8ad4d81f15f3ec9e21bfb581a",
     "scripts/verify-signed-release.py": "7c59ebf8dac63a65c62eb4012c2f7f735bdc9374a22f9c0fefda48960b37fc27",
-    "scripts/security-risk-triage.py": "459e91a640629abeb9ab817ee198f14c63603e06259ec852aa8500acd4155a1f",
+    "scripts/security-risk-triage.py": "f440b3d370b1e6c9164867f83143a5b6995427bc3abe471fbe78d58196dc0f35",
     "scripts/security-monitor-state.py": "1deb2ddb2d6a758bddad153c5a9426ead6b890965b75aad97d91025185bcacd6",
-    "Config/Security/risk-triage.json": "c2eaac7163fc81a2498d732376611f4e9cb03b4efa930bdb2974959ebd567297",
+    "Config/Security/risk-triage.json": "64efdc93436366a476b0355975bf0f8cce8b9ae81e3e94fe6a1c1f764f6d06c9",
     "scripts/security-source-review.py": "12f59878b56d3b62909ba625b3aed6c9caa3a69494ab5234574f37fb7a56e64b",
-    "scripts/security-release-policy.py": "f3d1c98e14dd6723473c9930f16ff70a2d1de3e27778a78889f8f51e99a00909",
+    "scripts/security-release-policy.py": "d34cfeea03484cd35f2eda0edc29f395bdb79af545a6594ebed453ab7b8b9600",
     "scripts/security-ci-gate.py": "75012adc0a110c36ee8baee681c4b12f2e949269286495725a90e285aa6769cc",
     "scripts/security-sparkle-applicability.py": "5d6c24620bfc67f48cb0f51c6f0c2dc7c06310bdb880adb0b4f6245822072aa4",
     "Config/Security/applicability/sparkle-package-update.json": "a6bbb1ec3a5ce1927613ff742d4c52b0c08229b7a09a4d3eb094166d774c0663",
     "scripts/security-picomatch-applicability.py": "48ac7ece0be83674ee1c773402e9b46de6285dd95632a7f076a7aae36b57f912",
     "scripts/security-project-applicability.py": "edad20e6a129cec1c7bfb24c2c9d6dac893d6859f8b0a3864fead18b41a4aff4",
     "Config/Security/project-applicability.json": "703ece54865c8aa014397ad76e5b89bc84b9c796d2468a309074cf6776c8e691",
-    "Config/Security/applicability/picomatch-build-patterns.json": "18837332d9d02a999f518bb3614ffd01489efc32a612d9bb76f0f11eb6c5d1a1"
+    "Config/Security/applicability/picomatch-build-patterns.json": "18837332d9d02a999f518bb3614ffd01489efc32a612d9bb76f0f11eb6c5d1a1",
+    "scripts/security-vendor-notices.py": "d823a3bc24c7ada8e9cc5e7f1c549271611951ddc17fdda1e87087a3f4dd933e"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",
