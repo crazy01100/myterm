@@ -72,23 +72,23 @@
       ]
     },
     {
-      "id": "actions-setup-node-949feb2413d6458794dcd2491c4babbbce0c15c1",
+      "id": "actions-setup-node-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "state": "accepted",
-      "acceptedOn": "2026-10-24",
+      "acceptedOn": "2026-12-05",
       "acceptedBy": "project maintainer",
       "kind": "action-bundle-limited-evidence",
       "component": "actions/setup-node",
-      "revision": "949feb2413d6458794dcd2491c4babbbce0c15c1",
-      "archiveSHA256": "738f1f022b9004d05770ca7d294748ef37f40f977472ce978c1f3f74aaa45e34",
-      "url": "https://codeload.github.com/actions/setup-node/tar.gz/949feb2413d6458794dcd2491c4babbbce0c15c1",
+      "revision": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "archiveSHA256": "c32737d17d12805ff388f890a43e80beceedda3108008c74e507a4998d399e42",
+      "url": "https://codeload.github.com/actions/setup-node/tar.gz/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
       "entrypoints": {
         "main": {
           "path": "dist/setup/index.js",
-          "sha256": "61462d80fd9850ceb0fd072b80777ce297f537fb2ec2d7c8d87983e80ce7e4fa"
+          "sha256": "5fa97f2955c7383c1f32b695970a57c30d9720dd6ccbfaaa7f1944eb94356eee"
         },
         "post": {
           "path": "dist/cache-save/index.js",
-          "sha256": "207a598f869d4f64eeb5a3d9e1e847472bba56120b7b12c40f35900d53fd58e4"
+          "sha256": "a85c1f56152fed83c2e0057202a681419cf8f4e67b5c480f0ce6ed2f10e954f0"
         }
       },
       "knownVulnerabilityWaiver": false,
