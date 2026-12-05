@@ -193,7 +193,7 @@
     }
   ],
   "sourceFiles": {
-    ".github/workflows/deploy-update-site.yml": "5065abc50bbe19362e878e053b7529420c13a3d37cc129875ba158ccc286e81e",
+    ".github/workflows/deploy-update-site.yml": "8ae628f59e7e648f8df56136510e4192dc92b54b1700d4f58cd8650cfe09673d",
     ".github/workflows/security-checks.yml": "3e97d3b4be46e668b0a26a44257d37cdb460a219126b71155d4acb6d83327d7b",
     ".github/workflows/security-gate.yml": "39893acebd14cbaf08428714ef91899d1205cddbc87c69b6449c592c70f44f42",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5",
@@ -233,8 +233,8 @@
     "Config/Security/applicability/sparkle-package-update.json": "a6bbb1ec3a5ce1927613ff742d4c52b0c08229b7a09a4d3eb094166d774c0663",
     "scripts/security-picomatch-applicability.py": "48ac7ece0be83674ee1c773402e9b46de6285dd95632a7f076a7aae36b57f912",
     "scripts/security-project-applicability.py": "edad20e6a129cec1c7bfb24c2c9d6dac893d6859f8b0a3864fead18b41a4aff4",
-    "Config/Security/project-applicability.json": "703ece54865c8aa014397ad76e5b89bc84b9c796d2468a309074cf6776c8e691",
-    "Config/Security/applicability/picomatch-build-patterns.json": "18837332d9d02a999f518bb3614ffd01489efc32a612d9bb76f0f11eb6c5d1a1",
+    "Config/Security/project-applicability.json": "42522d51104df7dfe2f451b722feca8a2e1d71f1f46cf21906621312e4dc6d7b",
+    "Config/Security/applicability/picomatch-build-patterns.json": "e0b800da7b9233a5c01c211b93c9c347e89ab9079629ed59d7eab2fa42fdc36f",
     "scripts/security-vendor-notices.py": "d823a3bc24c7ada8e9cc5e7f1c549271611951ddc17fdda1e87087a3f4dd933e"
   },
   "workflows": [
