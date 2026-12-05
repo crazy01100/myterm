@@ -3,9 +3,9 @@
   "kind": "reviewed-project-entry-paths",
   "reviewedCommit": "148dc15158496a3450ca7ee5c46b8ea6c3b0d7b4",
   "workflows": {
-    ".github/workflows/deploy-update-site.yml": "8ae628f59e7e648f8df56136510e4192dc92b54b1700d4f58cd8650cfe09673d",
-    ".github/workflows/security-checks.yml": "3e97d3b4be46e668b0a26a44257d37cdb460a219126b71155d4acb6d83327d7b",
-    ".github/workflows/security-gate.yml": "39893acebd14cbaf08428714ef91899d1205cddbc87c69b6449c592c70f44f42",
+    ".github/workflows/deploy-update-site.yml": "5464a5183f9b7af325afd8997af30e154cf8cd21017c896741d03592b4b0dc38",
+    ".github/workflows/security-checks.yml": "1a2bf256e3c8408c22349cf0f736112bec7e941c87108ee961f6b8a80bd9347e",
+    ".github/workflows/security-gate.yml": "7fa05d239b90f74031c4e2eefb16bf7b24a56623cb80084a7ba95ee239742818",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5"
   },
   "actions": [
@@ -18,10 +18,10 @@
     },
     {
       "repository": "actions/setup-node",
-      "revision": "949feb2413d6458794dcd2491c4babbbce0c15c1",
-      "url": "https://codeload.github.com/actions/setup-node/tar.gz/949feb2413d6458794dcd2491c4babbbce0c15c1",
-      "archiveSHA256": "738f1f022b9004d05770ca7d294748ef37f40f977472ce978c1f3f74aaa45e34",
-      "cacheFile": ".build/security-inventory-actions/actions-setup-node-949feb2413d6458794dcd2491c4babbbce0c15c1.tgz"
+      "revision": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "url": "https://codeload.github.com/actions/setup-node/tar.gz/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "archiveSHA256": "c32737d17d12805ff388f890a43e80beceedda3108008c74e507a4998d399e42",
+      "cacheFile": ".build/security-inventory-actions/actions-setup-node-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce.tgz"
     },
     {
       "repository": "actions/setup-python",
@@ -100,11 +100,11 @@
     {
       "action": "actions/setup-node",
       "entrypoint": "dist/cache-save/index.js",
-      "sha256": "207a598f869d4f64eeb5a3d9e1e847472bba56120b7b12c40f35900d53fd58e4",
+      "sha256": "a85c1f56152fed83c2e0057202a681419cf8f4e67b5c480f0ce6ed2f10e954f0",
       "undiciSurface": {
         "action": "actions/setup-node",
         "entrypoint": "dist/cache-save/index.js",
-        "sha256": "207a598f869d4f64eeb5a3d9e1e847472bba56120b7b12c40f35900d53fd58e4",
+        "sha256": "a85c1f56152fed83c2e0057202a681419cf8f4e67b5c480f0ce6ed2f10e954f0",
         "parserVersion": "8.18.0",
         "moduleCount": 233,
         "undiciEntry": "6752",
@@ -139,10 +139,10 @@
         "automaticApplicabilityGranted": false
       },
       "tlsOptionsReview": {
-        "entrypointSHA256": "207a598f869d4f64eeb5a3d9e1e847472bba56120b7b12c40f35900d53fd58e4",
+        "entrypointSHA256": "a85c1f56152fed83c2e0057202a681419cf8f4e67b5c480f0ce6ed2f10e954f0",
         "customTlsCallbackCallers": [],
         "proxyAgentCallSites": [
-          39258
+          39362
         ],
         "review": "ProxyAgent constructors pass uri, pipelining and optional proxy auth; no function-valued tls option. No external Agent consumer."
       }
@@ -150,11 +150,11 @@
     {
       "action": "actions/setup-node",
       "entrypoint": "dist/setup/index.js",
-      "sha256": "61462d80fd9850ceb0fd072b80777ce297f537fb2ec2d7c8d87983e80ce7e4fa",
+      "sha256": "5fa97f2955c7383c1f32b695970a57c30d9720dd6ccbfaaa7f1944eb94356eee",
       "undiciSurface": {
         "action": "actions/setup-node",
         "entrypoint": "dist/setup/index.js",
-        "sha256": "61462d80fd9850ceb0fd072b80777ce297f537fb2ec2d7c8d87983e80ce7e4fa",
+        "sha256": "5fa97f2955c7383c1f32b695970a57c30d9720dd6ccbfaaa7f1944eb94356eee",
         "parserVersion": "8.18.0",
         "moduleCount": 236,
         "undiciEntry": "6752",
@@ -198,11 +198,11 @@
         "automaticApplicabilityGranted": false
       },
       "tlsOptionsReview": {
-        "entrypointSHA256": "61462d80fd9850ceb0fd072b80777ce297f537fb2ec2d7c8d87983e80ce7e4fa",
+        "entrypointSHA256": "5fa97f2955c7383c1f32b695970a57c30d9720dd6ccbfaaa7f1944eb94356eee",
         "customTlsCallbackCallers": [],
         "proxyAgentCallSites": [
           643,
-          40286
+          40390
         ],
         "review": "ProxyAgent constructors pass uri, pipelining and optional proxy auth; no function-valued tls option. No external Agent consumer."
       }
@@ -479,7 +479,7 @@
         "\u516c\u544a\u8981\u6c42 processEntities=false\u3002\u5be6\u969b getSerializerOptions \u6c92\u6709\u95dc\u9589\u5b83\uff0cbuilder \u9810\u8a2d\u70ba true\uff1b\u76ee\u524d\u8a2d\u5b9a\u4e0d\u7b26\u5408\u6f0f\u6d1e\u9078\u9805\u524d\u63d0\u3002\u6b64\u7d50\u8ad6\u4e0d\u5f71\u97ff\u53e6\u4e00\u7b46 XML \u6578\u503c\u5be6\u9ad4\u89e3\u6790\u544a\u8b66\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -495,7 +495,7 @@
         "builder \u7684 __cdata \u80fd\u529b\u5b58\u5728\uff0c\u4f46\u76ee\u524d\u4e0a\u50b3\u6a94\u6848\u5167\u5bb9\u4ee5\u4e8c\u9032\u4f4d\u4e32\u6d41\u9001\u51fa\uff1bXML body \u662f\u7531 UUID\uff0f\u5340\u584a\u5e8f\u865f\u751f\u6210\u7684 block ID \u6e05\u55ae\u53ca\u56fa\u5b9a mapper \u5efa\u7acb\uff0c\u4e26\u975e\u628a\u6a94\u6848\u6587\u5b57\u653e\u9032 comment\uff0fCDATA\u3002\u6b64\u6b21\u9010\u6bb5\u78ba\u8a8d uploadStream\u3001commitBlockList \u53ca BlockLookupList\uff1b\u9650\u5b9a\u76ee\u524d Action \u7684\u4e0a\u50b3\u8def\u5f91\uff0c\u4e0d\u80fd\u8b49\u660e\u6574\u500b Azure SDK \u7684\u6240\u6709\u529f\u80fd\u5747\u4e0d\u53d7\u5f71\u97ff\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -511,7 +511,7 @@
         "\u516c\u544a\u8981\u6c42\u660e\u78ba\u628a maxEntityCount \u6216 maxEntitySize \u8a2d\u6210 0\u3002\u5be6\u969b getParserOptions \u6c92\u6709\u9019\u5169\u500b\u96f6\u503c\u8a2d\u5b9a\uff1b\u4e00\u822c entity limit \u7e5e\u904e\u516c\u544a\u53e6\u884c\u4fdd\u7559\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -524,16 +524,16 @@
     "node-explicit-version": {
       "consumer": "node-version-input",
       "conclusion": [
-        "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.1\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
+        "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.3\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
           "id": "GHSA-r4xh-jqrq-34v2",
           "scope": "github-actions",
-          "assessment": "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.1\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
+          "assessment": "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.3\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
         }
       ]
     },
@@ -543,7 +543,7 @@
         "\u56db\u4efd workflow \u7684 artifact path \u90fd\u662f\u7dad\u8b77\u8005\u5beb\u5b9a\u7684 build/ \u76f8\u5c0d\u8def\u5f91\uff0c\u6c92\u6709\u628a\u5916\u90e8 PR \u6587\u5b57\uff0f\u4f7f\u7528\u8005\u8f38\u5165\u4f5c\u70ba\u5927\u62ec\u865f\u6a21\u5f0f\u3002\u6f0f\u6d1e\u5c55\u958b\u7a0b\u5f0f\u4ecd\u5728\uff0c\u4f46\u60e1\u610f brace pattern \u7684\u524d\u63d0\u4e0d\u5728\u76ee\u524d\u8a2d\u5b9a\uff1b\u6a94\u6848\u5167\u5bb9\u4e0d\u662f\u9019\u500b glob pattern\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -594,7 +594,7 @@
         "\u516c\u544a\u8981\u6c42\u4f4e\u968e API \u63a5\u53d7\u5927\u5c0f\u5beb\u6df7\u7528\u7684\u91cd\u8907 Content-Length \u9663\u5217\u3002\u76ee\u524d\u547c\u53eb\u9762\u70ba fetch\uff0fProxyAgent\uff0c\u672a\u898b\u5c07\u5916\u90e8\u8cc7\u6599\u76f4\u63a5\u4f5c\u70ba\u8a72 raw header array\uff1bfetch \u7d93 Headers \u6b63\u898f\u5316\u3002\u4f4e\u968e dispatcher \u4ecd\u5b58\u5728\uff0c\u56e0\u6b64\u4fdd\u7559\u70ba\u76ee\u524d\u8f38\u5165\u689d\u4ef6\u53d7\u9650\uff0c\u4e0d\u5ba3\u7a31\u6574\u4efd library \u6392\u9664\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -719,7 +719,7 @@
         "\u516d\u4efd\u56fa\u5b9aAction\u5165\u53e3\u53caProxyAgent\u9078\u9805\u5df2\u5be9\u95b1\uff0c\u672a\u50b3\u5165\u516c\u544a\u8981\u6c42\u7684\u51fd\u5f0f\u578btls.checkServerIdentity\uff1b\u4e00\u822c\u9810\u8a2dTLS\u9a57\u8b49\u4e0d\u53d7\u8a72\u516c\u544a\u5f71\u97ff\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {
@@ -736,7 +736,7 @@
         "\u516d\u4efd\u56fa\u5b9aAction\u5165\u53e3\u7684Undici\u547c\u53eb\u9762\u70bafetch\uff0fProxyAgent\uff0cWebSocket\u6a21\u7d44\u6c92\u6709\u5916\u90e8\u6d88\u8cbb\u8005\uff1b\u4f86\u6e90\u8207\u5b8c\u6574\u5165\u53e3hash\u7d81\u5b9a\uff0c\u4e0d\u56e0\u5957\u4ef6\u542b\u6b64\u6a21\u7d44\u8996\u70ba\u5c08\u6848\u4f7f\u7528\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c"
+        "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
       },
       "advisoryConditions": [
         {

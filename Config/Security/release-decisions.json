@@ -41,9 +41,6 @@
         "action/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": [
           "6.27.0"
         ],
-        "action/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": [
-          "6.29.0"
-        ],
         "action/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0": [
           "6.29.0"
         ],
@@ -62,9 +59,6 @@
       "originVersions": {
         "action/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1": [
           "6.27.0"
-        ],
-        "action/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": [
-          "6.29.0"
         ],
         "action/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0": [
           "6.29.0"
@@ -121,7 +115,7 @@
       "classification": "tool-availability",
       "advisorySHA256": "11ec7cfb013fb31449dafed7d460e1dc0a9b3bff8a099358f31c198dcab77350",
       "originVersions": {
-        "action/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": [
+        "action/actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": [
           "10.2.6"
         ],
         "action/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0": [
@@ -134,7 +128,7 @@
       },
       "rationale": "Pinned Actions use the reviewed workflow inputs; setup caching is not enabled and artifact paths are explicit. Affected minimatch optimization can amplify patterns and exhaust CPU/memory, including indirect glob consumers. This is retained tool-availability risk, not remediation or inapplicability. Fresh asset/source verification and complete successful jobs, audit logs, receipts and independent release evidence remain mandatory; missing evidence or new effects block.",
       "originAssetVersions": {
-        "action/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1": [
+        "action/actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce": [
           "10.2.6"
         ],
         "action/actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0": [
@@ -193,12 +187,12 @@
     }
   ],
   "sourceFiles": {
-    ".github/workflows/deploy-update-site.yml": "8ae628f59e7e648f8df56136510e4192dc92b54b1700d4f58cd8650cfe09673d",
-    ".github/workflows/security-checks.yml": "3e97d3b4be46e668b0a26a44257d37cdb460a219126b71155d4acb6d83327d7b",
-    ".github/workflows/security-gate.yml": "39893acebd14cbaf08428714ef91899d1205cddbc87c69b6449c592c70f44f42",
+    ".github/workflows/deploy-update-site.yml": "5464a5183f9b7af325afd8997af30e154cf8cd21017c896741d03592b4b0dc38",
+    ".github/workflows/security-checks.yml": "1a2bf256e3c8408c22349cf0f736112bec7e941c87108ee961f6b8a80bd9347e",
+    ".github/workflows/security-gate.yml": "7fa05d239b90f74031c4e2eefb16bf7b24a56623cb80084a7ba95ee239742818",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5",
     "Config/Release/SparklePublicKey.txt": "bbf8cf94fa2ce3e7dc1ff6b21e50f472c8dad7b79c6ebd40e9c02e7ee686baae",
-    "Config/Security/action-bundles.json": "699ed7a194f3286f559a0f47375526c71a75f01600f0057a76e403edf04e6a7c",
+    "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0",
     "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
     "Tools/Deployment/package-lock.json": "9eed4676dae688b658e33ce37673589c6052ffe8c7874583f4df2f7dde9208b6",
     "Tools/Deployment/package.json": "007bd7b8714c5f952695b1b068c22b5ceefcad95ecbb5a07985e772dd1d054bf",
@@ -233,8 +227,8 @@
     "Config/Security/applicability/sparkle-package-update.json": "a6bbb1ec3a5ce1927613ff742d4c52b0c08229b7a09a4d3eb094166d774c0663",
     "scripts/security-picomatch-applicability.py": "48ac7ece0be83674ee1c773402e9b46de6285dd95632a7f076a7aae36b57f912",
     "scripts/security-project-applicability.py": "edad20e6a129cec1c7bfb24c2c9d6dac893d6859f8b0a3864fead18b41a4aff4",
-    "Config/Security/project-applicability.json": "42522d51104df7dfe2f451b722feca8a2e1d71f1f46cf21906621312e4dc6d7b",
-    "Config/Security/applicability/picomatch-build-patterns.json": "e0b800da7b9233a5c01c211b93c9c347e89ab9079629ed59d7eab2fa42fdc36f",
+    "Config/Security/project-applicability.json": "a7ad7fb4e5e269cc5ce655d257ef8088ded80c7887b9fedfce1b0b94b1d5a340",
+    "Config/Security/applicability/picomatch-build-patterns.json": "888ce4e48741870e2e2919c22995b19348dd11a5eb3e4851390ff20cc2967674",
     "scripts/security-vendor-notices.py": "d823a3bc24c7ada8e9cc5e7f1c549271611951ddc17fdda1e87087a3f4dd933e"
   },
   "workflows": [
