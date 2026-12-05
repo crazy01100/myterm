@@ -492,6 +492,9 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertLess(publish.index('release download'), publish.index('--release-stage publish'))
         self.assertLess(publish.index('--release-stage publish'), publish.index('release edit'))
         deployment = (ROOT/'.github/workflows/deploy-update-site.yml').read_text()
+        deploy_job = deployment.split('\n  deploy:\n', 1)[1]
+        job_env = deploy_job.split('\n    steps:\n', 1)[0].split('\n    env:\n', 1)[1]
+        self.assertIn('      npm_config_cache: ${{ github.workspace }}/.npm-cache', job_env.splitlines())
         self.assertLess(deployment.index('verify-signed-release.py'), deployment.index('--release-stage deploy'))
         self.assertLess(deployment.index('--release-stage deploy'), deployment.index('CLOUDFLARE_API_TOKEN:'))
         self.assertNotIn('continue-on-error', deployment)

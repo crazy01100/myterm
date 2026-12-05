@@ -3,7 +3,7 @@
   "decision": "picomatch-fixed-build-patterns",
   "grantsRiskException": false,
   "sourceFiles": {
-    ".github/workflows/deploy-update-site.yml": "5065abc50bbe19362e878e053b7529420c13a3d37cc129875ba158ccc286e81e",
+    ".github/workflows/deploy-update-site.yml": "8ae628f59e7e648f8df56136510e4192dc92b54b1700d4f58cd8650cfe09673d",
     ".github/workflows/security-checks.yml": "3e97d3b4be46e668b0a26a44257d37cdb460a219126b71155d4acb6d83327d7b",
     ".github/workflows/security-gate.yml": "39893acebd14cbaf08428714ef91899d1205cddbc87c69b6449c592c70f44f42",
     "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",

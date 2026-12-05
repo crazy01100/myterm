@@ -30,6 +30,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       MYTERM_CI_OPENSSL: required
+      npm_config_cache: ${{ github.workspace }}/.npm-cache
       MYTERM_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
     steps:
       - name: Check out public site source
