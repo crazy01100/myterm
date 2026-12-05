@@ -4600,6 +4600,10 @@
         {
           "id": "a240922cf530be02fada68fc82d7410d16a6c69684f1f1eb75bda96640e01328",
           "contentSHA256": "a797db0fd8ff97ee2311a4bad28c60118c9eb567d5079e211d12ccef3b82dd58"
+        },
+        {
+          "id": "bd0d45490a510579f65712d5af69f6bceb22a831268aa7e0cb8c77c6bd6458f0",
+          "contentSHA256": "7d2a390d436d8f014a5022853386ada30a4b1b26232a632b34d7749d7bdc0bb9"
         }
       ],
       "reviewScope": "Release notice change-detection baseline for exact local Firebase CLI and loopback emulator policy; package advisories remain independently blocking"
@@ -4651,6 +4655,10 @@
         {
           "id": "08005ccca34912a70b0f700c21d266c3f4dc1ae6f2138ac4c6866e166967293b",
           "contentSHA256": "2d934b2b0e85d51f2b7ef60c7172e7370783373608d4727796adbf8cdc71f4dc"
+        },
+        {
+          "id": "184f3dc59ac19ef43f58cbb521f2c03d20e7599b9735a26f710ee0fdb7e8c69a",
+          "contentSHA256": "8d8202a67098ca3626e44f19b9adc6f061994d6f80c404f7a7331b0c26842d5e"
         }
       ],
       "reviewScope": "Official changelog 46.0.5 through 50.0.2 reviewed against pinned official cryptography 50.0.2 wheels; package and native advisories still independently checked"
