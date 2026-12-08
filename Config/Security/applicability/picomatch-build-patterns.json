@@ -7,20 +7,20 @@
     ".github/workflows/security-checks.yml": "1a2bf256e3c8408c22349cf0f736112bec7e941c87108ee961f6b8a80bd9347e",
     ".github/workflows/security-gate.yml": "7fa05d239b90f74031c4e2eefb16bf7b24a56623cb80084a7ba95ee239742818",
     "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
-    "package-lock.json": "38666b160f57c02b3acc3da282b1f880bd916e2722fae994be5097ff927e5675",
-    "package.json": "027abf141f2aa24da1b04419073f03cf47c5dd60694724e16df0ee1a55c09b27",
+    "package-lock.json": "bf5385c62603ee1dfe13c5c0efb461122cece7a11bd5017efa4951d5b879b661",
+    "package.json": "ebc3323901c566e9dfcdfdf5a18770533d3f57b76ef4e0833149cc97135acad6",
     "scripts/firebase-command-policy.py": "826f96d9b13bbd26b97b3eb9229aab6345265a8617a8e9c111744a675184497a",
     "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
     "scripts/node-toolchain.py": "47da8b56aac6bcf0d422a60816e9b7e9a7bdb74b51466f17d89667aca40b9216",
     "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
-    "scripts/verify-firebase-tools.cjs": "7c85d8dabed9c7481877c996102d119baff994ea42ba8df673b94d36db3e46a1"
+    "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
   },
   "packages": {
     "node_modules/firebase-tools": {
       "lockEntry": {
-        "version": "15.37.0",
-        "resolved": "https://registry.npmjs.org/firebase-tools/-/firebase-tools-15.37.0.tgz",
-        "integrity": "sha512-px7Du9nXLHxANs0RzqB5EPnVGNChJju9bTAEJewWniGKtJoFTMYgRIEH30FfA1llYK5LwgYCko3bcl0bIq4BvQ==",
+        "version": "15.38.1",
+        "resolved": "https://registry.npmjs.org/firebase-tools/-/firebase-tools-15.38.1.tgz",
+        "integrity": "sha512-UdP4x/XfVSlAJoeDKy3RdYnJEF1E/XpCbzH2gfAYoT7bcGl4Jh5PLqwibUFmX/QLl8U+kls/eh4XtDXBcc+SzQ==",
         "dev": true,
         "license": "MIT",
         "dependencies": {
@@ -98,7 +98,7 @@
           "node": ">=20.0.0 || >=22.0.0 || >=24.0.0"
         }
       },
-      "sourceDigest": "d8f6803b0375686e15da0b49c02f812b1edb24a7042f45586f77e0d7e7068592"
+      "sourceDigest": "3d54cfc1df2b90a6e9e5865ff7ad99f3940eaef3fc1b668f656d0a68afeedfdc"
     },
     "node_modules/superstatic": {
       "lockEntry": {
