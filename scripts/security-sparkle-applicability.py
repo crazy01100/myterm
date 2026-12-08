@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One reviewed Sparkle package-update advisory; no installer or exploit execution.
+"""Reviewed Sparkle advisories for the official MyTerm host and update path.
 
 Source policy and authenticated released bytes are independent evidence. Raw
 matches survive; failures invalidate the decision, never confer an exception.
@@ -40,6 +40,16 @@ SOURCE_FILES = {
 }
 REASON = ('此精確 MyTerm 官方更新採用 App bundle，符合公告列明的不受影響安裝路徑；'
           '另核對既有強制 feed 簽章及正式產品／公鑰。這不是 Sparkle 套件已修補。')
+SANDBOX_ID = 'GHSA-rw5q-p75w-q253'
+SANDBOX_CONFIG = 'Config/Security/applicability/sparkle-sandbox-launcher.json'
+SANDBOX_DECISION = 'sparkle-host-without-sandbox-launcher'
+SANDBOX_SCOPES = {'current-source': 242, 'released-app': 243}
+SANDBOX_SOURCES = SOURCE_FILES | {'scripts/code-signing-common.sh'}
+UPSTREAM_PATHS = {'Sparkle/SPUInstallerDriver.m', 'Sparkle/SPUXPCServiceInfo.m', 'Sparkle/SUHost.m'}
+LAUNCHER_KEY = 'SUEnableInstallerLauncherService'
+DECISIONS = {ID: DECISION, SANDBOX_ID: SANDBOX_DECISION}
+ISSUES = {ID: SCOPES, SANDBOX_ID: SANDBOX_SCOPES}
+SANDBOX_REASON = '此範圍已核對官方宿主的簽章與安裝器設定，未啟用 App Sandbox 或公告涉及的安裝器啟動服務；仍保留 Sparkle 版本命中。'
 
 
 def load(name):
@@ -64,19 +74,29 @@ def owned(root, name):
     return p.read_bytes()
 
 
-def configuration(root):
-    raw = owned(root, CONFIG); data = json.loads(raw)
-    if (data.get('schemaVersion') != 1 or data.get('decision') != DECISION
+def configuration(root, advisory=ID):
+    sandbox = advisory == SANDBOX_ID
+    raw = owned(root, SANDBOX_CONFIG if sandbox else CONFIG); data = json.loads(raw)
+    if (data.get('schemaVersion') != 1 or data.get('decision') != DECISIONS[advisory]
             or data.get('state') != 'approved' or data.get('grantsRiskException') is not False
-            or data.get('id') != ID or data.get('component') != COMPONENT
-            or data.get('scopes') != SCOPES or data.get('version') != VERSION
+            or data.get('id') != advisory or data.get('component') != COMPONENT
+            or data.get('scopes') != ISSUES[advisory] or data.get('version') != VERSION
             or data.get('revision') != REVISION or data.get('repository') != REPO
             or data.get('bundleIdentifier') != BUNDLE or data.get('baseURL') != BASE_URL
-            or set(data.get('sourceSHA256', {})) != SOURCE_FILES
+            or set(data.get('sourceSHA256', {})) != (SANDBOX_SOURCES if sandbox else SOURCE_FILES)
             or not HEX.fullmatch(data.get('advisorySHA256', ''))
             or not HEX.fullmatch(data.get('publicKeySHA256', ''))
             or any(not HEX.fullmatch(v) for v in data['sourceSHA256'].values())):
         raise ValueError('Unreviewed Sparkle applicability policy')
+    if sandbox:
+        host = data.get('reviewedHost', {})
+        blobs = data.get('upstreamBlobs', {})
+        if (host.get('executable') != 'MySSHClient' or host.get('architectures') != ['arm64']
+                or host.get('sandboxEntitlement') != 'absent'
+                or not HEX.fullmatch(host.get('signedExecutableSHA256', ''))
+                or set(blobs) != UPSTREAM_PATHS
+                or any(not re.fullmatch('[a-f0-9]{40}', v) for v in blobs.values())):
+            raise ValueError('Unreviewed Sparkle host evidence')
     return data, sha(raw)
 
 
@@ -102,15 +122,21 @@ def download(root, asset):
 
 
 def checked_advisory(root, policy, read):
-    a = read(f'repos/{COMPONENT}/security-advisories/{ID}')
-    if (a.get('ghsa_id') != ID or a.get('withdrawn_at')
+    advisory = policy['id']
+    a = read(f'repos/{COMPONENT}/security-advisories/{advisory}')
+    if (a.get('ghsa_id') != advisory or a.get('withdrawn_at')
             or advisory_digest(a) != policy['advisorySHA256']):
         raise ValueError('Official advisory conditions changed')
     return policy['advisorySHA256']
 
 
-def source_evidence(root, policy):
-    hashes = {name: sha(owned(root, name)) for name in sorted(SOURCE_FILES)}
+def disabled_launcher(info):
+    if LAUNCHER_KEY in info and info[LAUNCHER_KEY] is not False:
+        raise ValueError('Unknown or enabled Sparkle installer launcher service')
+
+
+def source_evidence(root, policy, read=None):
+    hashes = {name: sha(owned(root, name)) for name in sorted(policy['sourceSHA256'])}
     if hashes != policy['sourceSHA256']:
         changed = [name for name in hashes if hashes[name] != policy['sourceSHA256'][name]]
         raise ValueError('Reviewed source/update conditions changed: '+', '.join(changed))
@@ -122,8 +148,19 @@ def source_evidence(root, policy):
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True,
                             text=True, check=True, timeout=20).stdout.strip()
     if not re.fullmatch('[a-f0-9]{40}', commit): raise ValueError('Invalid source checkout identity')
-    return {'kind': 'reviewed-source', 'checkoutCommit': commit, 'sourceSHA256': hashes,
-            'scopeLimit': 'standard official build path; not proof of an arbitrary built App'}
+    proof = {'kind': 'reviewed-source', 'checkoutCommit': commit, 'sourceSHA256': hashes,
+             'scopeLimit': 'standard official build path; not proof of an arbitrary built App'}
+    if policy['id'] == SANDBOX_ID:
+        disabled_launcher(plistlib.loads(owned(root, 'Resources/Info.plist')))
+        tree = read(f'repos/{COMPONENT}/git/trees/{REVISION}?recursive=1')
+        rows = [e for e in tree['tree'] if e['path'] in UPSTREAM_PATHS]
+        if (tree.get('sha') != REVISION or tree.get('truncated') is not False
+                or len(rows) != len(UPSTREAM_PATHS)
+                or any(e.get('type') != 'blob' or e.get('mode') != '100644' for e in rows)
+                or {e['path']: e['sha'] for e in rows} != policy['upstreamBlobs']):
+            raise ValueError('Reviewed upstream launcher selection changed')
+        proof['launcherSelectionBlobs'] = policy['upstreamBlobs']
+    return proof
 
 
 def asset_evidence(root, directory, policy, *, version, build=None, commit=None):
@@ -144,6 +181,7 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
             or dependencies[0].get('revision') != REVISION):
         raise ValueError('Signed Sparkle dependency changed')
     archive = directory/verified['archive']
+    host_evidence = {}
     with zipfile.ZipFile(archive) as z:
         entries = z.infolist(); names = [i.filename for i in entries]
         if (len(entries) > 20000 or len(names) != len(set(names))
@@ -174,6 +212,22 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
         framework = plist(frameworks[0])
         if framework.get('CFBundleIdentifier') != 'org.sparkle-project.Sparkle' or framework.get('CFBundleShortVersionString') != VERSION:
             raise ValueError('Actual Sparkle framework differs')
+        if policy['id'] == SANDBOX_ID:
+            disabled_launcher(info)
+            host = policy['reviewedHost']
+            if info.get('CFBundleExecutable') != host['executable']:
+                raise ValueError('Official host executable changed')
+            # The digest covers every byte, including all slices and their code
+            # signatures. The referenced arm64 host was checked with macOS codesign.
+            # A different host must supply fresh native entitlement evidence.
+            path = 'MyTerm.app/Contents/MacOS/' + host['executable']
+            entry = z.getinfo(path)
+            if (not stat.S_ISREG(entry.external_attr >> 16) or entry.file_size > 64*1024*1024
+                    or any(stat.S_ISLNK(z.getinfo(n).external_attr >> 16) for n in names
+                           if n.rstrip('/') in {'MyTerm.app', 'MyTerm.app/Contents', 'MyTerm.app/Contents/MacOS'})
+                    or sha(z.read(entry)) != host['signedExecutableSHA256']):
+                raise ValueError('Released host differs from reviewed code-signature evidence')
+            host_evidence = {'reviewedHost': host, 'installerLauncherService': False}
     # The already authenticated feed also must select the bundle installer,
     # never a package installation attribute hidden behind a .zip filename.
     import xml.etree.ElementTree as ET
@@ -183,7 +237,7 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
         raise ValueError('Package installation requested by signed feed')
     if {p.name: sha(p.read_bytes()) for p in directory.iterdir()} != verified['hashes']:
         raise ValueError('Verified asset bytes changed during inspection')
-    return {'kind': 'authenticated-app-bundle', **verified, 'bundleIdentifier': BUNDLE,
+    return {'kind': 'authenticated-app-bundle', **verified, **host_evidence, 'bundleIdentifier': BUNDLE,
             'requireSignedFeed': True, 'publicKeySHA256': policy['publicKeySHA256']}
 
 
@@ -218,30 +272,55 @@ def released_evidence(root, policy, tag, read, fetch):
 
 
 def target(f):
-    return f.get('id') == ID and f.get('component') == COMPONENT and f.get('scope') in SCOPES
+    return f.get('component') == COMPONENT and issue_number(f) is not None
+
+
+def issue_number(f):
+    return ISSUES.get(f.get('id'), {}).get(f.get('scope'))
+
+
+def requested(report):
+    pairs = [(ID, 'current-source')]
+    if report.get('sparkleReleaseRequested'):
+        pairs.append((ID, 'released-app'))
+    # Review the new advisory only where a collector actually observed it.
+    findings = report.get('rawFindings', []) + report.get('findings', [])
+    for scope in SANDBOX_SCOPES:
+        if (scope == 'current-source' or report.get('sparkleReleaseRequested')) and any(
+                f.get('id') == SANDBOX_ID and f.get('component') == COMPONENT and f.get('scope') == scope
+                for f in findings):
+            pairs.append((SANDBOX_ID, scope))
+    return pairs
 
 
 def evaluate(report, root=ROOT, read=None, fetch=None):
     read = read or (lambda endpoint: reader(root, endpoint))
     fetch = fetch or (lambda asset: download(root, asset))
-    scopes = ['current-source'] + (['released-app'] if report.get('sparkleReleaseRequested') else [])
+    # Both release decisions authenticate the same five assets. Reuse immutable
+    # asset bytes within this evaluation only; revalidation starts a fresh cache.
+    assets = {}
+    def fetch_once(asset):
+        key = (asset['id'], asset['name'], asset['size'], asset.get('digest'), asset.get('updated_at'))
+        if key not in assets:
+            assets[key] = fetch(asset)
+        return assets[key]
     outcomes = []
-    for scope in scopes:
-        row = {'id': ID, 'component': COMPONENT, 'scope': scope, 'decision': DECISION,
+    for advisory_id, scope in requested(report):
+        row = {'id': advisory_id, 'component': COMPONENT, 'scope': scope, 'decision': DECISIONS[advisory_id],
                'status': 'needs-review', 'grantsRiskException': False}
         try:
-            policy, policy_hash = configuration(root)
+            policy, policy_hash = configuration(root, advisory_id)
             advisory = checked_advisory(root, policy, read)
-            proof = (source_evidence(root, policy) if scope == 'current-source' else
-                     released_evidence(root, policy, report.get('releaseTag'), read, fetch))
-            row.update(status='not-affected', version=VERSION, reason=REASON,
+            proof = (source_evidence(root, policy, read) if scope == 'current-source' else
+                     released_evidence(root, policy, report.get('releaseTag'), read, fetch_once))
+            row.update(status='not-affected', version=VERSION, reason=SANDBOX_REASON if advisory_id == SANDBOX_ID else REASON,
                        evidenceStatus='verified', policySHA256=policy_hash, advisorySHA256=advisory, evidence=proof)
         except Exception as error:
             detail = str(error) if type(error) is ValueError else type(error).__name__
             row['reason'] = '目前用途不適用的證據失效或無法完成核對；保留待審：'+detail
             row['evidenceStatus'] = 'changed' if type(error) is ValueError else 'unavailable'
         outcomes.append(row)
-    return {'schemaVersion': 1, 'checkedAt': report['checkedAt'], 'outcomes': outcomes}
+    return {'schemaVersion': 2, 'checkedAt': report['checkedAt'], 'outcomes': outcomes}
 
 
 def covers(row, finding):
@@ -272,12 +351,14 @@ def validate_envelope(report):
             raise ValueError('Missing Sparkle applicability envelope')
         return
     rows = value.get('outcomes', [])
-    expected = {'current-source'} | ({'released-app'} if report.get('sparkleReleaseRequested') else set())
-    if (value.get('schemaVersion') != 1 or value.get('checkedAt') != report.get('checkedAt')
-            or len(rows) != len(expected) or {r.get('scope') for r in rows} != expected):
+    expected = set(requested(report))
+    if value.get('schemaVersion') == 1:
+        expected = {pair for pair in expected if pair[0] == ID}
+    if (value.get('schemaVersion') not in (1, 2) or value.get('checkedAt') != report.get('checkedAt')
+            or len(rows) != len(expected) or {(r.get('id'), r.get('scope')) for r in rows} != expected):
         raise ValueError('Invalid Sparkle scope evidence')
     for row in rows:
-        if (not target(row) or row.get('decision') != DECISION or row.get('grantsRiskException') is not False
+        if (not target(row) or row.get('decision') != DECISIONS[row['id']] or row.get('grantsRiskException') is not False
                 or row.get('status') not in ('not-affected', 'needs-review')
                 or row.get('evidenceStatus') not in ('verified','changed','unavailable')
                 or (row['status']=='not-affected') != (row['evidenceStatus']=='verified')):
@@ -289,8 +370,20 @@ def validate_envelope(report):
         if (row['status'] == 'not-affected' and row['scope'] == 'current-source'
                 and row['evidence'].get('checkoutCommit') != report.get('sourceReview', {}).get('checkoutCommit')):
             raise ValueError('Source applicability belongs to another checkout')
+        if row['id'] == SANDBOX_ID and row['status'] == 'not-affected':
+            proof = row['evidence']
+            if row['scope'] == 'current-source':
+                if (proof.get('kind') != 'reviewed-source' or set(proof.get('launcherSelectionBlobs', {})) != UPSTREAM_PATHS
+                        or set(proof.get('sourceSHA256', {})) != SANDBOX_SOURCES):
+                    raise ValueError('Missing reviewed source launcher or signing inputs')
+            else:
+                host = proof.get('reviewedHost', {})
+                if (proof.get('kind') != 'authenticated-app-bundle' or proof.get('installerLauncherService') is not False
+                        or host.get('architectures') != ['arm64'] or host.get('sandboxEntitlement') != 'absent'
+                        or host.get('executable') != 'MySSHClient' or not HEX.fullmatch(host.get('signedExecutableSHA256', ''))):
+                    raise ValueError('Missing authenticated host signature or launcher evidence')
     reviews = report.get('sparkleApplicabilityReviews', [])
-    if not isinstance(reviews, list) or len(reviews) > len(SCOPES):
+    if not isinstance(reviews, list) or len(reviews) > len(expected):
         raise ValueError('Invalid Sparkle exclusion partition')
     for review in reviews:
         if (review.get('proof') not in rows or review.get('finding', {}).get('queryComplete') is not True
@@ -312,12 +405,15 @@ def filtered(report, findings):
 
 def previous_decision(report, finding):
     validate_envelope(report)
+    if finding.get('id') == SANDBOX_ID:
+        return next((r['proof'] for r in report.get('sparkleApplicabilityReviews', [])
+                     if covers(r['proof'], finding)), None)
     return next((r for r in report.get('sparkleApplicability', {}).get('outcomes', []) if covers(r, finding)), None)
 
 
 def owned_resolution(snapshot, number):
     f = snapshot.get('finding', {}); r = snapshot.get('applicabilityResolution', {})
-    return (target(f) and SCOPES[f['scope']] == number and r.get('decision') == DECISION
+    return (target(f) and issue_number(f) == number and r.get('decision') == DECISIONS[f['id']]
             and HEX.fullmatch(r.get('proofSHA256', '')) is not None)
 
 

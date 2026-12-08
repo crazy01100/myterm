@@ -82,6 +82,8 @@ The December 9, 2026 Node security preannouncement is bound to its feed entry an
 
 `Config/Security/applicability/sparkle-package-update.json` and `security-sparkle-applicability.py` hold this narrow contract. Publication/deployment independently verifies the actual signed delivery, never borrowing current-source or older-release evidence. Raw findings and the evidence partition remain traceable. Changed sources, assets, advisories or protections invalidate the old decision and reopen only its original #217/#218 records. Missing evidence or query failure can conservatively reopen, but cannot close risks or produce a complete successful receipt. Even if notice publication fails, only these two conservative reopens are attempted; other writes stop. Original findings, severity, history and trusted-main write restrictions remain. This is not a risk exception.
 
+For GHSA-rw5q-p75w-q253, #242 tracks the standard build and #243 tracks the published App. Source review checks the pinned Sparkle launcher selection logic, host configuration, and signing inputs. Release review authenticates the assets, reads the host Info.plist, and compares the entire executable with the digest of a host whose signed entitlements were verified on macOS for every architecture. Each scope qualifies as unaffected for current use only when both App Sandbox and the installer launcher service are disabled. An unfamiliar host, architecture, or setting requires review. The corresponding Issue reopens if the advisory or evidence changes while the version still matches. Candidate assets remain subject to their existing release checks.
+
 
 
 ## Security Issue remediation summaries

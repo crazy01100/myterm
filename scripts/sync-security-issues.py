@@ -173,7 +173,8 @@ def reopen_owned_applicability(report, current, api, helper, *, apply=False, env
     for row in current['outcomes']:
         if row['status']=='not-affected':continue
         if getattr(helper,'TRACKING_NAME',None)=='picomatch' and row['status']=='withdrawn':continue
-        number=helper.SCOPES[row['scope']];issue=api.request(f'issues/{number}')
+        number=helper.issue_number(row) if hasattr(helper,'issue_number') else helper.SCOPES[row['scope']]
+        issue=api.request(f'issues/{number}')
         if (issue.get('number')!=number or 'pull_request' in issue
                 or issue.get('user',{}).get('login')!=BOT or issue.get('state')!='closed'
                 or issue.get('state_reason')!='not_planned'):continue
@@ -213,9 +214,9 @@ def check_sparkle_for_publication(report, api, *, apply=False, environ=None, all
     current=helper.evaluate(report,root or Path(__file__).resolve().parents[1])
     changed=helper.digest(current)!=helper.digest(report['sparkleApplicability'])
     if changed:
-        old={r['scope']:r for r in report['sparkleApplicability']['outcomes']}
+        old={(r['id'],r['scope']):r for r in report['sparkleApplicability']['outcomes']}
         for r in current['outcomes']:
-            if helper.digest(r)!=helper.digest(old.get(r['scope'])):
+            if helper.digest(r)!=helper.digest(old.get((r['id'],r['scope']))):
                 r.update(status='needs-review',evidenceStatus='changed',reason='掃描後適用性證據已變更，原結論不可沿用；須重新取得完整證據。')
     return reopen_sparkle(report,current,api,apply=apply,environ=environ,allow_public=allow_public),changed
 
@@ -315,7 +316,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
             sparkle=load('security-sparkle-applicability')
             if sparkle.target(f):
                 row=next((r for r in report.get('sparkleApplicability',{}).get('outcomes',[])
-                          if r['scope']==f['scope'] and r['status']=='needs-review'),None)
+                          if r['id']==f['id'] and r['scope']==f['scope'] and r['status']=='needs-review'),None)
                 if row:f['impact']={'status':'needs-review','reason':row['reason']}
             changed=fmt.semantic(old['finding'])!=fmt.semantic(f) or issue['state']!='open'
             current_report=report if changed else {'checkedAt':old['checkedAt']}
@@ -337,7 +338,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                        if digest([r['finding'][k] for k in ['id','component','scope']])==key]
                 if len(fresh)==1:f=fresh[0]
             proof=load('security-project-applicability').previous_decision(report,f)
-            if proof is None and issue['number']==sparkle.SCOPES.get(f.get('scope')):
+            if proof is None and issue['number']==sparkle.issue_number(f):
                 proof=sparkle.previous_decision(report,f)
             picomatch=load('security-picomatch-applicability')
             if picomatch.target(f) and issue['number']!=220:proof=None
