@@ -316,5 +316,86 @@ class SparkleTests(unittest.TestCase):
         self.assertTrue(all(a['action'] == 'preserve' for a in actions))
         self.assertTrue(all(i['state'] == 'open' for i in api.issues))
 
+    def sandbox_fixture(self):
+        host = b'inert signed-host identity fixture'
+        self.info['CFBundleExecutable'] = 'MySSHClient'
+        entry = zipfile.ZipInfo('MyTerm.app/Contents/MacOS/MySSHClient')
+        entry.external_attr = 0o100755 << 16
+        self.zip_extra[entry] = host
+        self.make_assets()
+        new = json.loads((ROOT/m.SANDBOX_CONFIG).read_bytes())
+        extra = 'scripts/code-signing-common.sh'
+        shutil.copyfile(ROOT/extra, self.root/extra)
+        new['sourceSHA256'] = {n: m.sha((self.root/n).read_bytes()) for n in m.SANDBOX_SOURCES}
+        new['publicKeySHA256'] = self.policy['publicKeySHA256']
+        new['reviewedHost']['signedExecutableSHA256'] = m.sha(host)
+        notice = {**self.advisory, 'ghsa_id': m.SANDBOX_ID, 'severity': 'high',
+                  'html_url': self.advisory['html_url'].replace(m.ID, m.SANDBOX_ID)}
+        new['advisorySHA256'] = m.advisory_digest(notice)
+        (self.root/m.SANDBOX_CONFIG).write_text(json.dumps(new))
+        original_read = self.read
+        def read(endpoint):
+            if endpoint.endswith('/'+m.SANDBOX_ID): return copy.deepcopy(notice)
+            if '/git/trees/' in endpoint:
+                return {'sha': m.REVISION, 'truncated': False, 'tree': [
+                    {'path': k, 'mode': '100644', 'type': 'blob', 'sha': v} for k,v in new['upstreamBlobs'].items()]}
+            return original_read(endpoint)
+        self.read = read
+        report = self.report()
+        api = self.api()
+        for scope, number in m.SANDBOX_SCOPES.items():
+            f = {**self.finding(scope), 'id': m.SANDBOX_ID, 'severity': 'high', 'url': notice['html_url']}
+            report['findings'].append(f)
+            key = s.digest([f[k] for k in ('id','component','scope')])
+            title, body = s.render(key, f, report)
+            api.issues.append({'number': number, 'title': title, 'body': body,
+                               'state': 'open', 'user': {'login': s.BOT}})
+        return report, api, entry
+
+    def test_independent_sandbox_source_release_and_reopen(self):
+        report, api, host = self.sandbox_fixture()
+        self.classify(report)
+        s.validate_report(report)
+        self.assertEqual(report['findings'], [])
+        self.assertEqual(len(report['rawFindings']), 4)
+        s.synchronize(report, api, True, ENV)
+        self.assertTrue(all(i['state']=='closed' for i in api.issues))
+        self.zip_extra[host] = b'different architecture or signing entitlements'
+        self.make_assets()
+        current = self.evaluate(report)
+        changes = s.reopen_sparkle(report, current, api, apply=True, environ=ENV)
+        self.assertEqual([r['number'] for r in changes], [243])
+        (self.root/'scripts/code-signing-common.sh').write_text('different signing path')
+        current = self.evaluate(report)
+        changes = s.reopen_sparkle(report, current, api, apply=True, environ=ENV)
+        self.assertEqual([r['number'] for r in changes], [242])
+        self.assertEqual([i['state'] for i in api.issues], ['closed','closed','open','open'])
+
+    def test_sandbox_launcher_plist_and_advisory_drift(self):
+        report, _, _ = self.sandbox_fixture()
+        for setting in (True,'false',0):
+            self.info[m.LAUNCHER_KEY] = setting
+            self.make_assets()
+            rows = self.evaluate(report)['outcomes']
+            self.assertEqual([(r['id'],r['scope']) for r in rows if r['status']=='needs-review'],
+                             [(m.SANDBOX_ID,'released-app')])
+        del self.info[m.LAUNCHER_KEY]
+        self.make_assets()
+        read = self.read
+        self.read = lambda path: {**read(path), 'summary':'changed'} if path.endswith(m.SANDBOX_ID) else read(path)
+        self.classify(report)
+        self.assertEqual([(f['id'],f['scope']) for f in report['findings']],
+                         [(m.SANDBOX_ID,'current-source'),(m.SANDBOX_ID,'released-app')])
+
+    def test_sandbox_incomplete_upstream_tree_and_cross_advisory_proof(self):
+        report, _, _ = self.sandbox_fixture()
+        read = self.read
+        self.read = lambda path: {**read(path), 'truncated':True} if '/git/trees/' in path else read(path)
+        self.classify(report)
+        self.assertEqual([(f['id'],f['scope']) for f in report['findings']],[(m.SANDBOX_ID,'current-source')])
+        review = report['sparkleApplicabilityReviews'][-1]
+        review['proof'] = report['sparkleApplicability']['outcomes'][1]
+        with self.assertRaises(ValueError): m.validate_envelope(report)
+
 
 if __name__ == '__main__': unittest.main()

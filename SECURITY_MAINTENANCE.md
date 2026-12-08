@@ -54,7 +54,7 @@ Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/proje
 ### 已評估保留：json-ptr 3.1.1
 
 - **決策日期／確認者**：2026-10-01，由專案維護者明確確認。
-- **範圍與用途**：目前 `firebase-tools 15.37.0 → exegesis 4.3.0 → json-ptr 3.1.1`；主要供本機 Auth Emulator 解析 API 規格與 JSON 參照。Firebase 共用模組亦可能載入它；不封裝於 MyTerm App，不參與正式 App 的 Google 登入或同步。
+- **範圍與用途**：目前 `firebase-tools 15.38.1 → exegesis 4.3.0 → json-ptr 3.1.1`；主要供本機 Auth Emulator 解析 API 規格與 JSON 參照。Firebase 共用模組亦可能載入它；不封裝於 MyTerm App，不參與正式 App 的 Google 登入或同步。
 - **查核依據**：[npm 已標示停止維護](https://www.npmjs.com/package/json-ptr)。2026-10-01 的 GitHub Advisory 版本比對及 npm audit 未命中 3.1.1；歷史[高風險](https://github.com/advisories/GHSA-x5r6-x823-9848)／[另一筆高風險紀錄](https://github.com/advisories/GHSA-rrqv-vjrw-hrcr)與[中風險](https://github.com/advisories/GHSA-8gwj-8hxc-285w)公告分別在 2.1.0 與 3.0.0 修補。查核當時最新版 Firebase CLI 15.32.1 仍有這條相依，未找到官方針對停止維護狀態的明確安全背書。
 - **處理決策與理由**：保留官方相依組合；目前沒有確認到急迫漏洞，自行替換會增加相容性與後續維護負擔。不替換、不加入自訂相容層，也不進行替換原型或小範圍測試；不設定反覆展延期限。停止維護狀態仍保留，不標示為已修復或受支援。
 - **2026-10-05重新核對**：Firebase CLI15.32.1的Auth Emulator入口來源及exegesis／json-ptr版本未變，用途及暴露範圍相同，沿用既有保留決策，未進行替換測試。
@@ -82,6 +82,8 @@ Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/proje
 
 `Config/Security/applicability/sparkle-package-update.json` 與 `security-sparkle-applicability.py` 保存此限定契約。正式發布／部署另驗當次已簽署交付，不借用目前來源或舊版的判定。原始 findings 與證據分區可追溯；來源／資產／公告或保護條件變動會撤銷舊結論，僅重開本判定擁有的 #217／#218。缺少來源或查詢失敗時可做保守重開，但不能關單或產生完整成功收據；即使公告彙總寫入失敗，也只允許這兩筆的保守重開，其他寫入仍停止。原始告警、嚴重度、歷史與正常 main 寫入限制維持，這不是風險例外。
 
+針對 GHSA-rw5q-p75w-q253，#242 追蹤標準建置來源，#243 追蹤已發布的 App。前者核對固定的 Sparkle 安裝器選擇邏輯、主程式設定與簽章入口。後者重新驗簽正式資產、讀取宿主 Info.plist，並比對整份主程式與已在 macOS 逐架構驗證簽章權限的檔案摘要。僅在該範圍能證實 App Sandbox 與安裝器啟動服務均未啟用時，才記錄「目前用途不適用」。未知主程式、架構或設定須重新審閱。公告或證據改變且仍命中時，重開對應 Issue。當次待發布成品維持原發布檢查。
+
 
 
 ## 安全 Issue 的修正摘要
@@ -104,7 +106,7 @@ Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/proje
 
 Firebase CLI 與 node-gyp 分別覆寫至 `tar 8.0.2`。兩者的上游宣告仍為 7.x，開發工具測試會用 CLI 建立封包並交由 node-gyp 安裝本機標頭。上游支援相容修補版時應重新評估這兩處覆寫。
 
-Firebase CLI 固定為 `15.37.0`，上游已原生支援安全版本的 `stream-json`、`stream-chain` 與 `csv-parse`；舊的來源改寫補丁、postinstall 及這兩項專用覆寫已退役。以 `npm ci --ignore-scripts` 核對鎖檔及封裝。接著以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`，只在 firebase-tools 15.37.0 與 superstatic 10.0.0 的檔案符合官方雜湊、且實際解析到 minimatch 11.0.10 時套用兩處具名匯入。重裝後可重跑。一般 wrapper 啟動只驗證修後雜湊、CLI 精確版本及串流相依；漂移時停止。上游改用相容介面後，以消費端回歸確認再移除對應補丁。此檢查不驗證每份已安裝來源的雜湊，也不取代完整性安裝、安全掃描與消費端測試。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
+Firebase CLI 固定為 `15.38.1`，上游已原生支援安全版本的 `stream-json`、`stream-chain` 與 `csv-parse`；舊的來源改寫補丁、postinstall 及這兩項專用覆寫已退役。以 `npm ci --ignore-scripts` 核對鎖檔及封裝。接著以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`，只在 firebase-tools 15.38.1 與 superstatic 10.0.0 的檔案符合官方雜湊、且實際解析到 minimatch 11.0.10 時套用兩處具名匯入。重裝後可重跑。一般 wrapper 啟動只驗證修後雜湊、CLI 精確版本及串流相依；漂移時停止。上游改用相容介面後，以消費端回歸確認再移除對應補丁。此檢查不驗證每份已安裝來源的雜湊，也不取代完整性安裝、安全掃描與消費端測試。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
 
 `compression 1.8.2`與`proxy-addr 2.0.8`以父套件原相容範圍更新鎖檔，沒有新增覆寫。`firebase-http-dependencies.test.cjs`涵蓋gzip／deflate／Brotli回應中止後資源釋放、真實superstatic壓縮／非壓縮回應，以及Firebase與MCP使用的Express 4／5代理信任子網和loopback HTTP正反例。兩項只屬開發工具；Hosting入口限制不代替相依修補。
 

@@ -165,7 +165,7 @@ class PicomatchTests(unittest.TestCase):
         original = {**finding, 'dependencyPaths': [*m.VERSIONS, m.ISSUE_220_ORIGINAL_CHAIN]}
         self.assertEqual(m.previous_withdrawal(report, original), proof)
         self.assertFalse(m.covers({**proof, 'status': 'not-affected'}, original, 'local'))
-        unknown = m.CHAIN.replace('firebase-tools@15.37.0', 'firebase-tools@99.0.0')
+        unknown = m.CHAIN.replace('firebase-tools@15.38.1', 'firebase-tools@99.0.0')
         self.assertIsNone(m.previous_withdrawal(report, {**original, 'dependencyPaths': [*m.VERSIONS, unknown]}))
         self.assertIsNone(m.previous_withdrawal({**report, 'projectApplicabilityProofs': []}, original))
 
