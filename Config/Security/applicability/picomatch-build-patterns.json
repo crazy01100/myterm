@@ -3,11 +3,11 @@
   "decision": "picomatch-fixed-build-patterns",
   "grantsRiskException": false,
   "sourceFiles": {
-    ".github/workflows/deploy-update-site.yml": "5464a5183f9b7af325afd8997af30e154cf8cd21017c896741d03592b4b0dc38",
-    ".github/workflows/security-checks.yml": "1a2bf256e3c8408c22349cf0f736112bec7e941c87108ee961f6b8a80bd9347e",
-    ".github/workflows/security-gate.yml": "7fa05d239b90f74031c4e2eefb16bf7b24a56623cb80084a7ba95ee239742818",
-    "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
-    "package-lock.json": "bf5385c62603ee1dfe13c5c0efb461122cece7a11bd5017efa4951d5b879b661",
+    ".github/workflows/deploy-update-site.yml": "8e4052feab29e99505c63536f0e00023fafd198bbe5b602970a8fe76a9d36c7c",
+    ".github/workflows/security-checks.yml": "db939a5ac77cb9449702a6ae53b462b6f306d8f54540141026641c0200f2579a",
+    ".github/workflows/security-gate.yml": "9b3da5c24e4de224b2a749b05d2d9f1ec3dbad2fbee2cc0cafb75d6319e43643",
+    "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
+    "package-lock.json": "3c1362a415050f5493900ff139734342ae28d405c56521ff17a09d5cf6768e93",
     "package.json": "ebc3323901c566e9dfcdfdf5a18770533d3f57b76ef4e0833149cc97135acad6",
     "scripts/firebase-command-policy.py": "826f96d9b13bbd26b97b3eb9229aab6345265a8617a8e9c111744a675184497a",
     "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
@@ -263,7 +263,7 @@
   },
   "npmPolicy": {
     "schemaVersion": 1,
-    "nodeVersion": "24.22.3",
+    "nodeVersion": "24.24.0",
     "npm": {
       "version": "11.21.1",
       "url": "https://registry.npmjs.org/npm/-/npm-11.21.1.tgz",
