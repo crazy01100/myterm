@@ -308,7 +308,9 @@ Undici `GHSA-2m5v-pch6-74hx` 的判定只涵蓋未使用函式型 `tls.checkServ
 
 專案、CI 與更新站部署使用 [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)。`scripts/project-node.sh --npm` 使用獨立的 npm 11.21.1。每輪仍須核對實際執行版本、核心、套件與原生庫公告。Actions 內附的執行環境依各自的封裝證據判斷。
 
-Firebase 開發工具透過根目錄鎖檔共用 protobufjs 7.6.6，涵蓋[訊息邊界解析](https://github.com/advisories/GHSA-85hq-9rm8-3w8q)及 [Any 轉換](https://github.com/advisories/GHSA-vr58-973w-rrxh)修補。更新後須確認各消費端實際解析到的版本，並驗證 Firestore Rules。Firebase CLI 15.39.0 預告 v16 的模擬器將要求 Java 25，採用 v16 前應重新核對 Java 相容性。
+Firebase 開發工具透過根目錄鎖檔共用 protobufjs 7.6.6，涵蓋[訊息邊界解析](https://github.com/advisories/GHSA-85hq-9rm8-3w8q)及 [Any 轉換](https://github.com/advisories/GHSA-vr58-973w-rrxh)修補。乾淨安裝及相容設定完成後，執行 `./scripts/project-node.sh --npm ls protobufjs --all`，逐條確認 `@grpc/proto-loader`、`google-gax`、`proto3-json-serializer` 使用的版本，再驗證 Firestore Rules。
+
+[Firebase CLI 15.39.0 發布說明](https://github.com/firebase/firebase-tools/releases/tag/v15.39.0)預告 v16 的模擬器將要求 Java 25，採用 v16 前應重新核對 Java 相容性。
 
 真正需要暫時越過仍屬阻擋的風險，才走`exceptions.json`既有明確接受及最長31天流程；不能把臨時例外改名而永久化。正常發布分類不使用該期限。新增實質安全影響、信任／權限或門檻變更集中在最終政策PR審閱；一般跨版本驗證不逐次要求人工授權。套件／環境更新仍依已核准範圍辦理。
 

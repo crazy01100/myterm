@@ -308,7 +308,9 @@ The Undici `GHSA-2m5v-pch6-74hx` decision covers only pinned npm/Actions entrypo
 
 The project, CI and update-site deployment use [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0). `scripts/project-node.sh --npm` selects the separate npm 11.21.1 installation. Each run checks the actual runtime and advisories for Node core, packages and native libraries. Embedded Action runtimes require their own bundle evidence.
 
-Firebase development tools share protobufjs 7.6.6 through the root lockfile. This version fixes [message boundary parsing](https://github.com/advisories/GHSA-85hq-9rm8-3w8q) and [Any conversion](https://github.com/advisories/GHSA-vr58-973w-rrxh). Verify each consumer's resolved version and run the Firestore Rules tests after updates. Firebase CLI 15.39.0 announces a Java 25 requirement for emulators in v16. Recheck Java compatibility before adopting v16.
+Firebase development tools share protobufjs 7.6.6 through the root lockfile. This version fixes [message boundary parsing](https://github.com/advisories/GHSA-85hq-9rm8-3w8q) and [Any conversion](https://github.com/advisories/GHSA-vr58-973w-rrxh). After a clean install and compatibility preparation, run `./scripts/project-node.sh --npm ls protobufjs --all` to check every path through `@grpc/proto-loader`, `google-gax` and `proto3-json-serializer`. Then run the Firestore Rules tests.
+
+The [Firebase CLI 15.39.0 release notes](https://github.com/firebase/firebase-tools/releases/tag/v15.39.0) announce a Java 25 requirement for emulators in v16. Recheck Java compatibility before adopting v16.
 
 Only a genuine request to temporarily override a still-blocking risk uses the existing explicit acceptance and maximum 31 days in `exceptions.json`; renaming an exception cannot make it permanent. Normal release classifications do not use that expiry. Material security impact, trust/permission or gate changes receive a consolidated final policy PR review; ordinary cross-version revalidation does not require repeated authorization. Package/environment updates remain limited to approved scope.
 
