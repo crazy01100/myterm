@@ -17,7 +17,7 @@
         },
         {
           "id": "ca0ca3499dd6cc3d381a6a145a8832446c243175ecf1ac9282d803cc819a81da",
-          "contentSHA256": "bbf486caec531eb759eb5fc0e8ec4c672e44318dc7c2b72fb0aa4cbf314090bd"
+          "contentSHA256": "bd401695a7f23793def48b0990e3fcdaf3ac1272b8b52a293c5d3d9404c2fdf6"
         },
         {
           "id": "332d2c713da55a862de69352cee06620d170bad67510eaf3abff6cb19bebae4e",
@@ -218,6 +218,10 @@
         {
           "id": "e03011c48905b459431ef4dc5d6d7386d6d277ef2ce369b9dbe6fecf38696ee5",
           "contentSHA256": "7baba53c0255a8fd844911924a06267d25d8e36d7d205cb501a77ded1154bb9e"
+        },
+        {
+          "id": "86269aa9843e48ac209f17e658061b1eab581f7fa7935907444b3b675cd17d06",
+          "contentSHA256": "cdc63d81571e2bf03efb57c3420d4399d7d42ff6d6d670947586918f2da682d9"
         }
       ],
       "reviewScope": "Change-detection initialization for exact project runtime and trust configuration; historical captures are not vulnerability waivers. Current package/core/native findings remain independently blocking.",
@@ -4531,6 +4535,34 @@
         {
           "id": "81cbcc13a9c61afacadabbf392886961d8fc56969a079b757569af2f1b81732a",
           "contentSHA256": "e73635c6da428f7f7bcd4e8f5293ad05b4631fc50b6cb629869d120616722e58"
+        },
+        {
+          "id": "ae676bab17c7c3d6c14dea264137efeb35977c5610a013a56514c73d98d0057d",
+          "contentSHA256": "4e7b9a7cf56695c06b16a59e578fb00f8fe746e5d978dbfee46e9aba84ef6a20"
+        },
+        {
+          "id": "33bd53bdb9121deceed83373b38c94a9284697794ce410485a1a775435b1c154",
+          "contentSHA256": "5790dda05ab47f005d63befc0744e77e09768a7ff1ad25d88b7268967c727ae1"
+        },
+        {
+          "id": "431ac23cff7783c3cbc9edaa9fdcc174e946e016a9a641ed9d9b824adb5d41f4",
+          "contentSHA256": "b399e3c879a36329108a8b05a01ad55c7b3d781b16551b1266f2a74e9159237d"
+        },
+        {
+          "id": "e96d3131b57f012e6bbd3b9030f737c89beefb58adbb44e55472f40313a62171",
+          "contentSHA256": "6a3731f39badeec7161902fd016f41be96e212f0caf0b7566cc1d9e0d5e74cf1"
+        },
+        {
+          "id": "a996127784130f49b70bfddcf9ca17dd66716871353952bd00ff11ae6865a12a",
+          "contentSHA256": "78c9c9f1a84d0be694ae620e44dfd4f3852a775d44ca8af7dd903342caa2f1fc"
+        },
+        {
+          "id": "87bde7772d064313d2bc033b287d0b50c9b98bd982caa5c5a6a797f273f582f6",
+          "contentSHA256": "2067412cb732e40bb998455027b026335382b0b0a7211730dfe54c20fec700f1"
+        },
+        {
+          "id": "e2bdf0707ac4f0995dce61cc596890e91aa3e10e3cb81f28247b995cd53f50cd",
+          "contentSHA256": "7e48489b368e52e3c535dac0fb00838be48cf1908ee0574fe86bb4317fa3e36c"
         }
       ],
       "reviewScope": "Change-detection initialization for exact project runtime and trust configuration; historical captures are not vulnerability waivers. Current package/core/native findings remain independently blocking.",
@@ -4604,6 +4636,10 @@
         {
           "id": "bd0d45490a510579f65712d5af69f6bceb22a831268aa7e0cb8c77c6bd6458f0",
           "contentSHA256": "7d2a390d436d8f014a5022853386ada30a4b1b26232a632b34d7749d7bdc0bb9"
+        },
+        {
+          "id": "6419628853eda962a824bd8dce99259dc0b27545fe6e52b3765171b6bc502558",
+          "contentSHA256": "7d387fc58025fce4e5b81e83bbc8638c2358e823d0c1939baf42e716d3f145ec"
         }
       ],
       "reviewScope": "Release notice change-detection baseline for exact local Firebase CLI and loopback emulator policy; package advisories remain independently blocking"

@@ -74,7 +74,7 @@ Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/proje
 
 已核對仍只有預告的Node官方內容可列為awaiting-details，保留通知而不自動停發；必須精確匹配來源、內容與實際工具版本。公告轉為新細節、來源失敗或工具改變時不得沿用，具體交付風險仍須判斷。本機資料與GitHub Issue是否開啟都不是發布授權。此分流沒有期限展延，普通臨時例外規則不變。
 
-2026 年 12 月 9 日的 Node 安全預告以同一份官方訂閱項目及原網址的正文共同核對。檢查擷取唯一、完整的 `main#main` 區塊，涵蓋內文與連結。機器會讀回實際 Node 版本，只有符合已審內容、版本與必要查詢時，才在 #183 保留等待細節通知並接續發布判定。正文異動、缺少預告或查詢失敗時，發布需重新審閱。
+Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases)公布修補細節。訂閱摘要沿用原文，官方正文已更新，因此已移除該筆預告的「等待細節」判定。後續依實際執行版本查核 Node 核心公告，訂閱項目的新變動仍須審閱。
 
 ### Sparkle 更新用途的精確判定
 
@@ -306,9 +306,9 @@ Undici `GHSA-2m5v-pch6-74hx` 的判定只涵蓋未使用函式型 `tls.checkServ
 - 回應錯置的`GHSA-35p6-xmwp-9g52`屬完整性風險。upload-artifact只傳遞診斷資料；正式資產來自本機簽署及獨立驗簽。公開／部署前獨立讀取相同commit的main gate、四語言CodeQL分析與可讀成果，核對正式監測run／attempt／commit／收據。另從GitHub執行日誌取得掃描程序輸出的`MYTERM_SECURITY_REPORT_SHA256`，比對artifact內實際報告；只比對同一壓縮檔內的hash不算充分證據。任何替換或缺漏均停止。
 - 公告發布影響審閱與維護待辦分開。已核對的Node24.22.2公告不要求目前工具用途立即升級；Firebase15.34.2所述body-parser修補需每次確認實際1.20.9／2.4.0已滿足。兩則公告仍保留追蹤；新公告或內容變動不能借用已審結論。
 
-專案與 CI 使用官方 Node24.22.3 LTS 安全修補版，獨立 npm 保持11.21.1；不變更全域環境或手改官方內附套件。實際 Node 身分、套件／核心／原生庫公告仍須逐次核對，此更新不代證 Actions 自帶 runtime 或其他工具也已修補。
+專案、CI 與更新站部署使用 [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)。`scripts/project-node.sh --npm` 使用獨立的 npm 11.21.1。每輪仍須核對實際執行版本、核心、套件與原生庫公告。Actions 內附的執行環境依各自的封裝證據判斷。
 
-Node11月安全公告及24.22.3／26.13.1／22.23.5發布說明已依專案Node24用途審閱，原精確預告分類已移除，不使用短期例外。其他Node分支與Python3.16alpha2預覽不要求專案改用該版本。精確公告游標繼續偵測新內容；新細節、實際用途變動或必要證據失敗不能沿用先前審閱結果。Node27 Alpha／V8與Firebase CLI15.35.0既有一般公告結論不授予安全公告豁免。
+Firebase 開發工具透過根目錄鎖檔共用 protobufjs 7.6.6，涵蓋[訊息邊界解析](https://github.com/advisories/GHSA-85hq-9rm8-3w8q)及 [Any 轉換](https://github.com/advisories/GHSA-vr58-973w-rrxh)修補。更新後須確認各消費端實際解析到的版本，並驗證 Firestore Rules。Firebase CLI 15.39.0 預告 v16 的模擬器將要求 Java 25，採用 v16 前應重新核對 Java 相容性。
 
 真正需要暫時越過仍屬阻擋的風險，才走`exceptions.json`既有明確接受及最長31天流程；不能把臨時例外改名而永久化。正常發布分類不使用該期限。新增實質安全影響、信任／權限或門檻變更集中在最終政策PR審閱；一般跨版本驗證不逐次要求人工授權。套件／環境更新仍依已核准範圍辦理。
 

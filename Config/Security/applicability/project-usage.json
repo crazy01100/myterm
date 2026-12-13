@@ -3,9 +3,9 @@
   "kind": "reviewed-project-entry-paths",
   "reviewedCommit": "148dc15158496a3450ca7ee5c46b8ea6c3b0d7b4",
   "workflows": {
-    ".github/workflows/deploy-update-site.yml": "5464a5183f9b7af325afd8997af30e154cf8cd21017c896741d03592b4b0dc38",
-    ".github/workflows/security-checks.yml": "1a2bf256e3c8408c22349cf0f736112bec7e941c87108ee961f6b8a80bd9347e",
-    ".github/workflows/security-gate.yml": "7fa05d239b90f74031c4e2eefb16bf7b24a56623cb80084a7ba95ee239742818",
+    ".github/workflows/deploy-update-site.yml": "8e4052feab29e99505c63536f0e00023fafd198bbe5b602970a8fe76a9d36c7c",
+    ".github/workflows/security-checks.yml": "db939a5ac77cb9449702a6ae53b462b6f306d8f54540141026641c0200f2579a",
+    ".github/workflows/security-gate.yml": "9b3da5c24e4de224b2a749b05d2d9f1ec3dbad2fbee2cc0cafb75d6319e43643",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5"
   },
   "actions": [
@@ -370,7 +370,7 @@
   ],
   "npmPolicy": {
     "schemaVersion": 1,
-    "nodeVersion": "24.22.3",
+    "nodeVersion": "24.24.0",
     "npm": {
       "version": "11.21.1",
       "url": "https://registry.npmjs.org/npm/-/npm-11.21.1.tgz",
@@ -383,10 +383,10 @@
     "validated-ip-input": {
       "consumer": "npm-entry",
       "conclusion": [
-        "\u5b57\u4e32\u5165\u53e3\u5148\u7d93 net.isIPv6\uff0c\u53e6\u4e00\u689d\u56de\u61c9\u8def\u5f91\u5f9e\u56fa\u5b9a 16 bytes \u7684 IPv6 \u8f49\u6210\u5b57\u4e32\u3002\u5df2\u975c\u614b\u6838\u5c0d\u5b98\u65b9 Node 24.22.3 \u7684 internal/net \u4f86\u6e90\u8207\u539f24.22.1\u9010\u4f4d\u5143\u76f8\u540c\uff0c\u53ea\u5141\u8a31\u4e00\u6b21 zone \u767e\u5206\u865f\u53ca\u53d7\u9650\u5b57\u5143\uff0c\u4e0d\u7b26\u5408\u516c\u544a\u7684\u91cd\u8907\u767e\u5206\u865f\uff0f\u63db\u884c\u524d\u63d0\uff1b\u547c\u53eb\u6a94\u672a\u8b8a\uff0cNode pin \u5df2\u66f4\u65b0\u4e26\u91cd\u65b0\u6838\u5c0d\u3002\u9019\u662f\u9650\u5b9a\u5165\u53e3\u7684\u9650\u5236\uff0c\u4e0d\u662f\u539f\u5957\u4ef6\u4fee\u88dc\u3002"
+        "\u5b57\u4e32\u5165\u53e3\u5148\u7d93 net.isIPv6\uff0c\u53e6\u4e00\u689d\u56de\u61c9\u8def\u5f91\u5f9e\u56fa\u5b9a 16 bytes \u7684 IPv6 \u8f49\u6210\u5b57\u4e32\u3002\u6bd4\u5c0d\u5b98\u65b9 Node 24.24.0 \u8207 24.22.3 \u7684 internal/net\uff0cisIPv6 \u65b0\u589e\u904e\u77ed\u6216\u7f3a\u5c11\u5192\u865f\u6642\u63d0\u524d\u62d2\u7d55\u7684\u6aa2\u67e5\u3002\u65e2\u6709 IPv6 \u898f\u5247\u4ecd\u53ea\u5141\u8a31\u4e00\u6b21 zone \u767e\u5206\u865f\u53ca\u53d7\u9650\u5b57\u5143\uff0c\u6392\u9664\u516c\u544a\u7684\u8f38\u5165\u689d\u4ef6\u3002\u6b64\u7d50\u8ad6\u50c5\u6db5\u84cb\u5df2\u6838\u5c0d\u7684\u547c\u53eb\u8def\u5f91\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
+        "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
         "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
@@ -395,7 +395,7 @@
         {
           "id": "GHSA-rxp7-6hxx-x8q5",
           "scope": "development",
-          "assessment": "\u5b57\u4e32\u5165\u53e3\u5148\u7d93 net.isIPv6\uff0c\u53e6\u4e00\u689d\u56de\u61c9\u8def\u5f91\u5f9e\u56fa\u5b9a 16 bytes \u7684 IPv6 \u8f49\u6210\u5b57\u4e32\u3002\u5df2\u975c\u614b\u6838\u5c0d\u5b98\u65b9 Node 24.22.3 \u7684 internal/net \u4f86\u6e90\u8207\u539f24.22.1\u9010\u4f4d\u5143\u76f8\u540c\uff0c\u53ea\u5141\u8a31\u4e00\u6b21 zone \u767e\u5206\u865f\u53ca\u53d7\u9650\u5b57\u5143\uff0c\u4e0d\u7b26\u5408\u516c\u544a\u7684\u91cd\u8907\u767e\u5206\u865f\uff0f\u63db\u884c\u524d\u63d0\uff1b\u547c\u53eb\u6a94\u672a\u8b8a\uff0cNode pin \u5df2\u66f4\u65b0\u4e26\u91cd\u65b0\u6838\u5c0d\u3002\u9019\u662f\u9650\u5b9a\u5165\u53e3\u7684\u9650\u5236\uff0c\u4e0d\u662f\u539f\u5957\u4ef6\u4fee\u88dc\u3002"
+          "assessment": "\u5b57\u4e32\u5165\u53e3\u5148\u7d93 net.isIPv6\uff0c\u53e6\u4e00\u689d\u56de\u61c9\u8def\u5f91\u5f9e\u56fa\u5b9a 16 bytes \u7684 IPv6 \u8f49\u6210\u5b57\u4e32\u3002\u6bd4\u5c0d\u5b98\u65b9 Node 24.24.0 \u8207 24.22.3 \u7684 internal/net\uff0cisIPv6 \u65b0\u589e\u904e\u77ed\u6216\u7f3a\u5c11\u5192\u865f\u6642\u63d0\u524d\u62d2\u7d55\u7684\u6aa2\u67e5\u3002\u65e2\u6709 IPv6 \u898f\u5247\u4ecd\u53ea\u5141\u8a31\u4e00\u6b21 zone \u767e\u5206\u865f\u53ca\u53d7\u9650\u5b57\u5143\uff0c\u6392\u9664\u516c\u544a\u7684\u8f38\u5165\u689d\u4ef6\u3002\u6b64\u7d50\u8ad6\u50c5\u6db5\u84cb\u5df2\u6838\u5c0d\u7684\u547c\u53eb\u8def\u5f91\u3002"
         }
       ]
     },
@@ -405,7 +405,7 @@
         "\u76ee\u524d\u5be6\u969b\u5f15\u5165\u9ede\u6c92\u6709 EventSource\uff1b\u516c\u544a\u8981\u6c42 EventSource \u4e32\u6d41\u89e3\u6790\uff0c\u8207 node-gyp \u7684\u4e0b\u8f09\u529f\u80fd\u4e0d\u540c\u3002\u547c\u53eb\u6a94 hash \u8207\u65e2\u6709\u5206\u6790\u4e00\u81f4\uff1b\u50c5\u9650\u672c\u7b46 EventSource \u516c\u544a\uff0c\u4e0d\u63a8\u8ad6\u5176\u4ed6 fetch \u544a\u8b66\u5b89\u5168\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
+        "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
         "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
@@ -424,7 +424,7 @@
         "\u53d7\u5f71\u97ff\u4e0b\u8f09\u7a0b\u5f0f\u78ba\u5be6\u5b58\u5728\uff1b\u76ee\u524d\u6839\u8207\u90e8\u7f72 npm ci \u90fd\u6709 --ignore-scripts\uff0c\u4e0d\u6703\u7531\u5b89\u88dd\u751f\u547d\u9031\u671f\u81ea\u52d5\u555f\u52d5 node-gyp \u4e0b\u8f09\u3002\u4e4b\u5f8c\u82e5\u76f4\u63a5\u4f7f\u7528 node-gyp \u6216\u5141\u8a31 lifecycle scripts\uff0c\u6b64\u9650\u5236\u4e0d\u518d\u6210\u7acb\uff1b\u4e0d\u80fd\u5957\u7528\u5230 Actions \u7684 fetch\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
+        "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
         "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
@@ -524,7 +524,7 @@
     "node-explicit-version": {
       "consumer": "node-version-input",
       "conclusion": [
-        "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.3\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
+        "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.24.0\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
       ],
       "sourceFiles": {
         "Config/Security/action-bundles.json": "4b5bb3eba7edf492b2c1e686cb917c2ca114f12032e172a196622568c0c200d0"
@@ -533,7 +533,7 @@
         {
           "id": "GHSA-r4xh-jqrq-34v2",
           "scope": "github-actions",
-          "assessment": "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.22.3\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
+          "assessment": "\u4e09\u4efd\u6709 setup-node \u7684 workflow \u5747\u76f4\u63a5\u6307\u5b9a node-version=24.24.0\uff0c\u672a\u8a2d\u5b9a node-version-file\uff1bresolveVersionInput \u6709\u7248\u672c\u503c\u5c31\u4e0d\u9032\u8b80\u6a94\uff0fTOML \u5206\u652f\u3002\u4e09\u4efd workflow \u96d6\u6709\u5176\u4ed6\u4fee\u6539\uff0c\u6b64\u76f8\u95dc\u8a2d\u5b9a\u9010\u4efd\u91cd\u65b0\u78ba\u8a8d\u3002"
         }
       ]
     },
@@ -680,7 +680,7 @@
         "\u552f\u4e00\u5916\u90e8Undici\u6d88\u8cbb\u8005node-gyp/download\u4f7f\u7528\u9810\u8a2dAgent\u6216connect\uff0frequestTls\uff0fproxyTls\u7684CA\u8a2d\u5b9a\uff0c\u6c92\u6709\u51fd\u5f0f\u578btls.checkServerIdentity\uff0c\u516c\u544a\u524d\u63d0\u4e0d\u6210\u7acb\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
+        "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
         "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
@@ -699,7 +699,7 @@
         "\u552f\u4e00\u5916\u90e8Undici\u6d88\u8cbb\u8005\u70banode-gyp/download\u7684HTTP fetch\uff0c\u6c92\u6709WebSocket\u5efa\u7acb\u6216PING\uff0fPONG\u6d88\u8cbb\u8def\u5f91\u3002"
       ],
       "sourceFiles": {
-        "Config/Security/node-tools.json": "d828ed313c311cb3ccfda3c4179dc96f43033cb0e0bdbceb29713c1280889914",
+        "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
         "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
