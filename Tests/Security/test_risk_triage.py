@@ -116,7 +116,9 @@ class CandidateTests(unittest.TestCase):
         self.r['findings'][0]['scope']='development';self.rebuild()
         self.r['collectionEvidence']['collectors'][1]['findings']=copy.deepcopy(self.r['findings'])
         self.r['riskTriage']=t.build(self.r,self.root);self.assertEqual(t.candidates(self.r,self.root),[])
-    def test_eight_existing_classifications_stay_individual(self):
+    def test_three_high_risk_classifications_stay_individual(self):
+        self.assertEqual({r['id'] for r in self.policy['retainIndividual']},
+                         {'GHSA-8gc5-j5rx-235r','GHSA-qrxm-fqhp-jwvm','GHSA-xjj6-f33q-929c'})
         for rule in self.policy['retainIndividual']:
             self.r['findings'][0].update(rule);self.rebuild()
             self.assertEqual(t.candidates(self.r,self.root),[])
@@ -298,5 +300,165 @@ class CandidateTests(unittest.TestCase):
         with patch.object(a,'ROOT',self.root),patch.object(a,'pip_applicability'),patch.object(a,'openssl_supplier'),patch.object(a,'project_applicability'),patch.object(a,'supplier_notices'):
             self.assertFalse(a.blocking(self.r))
         self.assertEqual(self.r['findings'],before)
+
+    def prepare_transfers(self):
+        self.policy['preannouncements']=[]
+        (self.root/t.CONFIG).write_text(json.dumps(self.policy))
+        self.r['vendorNotices']['sources']=[{'id':'node-blog','reviewState':'reviewed','historyGap':False}]
+        rules=t.transfer_rules(self.policy,self.root)
+        self.r['findings']=[]
+        for item in self.policy['reviewedTransfers']:
+            paths=rules[t.identity(item)]['originVersions']
+            f={k:item[k] for k in t.FIELDS}
+            f.update(url='https://github.com/advisories/'+f['id'],severity='low' if item['number']==121 else 'moderate',
+                     status='affected' if f['scope']=='development' else 'needs-review',
+                     version=', '.join(sorted({v for versions in paths.values() for v in versions})),
+                     matchBasis='version-only',queryComplete=True,dependencyPaths=list(paths),
+                     environmentObservations=[{'origin':o,'environment':'ci','versions':v} for o,v in paths.items()])
+            self.r['observedOrigins'].extend(paths)
+            self.r['findings'].append(f)
+            title,body=s.fmt.render(t.key(f),f,self.r)
+            self.api.issues.append({'number':item['number'],'title':title,'body':body,'state':'open','user':{'login':s.BOT}})
+        self.rebuild()
+        state=m.snapshot(self.r,self.root)
+        self.policy['retiredNodeNotice']['title']='Previously reviewed Node release'
+        state.update(candidates=[],candidateKeys=[],notices=[self.policy['retiredNodeNotice']])
+        self.api.issues.append({'number':183,'state':'open','title':'monitor','body':m.render(state),'user':{'login':s.BOT}})
+        # Only the Issue writer's external evidence check is substituted here.
+        real_load=s.load
+        loader=patch.object(s,'load',side_effect=lambda n:t if n=='security-risk-triage' else real_load(n))
+        loader.start();self.addCleanup(loader.stop)
+        p=patch.object(t,'verify_transfers')
+        self.verify_transfers=p.start();self.addCleanup(p.stop)
+
+    def test_scoped_transfer_saves_six_once_reopens_original_and_keeps_previous_snapshot(self):
+        self.prepare_transfers()
+        self.save()
+        state=m.monitor_state.read_state(self.api.issues[-1]['body'])
+        self.assertEqual({r['originalIssue'] for r in state['candidates']},{121,187,188,189,190,228})
+        self.assertEqual(state['notices'],[])
+        self.assertEqual(state['reviewedNodeNotice'],self.policy['retiredNodeNotice'])
+        previous=s.fmt.parse_issue(self.api.issues[0])['finding']
+        self.assertEqual(len(self.issues()),6)
+        self.assertTrue(all(i['state_reason']=='not_planned' for i in self.api.issues[:-1]))
+        self.assertEqual(s.fmt.parse_issue(self.api.issues[0])['candidateTransfer']['previousFinding'],previous)
+        self.assertEqual(self.save()['action'],'unchanged')
+        self.assertEqual(self.issues(),[])
+        self.verify_transfers.assert_called_once()
+        self.promote();self.save();self.issues()
+        self.assertEqual([i['number'] for i in self.api.issues if i['state']=='open'],[121,183])
+        self.assertEqual(len(self.api.issues),7)
+
+    def test_scoped_transfer_rejects_wrong_original_and_modified_mapping(self):
+        self.prepare_transfers()
+        self.save()
+        self.api.issues[0]['number']=999
+        with self.assertRaises(ValueError):self.issues()
+        self.api.issues[0]['number']=121
+        state=m.monitor_state.read_state(self.api.issues[-1]['body'])
+        state['candidates'][0]['originalIssue']=999
+        self.api.issues[-1]['body']=m.render(state)
+        with self.assertRaises(ValueError):self.issues()
+        self.assertTrue(all(i['state']=='open' for i in self.api.issues))
+        self.api.issues[-1]['number']=184
+        with self.assertRaises(ValueError):self.save()
+
+    def test_rejected_evidence_precedes_any_closure(self):
+        self.prepare_transfers();self.save()
+        self.verify_transfers.side_effect=ValueError('drift')
+        with self.assertRaisesRegex(ValueError,'drift'):self.issues()
+        self.assertTrue(all(i['state']=='open' for i in self.api.issues))
+        self.r['publicationMode']='additive'
+        with self.assertRaises(ValueError):self.issues()
+
+    def test_transfer_advisory_drift_and_missing_source_reject_before_writes(self):
+        self.prepare_transfers()
+        helper=load('security-risk-triage')
+        rows=helper.candidates(self.r,self.root)
+        with patch.object(helper,'release_policy',return_value=release),patch.object(release,'verify_sources') as sources, \
+                patch.object(release,'action_assets'),patch.object(release,'npm_asset'):
+            for row in rows:
+                with self.subTest(number=row['originalIssue']), self.assertRaisesRegex(ValueError,'advisory evidence'):
+                    helper.verify_transfers([row],self.root,lambda path:{'ghsa_id':path.split('/')[-1],'description':'changed'})
+            sources.side_effect=ValueError('changed source')
+            with self.assertRaisesRegex(ValueError,'changed source'):
+                helper.verify_transfers(rows,self.root,lambda path:self.fail('unexpected network request'))
+
+    def test_interrupted_transfer_retries_without_duplicate_comments(self):
+        self.prepare_transfers();self.save()
+        request=self.api.request
+        def interrupt(path,method='GET',payload=None):
+            if method=='PATCH' and path=='issues/187':
+                raise RuntimeError('interrupted transfer')
+            return request(path,method,payload)
+        with patch.object(self.api,'request',side_effect=interrupt), self.assertRaises(RuntimeError):
+            self.issues()
+        self.assertEqual([i['number'] for i in self.api.issues if i['state']=='closed'],[121])
+        self.assertEqual(len(self.issues()),5)
+        comments=[c['body'].splitlines()[0] for c in self.api.comments if 'myterm-candidate-transfer:' in c['body']]
+        self.assertEqual(len(comments),6)
+        self.assertEqual(len(set(comments)),6)
+
+    def test_changed_npm_path_and_multiple_action_origins(self):
+        self.prepare_transfers()
+        by_num={i['number']:f for i,f in zip(self.api.issues,self.r['findings'])}
+        f=by_num[190]
+        f['environmentObservations'].append(dict(f['environmentObservations'][-1],versions=['9.0.8']))
+        self.rebuild();self.assertEqual(len(t.candidates(self.r,self.root)),6)
+        by_num[228]['dependencyPaths']=['another-tool']
+        by_num[228]['environmentObservations'][0]['origin']='another-tool'
+        self.r['observedOrigins'].append('another-tool')
+        by_num[190]['environmentObservations'][-1]['versions']=['10.2.7']
+        by_num[190]['version']+=', 10.2.7'
+        self.rebuild()
+        self.assertEqual({r['originalIssue'] for r in t.candidates(self.r,self.root)},{121,187,188,189})
+
+    def test_scoped_candidates_never_get_generic_release_treatment(self):
+        self.prepare_transfers()
+        policy=release.policy(self.root)
+        advisory={r['id']:{'ghsa_id':r['id']} for r in policy['rules']}
+        for rule in policy['rules']:
+            rule['advisorySHA256']=release.advisory_digest(advisory[rule['id']])
+        self.assertEqual([row['originalIssue'] for row in self.r['riskTriage']['rows']
+                          if row['releaseEffect']=='warn'],[228])
+        with patch.object(a,'ROOT',self.root),patch.object(a,'pip_applicability'),patch.object(a,'openssl_supplier'),patch.object(a,'project_applicability'),patch.object(a,'supplier_notices'):
+            self.assertTrue(a.blocking(self.r))
+            self.assertFalse(a.blocking(self.r,merge_gate=True))
+        self.r['deliveryInventoryDigest']=release.digest({'example':'asset'})
+        ctx={'stage':'candidate','checkoutCommit':'b'*40,'observedEnvironment':'ci',
+             'deliveryInventory':{'example':'asset'},'assetVerification':'verified-signatures-and-release-identity'}
+        def classify():
+            return release.classify(self.r,ctx,root=self.root,reader=lambda path:advisory[path.split('/')[-1]])
+        with patch.object(release,'policy',return_value=policy),patch.object(release,'verify_sources',return_value='a'*64),patch.object(release,'action_assets'),patch.object(release,'npm_asset'):
+            for stage in release.STAGES:
+                ctx['stage']=stage
+                rows=classify()['nonBlockingFindings']
+                self.assertEqual(sorted(r['findingIndex'] for r in rows),list(range(6)))
+                self.assertEqual([r['id'] for r in rows if r['classification']=='candidate-monitoring'],['GHSA-qxr8-q827-836c'])
+                self.assertTrue(all(r['issueDisposition']=='aggregate-candidate' for r in rows))
+                for f in self.r['findings'][:-1]:
+                    with self.subTest(stage=stage,scope=f['scope'],id=f['id']):
+                        with patch.dict(advisory[f['id']],description='changed'), self.assertRaises(ValueError):
+                            classify()
+                        rule=next(x for x in policy['rules'] if t.identity(x)==t.identity(f))
+                        with patch.dict(rule,originVersions={}),self.assertRaises(ValueError):classify()
+
+    def test_node_archive_does_not_consume_new_changed_or_incomplete_notices(self):
+        self.prepare_transfers()
+        item=self.policy['retiredNodeNotice']
+        issue=self.api.issues[-1]
+        saved=m.monitor_state.read_state(issue['body'])
+        for field in ('articleSHA256','feedSHA256','contentSHA256'):
+            issue['body']=m.render(dict(saved,notices=[dict(item,**{field:'9'*64})]))
+            self.save()
+            self.assertTrue(m.monitor_state.read_state(issue['body'])['notices'])
+        for change in ({'checksComplete':False},{'errors':['source unavailable']},
+                       {'changes':[dict(item,contentSHA256='4'*64)]},{'sources':[]}):
+            issue['body']=m.render(saved)
+            with patch.dict(self.r['vendorNotices'],change):
+                self.save()
+                now=m.monitor_state.read_state(issue['body'])
+                self.assertEqual(now['notices'],change.get('changes',[item]))
+                self.assertNotIn('reviewedNodeNotice',now)
 
 if __name__=='__main__':unittest.main()

@@ -243,17 +243,22 @@ def classify(report, ctx, *, root=ROOT, reader=None):
     decisions = []; notices = []; unresolved_notices = []; preannouncements = []
     decisions.extend(load('security-sparkle-applicability').delivery_decision(report,ctx,root,reader))
     triage = load('security-risk-triage').verify(report, root)
+    transferred = set()
     if triage is not None:
         if any(row['releaseEffect'] == 'block' for row in triage['rows']):
             raise ValueError('Concrete project delivery risk remains unresolved')
+        transferred = {row['findingIndex'] for row in triage['rows']
+                       if row['disposition'] == 'candidate' and row['releaseEffect'] == 'existing-policy'}
         decisions.extend({'findingIndex': row['findingIndex'], 'id': row['identity'][0],
                           'scope': row['identity'][2], 'classification': 'candidate-monitoring',
                           'issueDisposition': 'aggregate-candidate', 'reason': row['reason']}
-                         for row in triage['rows'] if row['disposition'] == 'candidate')
+                         for row in triage['rows'] if row['disposition'] == 'candidate' and row['releaseEffect'] == 'warn')
     rules = {(r['id'], r['scope']): r for r in data['rules']}
     for index, finding in enumerate(report['findings']):
         rule = rules.get((finding.get('id'), finding.get('scope')))
         if rule is None or any(finding.get(k) != rule[k] for k in ('component', 'scope')):
+            if index in transferred:
+                raise ValueError('Missing release rule for transferred Issue')
             continue
         if finding.get('queryComplete') is not True:
             raise ValueError('Incomplete release risk query')
@@ -264,7 +269,8 @@ def classify(report, ctx, *, root=ROOT, reader=None):
         if advisory.get('withdrawn_at') or advisory_digest(advisory) != rule['advisorySHA256']:
             raise ValueError('Release advisory content changed: '+rule['id'])
         decisions.append({'findingIndex': index, 'id': rule['id'], 'scope': rule['scope'],
-                          'classification': rule['classification'], 'issueDisposition': 'retain-open',
+                          'classification': rule['classification'],
+                          'issueDisposition': 'aggregate-candidate' if index in transferred else 'retain-open',
                           'reason': 'Reviewed conditions verified; mandatory stage checks still apply'})
     changes = report['vendorNotices'].get('changes', [])
     active = active_preannouncement_ids(root)

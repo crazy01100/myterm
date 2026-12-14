@@ -754,7 +754,9 @@ def blocking(report, *, merge_gate=False, release_context=None):
         try:
             triage=risk_triage().verify(report,ROOT)
             if any(row['releaseEffect']=='block' for row in triage['rows']):return True
-            candidate_keys={row['key'] for row in triage['rows'] if row['disposition']=='candidate'}
+            # A change in Issue location cannot remove an existing gate.
+            candidate_keys={row['key'] for row in triage['rows']
+                            if row['disposition']=='candidate' and row['releaseEffect']=='warn'}
             findings=[f for f in findings if risk_triage().key(f) not in candidate_keys]
             # No-context checks remain conservative about official notices.
         except (OSError,ValueError,KeyError,TypeError):return True

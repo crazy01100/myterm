@@ -19,6 +19,7 @@ def load(name):
 
 
 monitor_state = load('security-monitor-state')
+triage = load('security-risk-triage')
 MARKER = monitor_state.ISSUE_MARKER
 
 
@@ -68,7 +69,6 @@ def snapshot(report,root=ROOT):
             'operationalErrorCount':len(report.get('errors',[])),
             'checksComplete':report.get('scanStatus')=='complete' and report.get('toolchainCoverage',{}).get('checksComplete') is True}
     if 'riskTriage' in report:
-        triage=load('security-risk-triage')
         triage.verify(report,root)
         rows=triage.candidate_payload(report)
         result['candidateDigest']=triage.digest(rows)
@@ -93,6 +93,8 @@ def render(state):
         body+='\n## 官方公告待確認\n'
         for row in state['notices'][:50]:body+='- ['+safe(row['title'])+']('+row['url']+')\n'
         if len(state['notices'])>50:body+='\n其餘公告見對應監測報告。\n'
+    if state.get('reviewedNodeNotice'):
+        body+='\n## 已審公告紀錄\n- 2026 年 12 月 9 日 Node 安全公告已於 [#263](https://github.com/crazy01100/myterm/pull/263) 審閱，保留原預告及正式正文核對紀錄。\n'
     if state.get('candidates'):
         body+='\n## 工具候選監測（不是已修補或已確認適用）\n'
         for row in state['candidates']:
@@ -103,6 +105,29 @@ def render(state):
                 body+='  本輪未列為候選，保留歷史；以當次完整報告與原 Issue 狀態判斷。\n'
         body+='\n完整觀測、歷史版本與來源環境保存在本頁狀態及監測報告；新適用證據出現時重開原 Issue。\n'
     return monitor_state.issue_body(state, body)
+
+
+def reviewed_node_notice(notice, reviewed, report, root):
+    """Only reconcile the stored feed+article identity reviewed in PR #263."""
+    if (notice['source']!='node-blog' or 'articleSHA256' not in notice
+            or not triage.complete(report)):
+        return False
+    vendor=report.get('vendorNotices',{})
+    sources=[s for s in vendor.get('sources',[]) if s.get('id')=='node-blog']
+    if (vendor.get('checksComplete') is not True or vendor.get('errors',[]) or len(sources)!=1
+            or sources[0].get('historyGap') is not False or sources[0].get('reviewState')!='reviewed'
+            or any(n['id']==notice['id'] or n['url']==notice['url'] for n in vendor.get('changes',[]))):
+        return False
+    policy=triage.configuration(root)
+    expected=policy['retiredNodeNotice']
+    fields=('source','id','url','feedSHA256','articleSHA256','contentSHA256')
+    if (any(notice.get(k)!=expected[k] for k in fields)
+            or any(n['id']==notice['id'] for n in policy['preannouncements'])):
+        return False
+    combined=hashlib.sha256((notice['feedSHA256']+':'+notice['articleSHA256']).encode('ascii')).hexdigest()
+    return (notice['id']==hashlib.sha256(notice['url'].encode()).hexdigest()
+            and notice['contentSHA256']==combined
+            and ('node-blog',notice['id'],notice['feedSHA256']) in reviewed)
 
 
 def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
@@ -116,8 +141,15 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
              (i.get('body') or '').startswith(MARKER)]
     if len(managed)>1:raise ValueError('Duplicate monitor review Issues')
     issue=managed[0] if managed else None
+    if state.get('candidates'):
+        numbers={r['number'] for r in triage.configuration(root)['reviewedTransfers']}
+        if (any(r.get('originalIssue') in numbers for r in state['candidates'])
+                and (not issue or issue['number']!=triage.AGGREGATE_ISSUE)):
+            raise ValueError('Reviewed transfers require the original monitor aggregate')
     if issue:
         old=monitor_state.read_state(issue['body'])
+        if 'reviewedNodeNotice' in old:
+            state['reviewedNodeNotice']=old['reviewedNodeNotice']
         if old.get('candidates') or 'candidates' in state:
             current={r['key']:r for r in state.get('candidates',[])}
             for previous in old.get('candidates',[]):
@@ -126,7 +158,7 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
                     current[previous['key']]=previous
                 else:
                     history=previous.get('observationHistory',[])+[previous['finding'],item['finding']]
-                    unique={load('security-risk-triage').digest(f):f for f in history}
+                    unique={triage.digest(f):f for f in history}
                     item['observationHistory']=[unique[k] for k in sorted(unique)]
             state['candidates']=[current[k] for k in sorted(current)]
         # A notice falling out of the feed is not a resolution. Only an exact
@@ -143,6 +175,10 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
         current={(n['source'],n['id']):n for n in state['notices']}
         for n in old.get('notices',[]):
             notice_url(n)
+            if (issue['number']==triage.AGGREGATE_ISSUE and 'reviewedNodeNotice' not in old
+                    and reviewed_node_notice(n,reviewed,report,root)):
+                state['reviewedNodeNotice']=n
+                continue
             if (n['source'],n['id'],n['contentSHA256']) not in reviewed:current.setdefault((n['source'],n['id']),n)
         state['notices']=[current[k] for k in sorted(current)]
         baselines={b['id']:b for b in state['baselineReviews']}
@@ -199,7 +235,6 @@ if __name__=='__main__':
     result['applied']=args.apply
     result['reportSHA256']=hashlib.sha256(args.report.read_bytes()).hexdigest()
     if 'riskTriage' in report:
-        triage=load('security-risk-triage')
         if args.apply:triage.require_saved(report,issue_tools.GitHub(repo))
         result['candidateDigest']=triage.digest(triage.candidate_payload(report))
     args.report.with_name('security-monitor-status-result.json').write_text(json.dumps(result,indent=2)+'\n')

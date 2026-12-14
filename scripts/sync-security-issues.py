@@ -251,6 +251,10 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         if env.get('GITHUB_ACTIONS')!='true' or env.get('GITHUB_EVENT_NAME') not in ['schedule','workflow_dispatch'] or env.get('GITHUB_REF')!='refs/heads/'+metadata['default_branch']:
             raise ValueError('Issue writes require a default-branch scheduled/manual Actions run')
     aggregate=triage.require_saved(report,api,root) if candidate_rows else None
+    scoped={triage.key(r):r['number'] for r in triage.configuration(root)['reviewedTransfers']} if candidate_rows else {}
+    targets=scoped.keys() & candidate_rows.keys()
+    if targets and (additive or aggregate!=triage.AGGREGATE_ISSUE or report.get('vendorNotices',{}).get('checksComplete') is not True):
+        raise ValueError('Reviewed transfers require a complete scan and the original aggregate')
     managed = {}
     for issue in api.pages('issues?state=all&creator=github-actions%5Bbot%5D'):
         match = MARKER.match(issue.get('body') or '')
@@ -267,9 +271,19 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
             if not project_closed and not transferred:continue
         if match[1] in managed: raise ValueError('Duplicate managed Issues require review')
         managed[match[1]] = issue
+    for key in targets:
+        issue=managed.get(key)
+        if (issue is None or issue['number']!=scoped[key] or candidate_rows[key].get('originalIssue')!=scoped[key]):
+            raise ValueError('Original transfer Issue missing or mismatched')
+        old=fmt.parse_issue(issue)
+        if (triage.key(old['finding'])!=key or old['finding'].get('impact',{}).get('status') in
+                ('affected','applicable','suspected-applicable','unresolved-critical')
+                or (issue['state']!='open' and not triage.owned_transfer(old))
+                or (triage.owned_transfer(old) and old['candidateTransfer']['aggregateIssue']!=aggregate)):
+            raise ValueError('Original transfer evidence requires review')
     # Prepare every write first: a malformed record or enrichment failure must not
     # partially migrate/close Issues. Unknown legacy additions are explicitly skipped.
-    actions=[];operations=[]
+    actions=[];operations=[];pending_transfers=[]
     for key,issue in managed.items():
         if key not in desired and issue['state']=='closed' and not refresh_format:continue
         try: old=fmt.parse_issue(issue)
@@ -284,12 +298,17 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         if f is not None and key in candidate_rows:
             row=candidate_rows[key]
             if row.get('originalIssue')!=issue['number'] and not triage.owned_transfer(old):
-                continue  # Only the approved seven legacy Issues are migrated.
+                continue  # An ordinary candidate cannot close an unrelated Issue.
             if (triage.owned_transfer(old) and issue['state']=='closed'
                     and old['candidateTransfer']['aggregateIssue']==aggregate):
                 continue  # Updated observations live in the aggregate, not repeat closure comments.
             transfer={'kind':'candidate-monitoring','key':key,'aggregateIssue':aggregate,
                       'checkedAt':report['checkedAt']}
+            if key in targets:
+                pending_transfers.append(row)
+                # The previous snapshot can include historical versions from
+                # other environments. Keep those out of the live finding.
+                transfer['previousFinding']=old['finding']
             title,body=fmt.render(key,f,report,resolutions=old['resolutions'],candidate=transfer)
             comment=('<!-- myterm-candidate-transfer:'+key+' -->\n'
                      '版本命中已保存並讀回 #'+str(aggregate)+'，轉入候選監測。尚未建立正常用途的具體適用路徑；'
@@ -430,12 +449,19 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         action={'action':'create','key':key,'title':title};actions.append(action)
         operations.append((None,{'title':title,'body':body},action))
     if apply:
+        if pending_transfers:
+            triage.verify_transfers(pending_transfers,root,load('security-audit').gh)
         for issue,change,comment in operations:
             if issue is None:
                 comment['number']=api.request('issues','POST',change)['number'];continue
             if comment:
                 change_marker=comment.split('\n',1)[0]
                 comments=api.pages(f"issues/{issue['number']}/comments")
+                if issue['number'] in scoped.values() and change.get('state_reason')=='not_planned':
+                    current=api.request(f"issues/{issue['number']}")
+                    if (current.get('user',{}).get('login')!=BOT or 'pull_request' in current
+                            or any(current.get(k)!=issue[k] for k in ('number','body','title','state'))):
+                        raise ValueError('Original Issue changed during transfer')
                 if not any(c.get('user',{}).get('login')==BOT and change_marker in (c.get('body') or '') for c in comments):
                     api.request(f"issues/{issue['number']}/comments",'POST',{'body':comment})
             api.request(f"issues/{issue['number']}",'PATCH',change)
