@@ -28,6 +28,17 @@ test('Firebase recursive listing applies minimatch ignore rules', async t => {
   const files = await cli('./lib/fsAsync.js').readdirRecursive({path: dir, ignoreStrings: ['*.tmp']});
   assert.deepEqual(files.map(file => path.basename(file.name)), ['keep.txt']);
 });
+test('Firebase CLI matches slash patterns relative to the selected directory', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'myterm-relative-ignore-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  for (const relative of ['out/a.txt', 'nested/out/a.txt']) {
+    const file = path.join(dir, relative);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, 'fixture');
+  }
+  const files = await cli('./lib/fsAsync.js').readdirRecursive({path: dir, ignoreStrings: ['out/*']});
+  assert.deepEqual(files.map(file => path.relative(dir, file.name)), [path.join('nested', 'out', 'a.txt')]);
+});
 test('superstatic matches only the configured Hosting path', () => {
   const hosting = createRequire(cli.resolve('superstatic/package.json'));
   const {configMatcher} = hosting('./lib/utils/patterns.js');

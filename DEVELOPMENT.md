@@ -134,9 +134,9 @@ SFTP 排序／搜尋回歸可執行 `zsh scripts/run-sftp-list-tests.sh`，並�
 ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
 ```
 
-目前固定 Firebase SDK 13.4.0、CLI 15.38.1 與 Rules 測試工具 6.0.0。更新 CLI 時，須同步調整限定 CLI 版本的覆寫，並從 CLI 自身確認載入 minimatch 11.0.10 與 tar 8.0.2。SDK僅供Rules開發測試，未啟用其Crashlytics／OpenTelemetry功能，也未加入App封裝。CLI回歸包含父層與巢狀.gitignore、忽略檔讀取失敗時停止，以及既有檔案封裝／篩選。
+目前固定 Firebase SDK 13.5.0、CLI 15.39.0 與 Rules 測試工具 6.0.0。更新 CLI 時，須同步調整限定 CLI 版本的覆寫，並從 CLI 自身確認載入 minimatch 11.0.10 與 tar 8.0.2。SDK僅供Rules開發測試，未啟用其Crashlytics／OpenTelemetry功能，也未加入App封裝。CLI回歸包含父層與巢狀.gitignore、忽略檔讀取失敗時停止，以及既有檔案封裝／篩選。
 
-CLI 啟動前會唯讀核對兩份準備後的來源及實際相依。執行 `./scripts/project-node.sh --npm run test:development-tools` 測試安裝與消費端，再用 `./scripts/project-node.sh --npm run test:firestore-rules` 測試本機 demo Emulator。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
+CLI 啟動前會唯讀核對原廠的 `firebase-tools/lib/fsAsync.js`、已改用具名匯入的 `superstatic/lib/utils/patterns.js` 及實際相依。執行 `./scripts/project-node.sh --npm run test:development-tools` 測試安裝與消費端，再用 `./scripts/project-node.sh --npm run test:firestore-rules` 測試本機 demo Emulator。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
 原庫另有維護者管理入口 `scripts/invite-sync-user.sh --help`，需本機 Google Cloud CLI 與管理員授權，不是 App 建置依賴或既有 Firebase CLI wrapper 的擴權。隔離安全測試為 `./scripts/project-node.sh --test Tests/Security/invite-sync-user.test.mjs`，也由既有 `Tests/Security` Python 測試探索納入。管理設定、憑證與私人操作紀錄不進 Git；此工具未納入獨立來源輸出。
 

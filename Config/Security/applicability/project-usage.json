@@ -389,7 +389,7 @@
         "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
-        "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+        "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
       },
       "advisoryConditions": [
         {
@@ -408,7 +408,7 @@
         "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
-        "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+        "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
       },
       "advisoryConditions": [
         {
@@ -427,7 +427,7 @@
         "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
-        "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+        "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
       },
       "advisoryConditions": [
         {
@@ -683,7 +683,7 @@
         "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
-        "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+        "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
       },
       "advisoryConditions": [
         {
@@ -702,7 +702,7 @@
         "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
         "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
         "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
-        "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+        "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
       },
       "advisoryConditions": [
         {

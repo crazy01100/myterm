@@ -50,8 +50,9 @@ class PicomatchTests(unittest.TestCase):
         for relative, version in m.PACKAGES.items():
             files = {'package.json': json.dumps({'name': relative.split('node_modules/')[-1], 'version': version}).encode(),
                      'index.js': b'// inert source fixture\n'}
-            prepared = {'node_modules/firebase-tools': 'lib/fsAsync.js',
-                        'node_modules/superstatic': 'lib/utils/patterns.js'}.get(relative)
+            if relative == 'node_modules/firebase-tools':
+                files['lib/fsAsync.js'] = b'// unchanged CLI source fixture\n'
+            prepared = 'lib/utils/patterns.js' if relative == 'node_modules/superstatic' else None
             if prepared: files[prepared] = b'// upstream import fixture\n'
             blob = self.tar(files); integrity = 'sha512-'+base64.b64encode(hashlib.sha512(blob).digest()).decode()
             key = hashlib.sha512(blob).hexdigest()
@@ -165,7 +166,7 @@ class PicomatchTests(unittest.TestCase):
         original = {**finding, 'dependencyPaths': [*m.VERSIONS, m.ISSUE_220_ORIGINAL_CHAIN]}
         self.assertEqual(m.previous_withdrawal(report, original), proof)
         self.assertFalse(m.covers({**proof, 'status': 'not-affected'}, original, 'local'))
-        unknown = m.CHAIN.replace('firebase-tools@15.38.1', 'firebase-tools@99.0.0')
+        unknown = m.CHAIN.replace('firebase-tools@15.39.0', 'firebase-tools@99.0.0')
         self.assertIsNone(m.previous_withdrawal(report, {**original, 'dependencyPaths': [*m.VERSIONS, unknown]}))
         self.assertIsNone(m.previous_withdrawal({**report, 'projectApplicabilityProofs': []}, original))
 
@@ -247,7 +248,7 @@ class PicomatchTests(unittest.TestCase):
         s.validate_report(r);p.revalidate(json.loads(json.dumps(r)),self.root)
         with patch.object(a,'ROOT',self.root):self.assertEqual(m.filter_baseline(r,a.baseline_findings(r)),[])
 
-    def test_prepared_imports_do_not_allow_arbitrary_edits(self):
+    def test_unmodified_cli_source_is_verified_against_archive(self):
         self.write('node_modules/firebase-tools/lib/fsAsync.js',b'changed normal source')
         with self.assertRaisesRegex(ValueError,'consumer differs'):m.verify(self.root,self.rule)
 
