@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Read-only unless installation explicitly requests the two reviewed imports.
+// Only superstatic needs a named import. The CLI uses the upstream Minimatch class.
 const fs = require('node:fs');
 const path = require('node:path');
 const {hash, randomUUID} = require('node:crypto');
 const {createRequire} = require('node:module');
 
 const minimatchImports = [
-  {name: 'firebase-tools', version: '15.38.1', source: 'lib/fsAsync.js',
-   upstream: '0b883e0ebe5d65cbfd550c7fb3f489f18f46e19ea7e51d37fd9dfc1c712bf183',
-   prepared: '664d53bdc43ac812265dd6c443ff285667b332a469e40853a6da911b0046c11a'},
+  {name: 'firebase-tools', version: '15.39.0', source: 'lib/fsAsync.js',
+   upstream: 'a2d9d58090ce5406da6724725c4aa66da61673518507d0664b3dfdf2fec56efe'},
   {name: 'superstatic', version: '10.0.0', source: 'lib/utils/patterns.js',
    upstream: '072c6a97a1979527cfb5bbbbe4e86c94d3a822105de529ee924fb9b6540c65c3',
    prepared: 'cde84d89fc51e6c50540a8c9c43e4071fc5150afb38907d063bbfd997d13835c'},
@@ -54,8 +53,7 @@ function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} =
   const resolver = createRequire(cli.file);
   for (const name of ['stream-json', 'stream-chain', 'csv-parse']) checkedPackage(resolver, name);
 
-  // Validate both consumers before writing either. A retry also accepts an
-  // already prepared file after an interrupted installation.
+  // Verify both consumers before writing. Repeating preparation is safe.
   const pending = [];
   for (const spec of minimatchImports) {
     const consumer = spec.name === 'firebase-tools' ? cli : checkedPackage(resolver, spec.name);
@@ -71,6 +69,7 @@ function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} =
     const digest = hash('sha256', bytes);
     if (digest === spec.prepared) continue;
     if (digest !== spec.upstream) throw Error('Unreviewed minimatch import in ' + spec.name);
+    if (!spec.prepared) continue;
     if (!applyMinimatch) throw Error('Run scripts/verify-firebase-tools.cjs --apply-minimatch with project Node after npm ci');
     const updated = bytes.toString('utf8').replace('const minimatch = require("minimatch");',
                                                 'const { minimatch } = require("minimatch");');

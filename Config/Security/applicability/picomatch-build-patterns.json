@@ -7,20 +7,20 @@
     ".github/workflows/security-checks.yml": "db939a5ac77cb9449702a6ae53b462b6f306d8f54540141026641c0200f2579a",
     ".github/workflows/security-gate.yml": "9b3da5c24e4de224b2a749b05d2d9f1ec3dbad2fbee2cc0cafb75d6319e43643",
     "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
-    "package-lock.json": "3c1362a415050f5493900ff139734342ae28d405c56521ff17a09d5cf6768e93",
-    "package.json": "ebc3323901c566e9dfcdfdf5a18770533d3f57b76ef4e0833149cc97135acad6",
+    "package-lock.json": "cd243775c42af1bfe39a2e0f9fd15456585b4b3dae48f1de3724d99abcd032d3",
+    "package.json": "7eaebd7be504eac2a7d3b7c37d747d2458b95d780f64bef16ffd09ac32c759f9",
     "scripts/firebase-command-policy.py": "826f96d9b13bbd26b97b3eb9229aab6345265a8617a8e9c111744a675184497a",
     "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
     "scripts/node-toolchain.py": "47da8b56aac6bcf0d422a60816e9b7e9a7bdb74b51466f17d89667aca40b9216",
     "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
-    "scripts/verify-firebase-tools.cjs": "ada012edda41ffd3437ba4c770d2f945783f8f6028569a55706fb2ae5cdbfc75"
+    "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
   },
   "packages": {
     "node_modules/firebase-tools": {
       "lockEntry": {
-        "version": "15.38.1",
-        "resolved": "https://registry.npmjs.org/firebase-tools/-/firebase-tools-15.38.1.tgz",
-        "integrity": "sha512-UdP4x/XfVSlAJoeDKy3RdYnJEF1E/XpCbzH2gfAYoT7bcGl4Jh5PLqwibUFmX/QLl8U+kls/eh4XtDXBcc+SzQ==",
+        "version": "15.39.0",
+        "resolved": "https://registry.npmjs.org/firebase-tools/-/firebase-tools-15.39.0.tgz",
+        "integrity": "sha512-1bCRGT/oAt/NI3ltPJaTFe0PjEx/ZvE54Icac9f2IO4n8rD6bfwaIeHfgpC3xOTIcrJignNaBogjo9WQE0czzA==",
         "dev": true,
         "license": "MIT",
         "dependencies": {
@@ -44,7 +44,7 @@
           "configstore": "^5.0.1",
           "cors": "^2.8.5",
           "cross-env": "^7.0.3",
-          "cross-spawn": "^7.0.5",
+          "cross-spawn": "^7.1.2",
           "csv-parse": "^7.0.2",
           "exegesis": "^4.2.0",
           "exegesis-express": "^4.0.0",
@@ -53,7 +53,7 @@
           "fs-extra": "^10.1.0",
           "fuzzy": "^0.1.3",
           "gaxios": "^6.7.0",
-          "glob": "^10.5.0",
+          "glob": "^14.0.6",
           "google-auth-library": "^9.11.0",
           "ignore": "^7.0.4",
           "js-yaml": "^4.2.0",
@@ -77,7 +77,7 @@
           "semver": "^7.5.2",
           "sql-formatter": "^15.3.0",
           "stream-chain": "^4.2.5",
-          "stream-json": "^3.6.0",
+          "stream-json": "^3.7.0",
           "superstatic": "^10.0.0",
           "tar": "^7.5.21",
           "tcp-port-used": "^1.0.2",
@@ -87,7 +87,7 @@
           "update-notifier-cjs": "^5.1.6",
           "winston": "^3.0.0",
           "winston-transport": "^4.4.0",
-          "ws": "^8.21.1",
+          "ws": "^8.23.0",
           "yaml": "^2.8.3",
           "zod": "^4.0.0"
         },
@@ -98,7 +98,7 @@
           "node": ">=20.0.0 || >=22.0.0 || >=24.0.0"
         }
       },
-      "sourceDigest": "3d54cfc1df2b90a6e9e5865ff7ad99f3940eaef3fc1b668f656d0a68afeedfdc"
+      "sourceDigest": "7e5020fb6f8fc359dd5fe9e4c3c2edd4892dfb1b1674ed7ee6247a45fb3be7d2"
     },
     "node_modules/superstatic": {
       "lockEntry": {
@@ -252,10 +252,6 @@
     }
   },
   "preparedSources": {
-    "node_modules/firebase-tools/lib/fsAsync.js": {
-      "upstream": "0b883e0ebe5d65cbfd550c7fb3f489f18f46e19ea7e51d37fd9dfc1c712bf183",
-      "prepared": "664d53bdc43ac812265dd6c443ff285667b332a469e40853a6da911b0046c11a"
-    },
     "node_modules/superstatic/lib/utils/patterns.js": {
       "upstream": "072c6a97a1979527cfb5bbbbe4e86c94d3a822105de529ee924fb9b6540c65c3",
       "prepared": "cde84d89fc51e6c50540a8c9c43e4071fc5150afb38907d063bbfd997d13835c"

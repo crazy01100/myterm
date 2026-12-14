@@ -71,6 +71,7 @@ test('node-gyp installs headers from a local Firebase CLI archive', async t => {
   const {promisify} = require('node:util');
   const cli = createRequire(local.resolve('firebase-tools/package.json'));
   const gyp = createRequire(local.resolve('node-gyp/package.json'));
+  for (const consumer of [cli, gyp]) assert.equal(consumer('tar/package.json').version, '8.0.2');
   const {createLocalBuildTarArchive} = cli('./lib/deploy/apphosting/util.js');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'myterm-header-roundtrip-'));
   t.after(() => fs.rm(root, {recursive: true, force: true}));

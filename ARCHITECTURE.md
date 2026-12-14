@@ -241,7 +241,7 @@ Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件�
 
 `render-release-notes.py` 是私人／公開發布共用的更新說明 HTML 產生器，保留文字 escaping 與原段落內容，統一版本標題。專用 release-notes.css 只負責窄幅深淺色呈現；HTML 仍在既有流程中簽署並驗證，不包含網站導覽。
 
-Firebase 開發工具使用鎖檔與 npm 封裝完整性驗證。明確的安裝步驟核對 firebase-tools 和 superstatic 各一份官方來源後，將舊的 minimatch 匯入改為具名匯入；兩份來源都有固定的修前及修後雜湊。CLI 啟動時唯讀核對準備後的檔案及實際相依。命令限制、深度驗證與公告監測仍各自執行。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
+Firebase 開發工具使用鎖檔與 npm 封裝完整性驗證。安裝時會核對 firebase-tools 與 superstatic 的檔案雜湊。Firebase CLI 直接使用原廠的 `Minimatch` 類別呼叫，只有 superstatic 需要改用具名匯入，改寫前後均核對雜湊。CLI 啟動時唯讀核對這兩份檔案及實際相依。命令限制、深度驗證與公告監測仍各自執行。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
 `scripts/project-python.sh` 是管理／測試／發布腳本的 Python 選擇入口，接受明確指定的受支援執行檔、專案隔離環境或 PATH；拒絕低於3.12，不覆蓋系統Python。`setup-security-tools.sh` 使用相同選擇建立獨立驗簽venv；此工具環境不隨App封裝。
 

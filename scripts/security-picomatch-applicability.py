@@ -19,10 +19,10 @@ TRACKING_NAME = 'picomatch'
 EVIDENCE = 'Config/Security/applicability/picomatch-build-patterns.json'
 VERSIONS = {'project-npm': ['4.0.7'], 'project-npm-tool': ['4.0.4']}
 BUILD_CHAIN = 'superstatic@10.0.0 → re2@1.26.1 → node-gyp@13.0.2 → tinyglobby@0.2.17 → picomatch@4.0.7'
-CHAIN = 'firebase-tools@15.38.1 → ' + BUILD_CHAIN
+CHAIN = 'firebase-tools@15.39.0 → ' + BUILD_CHAIN
 ISSUE_220_ORIGINAL_CHAIN = 'firebase-tools@15.36.0 → ' + BUILD_CHAIN
 PACKAGES = {'node_modules/'+name: version for name, version in (
-    ('firebase-tools', '15.38.1'), ('superstatic', '10.0.0'), ('re2', '1.26.1'),
+    ('firebase-tools', '15.39.0'), ('superstatic', '10.0.0'), ('re2', '1.26.1'),
     ('node-gyp', '13.0.2'), ('tinyglobby', '0.2.17'),
     ('tinyglobby/node_modules/fdir', '6.5.0'), ('tinyglobby/node_modules/picomatch', '4.0.7'))}
 SOURCES = {'package.json', 'package-lock.json', 'Config/Security/node-tools.json',
@@ -175,8 +175,7 @@ def verify(root, rule):
             if (prepared and prepared['upstream'] != sha(raw)) or sha(actual[name]) != expected:
                 raise ValueError('Installed project consumer differs: '+relative+'/'+name)
         verified[relative] = {'version': version, 'integrity': entry['integrity'], 'sourceDigest': row['sourceDigest']}
-    if set(data['preparedSources']) != {'node_modules/firebase-tools/lib/fsAsync.js',
-                                       'node_modules/superstatic/lib/utils/patterns.js'}:
+    if set(data['preparedSources']) != {'node_modules/superstatic/lib/utils/patterns.js'}:
         raise ValueError('Unexpected prepared-source allowance')
     npm = load('node-toolchain'); npm.verify(root)
     if npm.policy(root) != data['npmPolicy']: raise ValueError('Reviewed npm changed')

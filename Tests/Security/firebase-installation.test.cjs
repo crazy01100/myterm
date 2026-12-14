@@ -10,10 +10,10 @@ function fixture(t, {prepared = true} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'myterm-firebase-install-'));
   t.after(() => fs.rmSync(root, {recursive:true, force:true}));
   const write = (file, value) => { const p=path.join(root,file);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,JSON.stringify(value)); };
-  const manifest = {devDependencies:{'firebase-tools':'15.38.1','@firebase/rules-unit-testing':'6.0.0'}};
+  const manifest = {devDependencies:{'firebase-tools':'15.39.0','@firebase/rules-unit-testing':'6.0.0'}};
   const lock = {packages:{'':manifest}};
   write('package.json',manifest);
-  for(const [name,version] of Object.entries({'firebase-tools':'15.38.1','@firebase/rules-unit-testing':'6.0.0','stream-json':'3.6.0','stream-chain':'4.2.5','csv-parse':'7.0.2','superstatic':'10.0.0','minimatch':'11.0.10'})) {
+  for(const [name,version] of Object.entries({'firebase-tools':'15.39.0','@firebase/rules-unit-testing':'6.0.0','stream-json':'3.6.0','stream-chain':'4.2.5','csv-parse':'7.0.2','superstatic':'10.0.0','minimatch':'11.0.10'})) {
     const peerDependencies = name === '@firebase/rules-unit-testing' ? {firebase:'^13.0.0'} : undefined;
     write('node_modules/'+name+'/package.json',{name,version,main:'index.js',peerDependencies});
     fs.writeFileSync(path.join(root,'node_modules',name,'index.js'),'throw Error("must not execute package code");');
@@ -27,12 +27,15 @@ function fixture(t, {prepared = true} = {}) {
     const upstream = 'const minimatch = require("minimatch");';
     const patched = 'const { minimatch } = require("minimatch");';
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    fs.writeFileSync(file, prepared ? installed.replace(upstream, patched) : installed.replace(patched, upstream));
+    const contents = name.startsWith('superstatic/')
+      ? (prepared ? installed.replace(upstream, patched) : installed.replace(patched, upstream))
+      : installed;
+    fs.writeFileSync(file, contents);
     return file;
   });
   return {root,write,manifest,lock,sources};
 }
-test('only explicit preparation applies the reviewed imports and retries are idempotent', t => {
+test('explicit preparation only patches superstatic and retries are idempotent', t => {
   const {root, sources} = fixture(t, {prepared: false});
   const before = sources.map(file => fs.readFileSync(file, 'utf8'));
   assert.throws(() => verify(root), /--apply-minimatch/);
@@ -40,18 +43,21 @@ test('only explicit preparation applies the reviewed imports and retries are ide
   verify(root, {applyMinimatch: true});
   verify(root);
   const prepared = sources.map(file => fs.readFileSync(file, 'utf8'));
-  fs.writeFileSync(sources[1], before[1]); // interrupted after the first file
+  assert.equal(prepared[0], before[0]);
+  assert.notEqual(prepared[1], before[1]);
   verify(root, {applyMinimatch: true});
   verify(root, {applyMinimatch: true});
   assert.deepEqual(sources.map(file => fs.readFileSync(file, 'utf8')), prepared);
 });
-test('drift in either consumer stops preparation before writing the first file', t => {
-  const {root, sources} = fixture(t, {prepared: false});
-  const before = fs.readFileSync(sources[0]);
-  fs.appendFileSync(sources[1], '// unexpected change');
-  assert.throws(() => verify(root, {applyMinimatch: true}), /Unreviewed minimatch import/);
-  assert.deepEqual(fs.readFileSync(sources[0]), before);
-});
+for (const [index, consumer] of ['firebase-tools', 'superstatic'].entries()) {
+  test(`drift in ${consumer} stops preparation before any writes`, t => {
+    const {root, sources} = fixture(t, {prepared: false});
+    fs.appendFileSync(sources[index], '// unexpected change');
+    const before = sources.map(file => fs.readFileSync(file));
+    assert.throws(() => verify(root, {applyMinimatch: true}), /Unreviewed minimatch import/);
+    assert.deepEqual(sources.map(file => fs.readFileSync(file)), before);
+  });
+}
 test('preparation refuses redirected source files even if the target bytes match', t => {
   const {root, sources} = fixture(t, {prepared: false});
   const target = path.join(root, 'redirected.js');
@@ -110,7 +116,7 @@ test('installed emulator handlers retain the reviewed upstream fix without execu
     'lib/emulator/shared/express.js': 'baa0882f5be6d6607da076d7a26e6af3b2c5e3a567edde6badbdb5b4b1893ec8',
   };
   const root = path.resolve(__dirname, '../../node_modules/firebase-tools');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, '15.38.1');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, '15.39.0');
   for (const [relative, digest] of Object.entries(expected)) {
     assert.equal(hash('sha256', fs.readFileSync(path.join(root, relative))), digest, relative);
   }
