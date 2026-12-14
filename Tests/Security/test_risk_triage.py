@@ -304,7 +304,10 @@ class CandidateTests(unittest.TestCase):
     def prepare_transfers(self):
         self.policy['preannouncements']=[]
         (self.root/t.CONFIG).write_text(json.dumps(self.policy))
-        self.r['vendorNotices']['sources']=[{'id':'node-blog','reviewState':'reviewed','historyGap':False}]
+        entries=json.loads((self.root/'Config/Security/vendor-notices.json').read_text())['sources']['node-blog']['entries']
+        self.r['vendorNotices']['sources']=[{'id':'node-blog','reviewState':'reviewed','historyGap':False,
+            'observedItems':len(entries),'observedDigest':hashlib.sha256(json.dumps(
+                sorted((e['id'],e['contentSHA256']) for e in entries)).encode()).hexdigest()}]
         rules=t.transfer_rules(self.policy,self.root)
         self.r['findings']=[]
         for item in self.policy['reviewedTransfers']:
@@ -321,8 +324,8 @@ class CandidateTests(unittest.TestCase):
             self.api.issues.append({'number':item['number'],'title':title,'body':body,'state':'open','user':{'login':s.BOT}})
         self.rebuild()
         state=m.snapshot(self.r,self.root)
-        self.policy['retiredNodeNotice']['title']='Previously reviewed Node release'
-        state.update(candidates=[],candidateKeys=[],notices=[self.policy['retiredNodeNotice']])
+        self.notice=dict(self.policy['noticeTransitions'][0]['previous'],title='Previously reviewed Node release')
+        state.update(candidates=[],candidateKeys=[],notices=[self.notice])
         self.api.issues.append({'number':183,'state':'open','title':'monitor','body':m.render(state),'user':{'login':s.BOT}})
         # Only the Issue writer's external evidence check is substituted here.
         real_load=s.load
@@ -337,7 +340,7 @@ class CandidateTests(unittest.TestCase):
         state=m.monitor_state.read_state(self.api.issues[-1]['body'])
         self.assertEqual({r['originalIssue'] for r in state['candidates']},{121,187,188,189,190,228})
         self.assertEqual(state['notices'],[])
-        self.assertEqual(state['reviewedNodeNotice'],self.policy['retiredNodeNotice'])
+        self.assertEqual(state['reviewedNotices'],[{'notice':self.notice,'reviewPR':263}])
         previous=s.fmt.parse_issue(self.api.issues[0])['finding']
         self.assertEqual(len(self.issues()),6)
         self.assertTrue(all(i['state_reason']=='not_planned' for i in self.api.issues[:-1]))
@@ -445,7 +448,7 @@ class CandidateTests(unittest.TestCase):
 
     def test_node_archive_does_not_consume_new_changed_or_incomplete_notices(self):
         self.prepare_transfers()
-        item=self.policy['retiredNodeNotice']
+        item=self.notice
         issue=self.api.issues[-1]
         saved=m.monitor_state.read_state(issue['body'])
         for field in ('articleSHA256','feedSHA256','contentSHA256'):
@@ -459,6 +462,153 @@ class CandidateTests(unittest.TestCase):
                 self.save()
                 now=m.monitor_state.read_state(issue['body'])
                 self.assertEqual(now['notices'],change.get('changes',[item]))
-                self.assertNotIn('reviewedNodeNotice',now)
+                self.assertNotIn('reviewedNotices',now)
+
+    def general_case(self):
+        # This identity and Issue number are absent from the policy.
+        self.policy['preannouncements']=[]
+        (self.root/t.CONFIG).write_text(json.dumps(self.policy))
+        (self.root/'package-lock.json').write_bytes(b'fixture lock')
+        f=self.r['findings'][0]
+        f.update(id='GHSA-abcd-efgh-ijkl',component='test-tool',version='1.0.0',severity='moderate',
+                 url='https://github.com/advisories/GHSA-abcd-efgh-ijkl',dependencyPaths=['tool'],
+                 environmentObservations=[{'origin':'tool','versions':['1.0.0'],'environment':'ci'}])
+        self.r.update(trackingVersion=1,priorIssueBindings={},gateEvaluation={'purpose':'monitor'},
+                      observedOrigins=['tool','project-npm'],
+                      originCoverage={'project-npm':{'collector':'npm-project','closureEligible':True},
+                                      'tool':{'collector':'node','closureEligible':True}},
+                      parentQueries=[{'collector':'npm-project','sources':['npm audit','GitHub global advisories'],
+                                      'status':'complete','lockSHA256':hashlib.sha256(b'fixture lock').hexdigest()}])
+        self.r['toolchainCoverage']['coverage']=[dict(id=k,checksComplete=True,closureEligible=True)
+                                                 for k in ['npm-project','node']]
+        self.rebuild()
+        # Seed an existing aggregate. Its number has no relation to the new Issue.
+        state=m.snapshot(self.r,self.root)
+        self.api.issues=[{'number':183,'state':'open','title':'monitor','body':m.render(state),'user':{'login':s.BOT}}]
+        self.assertEqual(self.issues(),[])
+        self.key=t.key(f)
+        request=self.api.request
+        def numbered(path,method='GET',payload=None):
+            item=request(path,method,payload)
+            if path=='issues' and method=='POST':
+                item['number']=int(self.key[:5],16)+10000
+            return item
+        self.api.request=numbered
+        self.r['collectionEvidence']['collectors'][1]['findings']=[copy.deepcopy(f)]
+        self.r['riskTriage']=t.build(self.r,self.root)
+        self.assertEqual(self.r['riskTriage']['counts']['individual'],1)
+        self.save()
+        out={}
+        result=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out)
+        self.assertEqual(result[0]['action'],'create')
+        self.original=self.api.issues[1]
+        self.assertEqual(out[self.key]['number'],self.original['number'])
+        self.assertEqual(out[self.key]['origins'],['project-npm','tool'])
+        self.r['priorIssueBindings']=out
+        self.rebuild()
+
+    def test_unknown_tool_partially_fixed_then_promoted_reuses_same_issue(self):
+        self.general_case()
+        number=self.original['number']
+        self.assertEqual(t.candidates(self.r,self.root)[0]['originalIssue'],number)
+        with self.assertRaises(ValueError):self.issues()
+        self.save()
+        out={}
+        actions=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out)
+        self.assertEqual(actions[0]['action'],'transfer-candidate')
+        self.assertEqual(self.original['state_reason'],'not_planned')
+        # Retry after a successful PATCH and lost receipt.
+        self.assertEqual(self.issues(),[])
+        self.r['priorIssueBindings']=out
+        self.promote();self.save();self.issues()
+        self.assertEqual(self.original['state'],'open')
+        self.assertEqual(len(self.api.issues),2)
+        self.assertEqual(self.r['riskTriage']['counts']['concreteBlocks'],1)
+
+    def test_unknown_tool_cannot_lose_an_unverified_origin(self):
+        self.general_case()
+        original=copy.deepcopy(self.r)
+        for mode in ('partial','other-environment','absent','limited','lock','ambiguous','protected','stale'):
+            self.r=copy.deepcopy(original)
+            if mode=='partial':self.r['vendorNotices']['checksComplete']=False
+            if mode=='other-environment':self.r['priorIssueBindings'][self.key]['environment']='local'
+            if mode=='absent':self.r['observedOrigins'].remove('project-npm')
+            if mode=='limited':self.r['originCoverage']['project-npm']['closureEligible']=False
+            if mode=='lock':self.r['parentQueries'][0]['lockSHA256']='f'*64
+            if mode=='ambiguous':self.r['findings'][0]['matchBasis']='unresolved-version'
+            if mode=='protected':self.r['priorIssueBindings'][self.key]['protected']=True
+            if mode=='stale':self.r['stalePreviousScan']=True
+            with self.subTest(mode=mode):
+                self.rebuild()
+                self.assertFalse(t.candidates(self.r,self.root))
+
+    def test_unknown_tool_respects_human_holds_and_missing_provenance(self):
+        self.general_case();self.save()
+        self.api.comments.append({'body':'Keep open','user':{'login':'maintainer'}})
+        self.assertEqual(self.issues()[0]['action'],'needs-review')
+        self.assertEqual(self.original['state'],'open')
+        self.api.comments.clear()
+        self.original['title']+=' changed'
+        self.assertEqual(self.issues()[0]['action'],'needs-review')
+        self.r['priorIssueBindings']={};self.rebuild();self.save()
+        self.assertEqual(self.issues()[0]['action'],'needs-review')
+        self.assertEqual(self.original['state'],'open')
+
+    def test_ambiguous_origin_never_depends_on_last_result(self):
+        self.general_case()
+        rows=self.r['collectionEvidence']['collectors'][-1]['findings']
+        rows.append(dict(rows[0],matchBasis='unresolved-version'))
+        for _ in range(2):
+            self.assertEqual(t.build(self.r,self.root)['counts']['candidates'],0)
+            rows.reverse()
+
+    def test_different_scope_and_untrusted_issue_cannot_borrow_binding(self):
+        self.general_case()
+        other=copy.deepcopy(self.r['findings'][0])
+        other['scope']='github-actions'
+        self.r['findings'].append(other)
+        self.rebuild()
+        by_scope={row['finding']['scope']:row.get('originalIssue') for row in t.candidates(self.r,self.root)}
+        self.assertEqual(by_scope,{'development':self.original['number'],'github-actions':None})
+        self.save()
+        self.original['user']['login']='other'
+        with self.assertRaises(ValueError):self.issues()
+
+    def test_same_scope_must_maintain_all_versions_and_gate_authority(self):
+        self.general_case()
+        self.r['collectionEvidence']['collectors'][-1]['findings'].append(dict(self.r['findings'][0],version='9.9.9'))
+        with self.assertRaises(ValueError):t.build(self.r,self.root)
+        self.r['gateEvaluation']['purpose']='release'
+        with self.assertRaises(ValueError):t.build(self.r,self.root)
+
+    def test_another_notice_uses_the_same_exact_review_protocol(self):
+        self.prepare_transfers()
+        url='https://nodejs.org/en/blog/vulnerability/synthetic-2099'
+        old=dict(self.notice,url=url,id=hashlib.sha256(url.encode()).hexdigest(),articleSHA256='7'*64)
+        old['contentSHA256']=hashlib.sha256((old['feedSHA256']+':'+old['articleSHA256']).encode()).hexdigest()
+        fields=self.policy['noticeTransitions'][0]['previous'].keys()
+        transition={'previous':{k:old[k] for k in fields},'reviewPR':9876,'reviewedContentSHA256':old['feedSHA256']}
+        self.policy['noticeTransitions'].append(transition)
+        (self.root/t.CONFIG).write_text(json.dumps(self.policy));self.rebuild()
+        reviewed={('node-blog',old['id'],old['feedSHA256'])}
+        self.assertIsNone(m.matching_transition(old,reviewed,self.r,self.policy))
+        self.r['vendorNotices']['sources'][0].update(observedItems=1,
+            observedDigest=hashlib.sha256(json.dumps([(old['id'],old['feedSHA256'])]).encode()).hexdigest())
+        self.assertEqual(m.matching_transition(old,reviewed,self.r,self.policy),9876)
+        self.assertIsNone(m.matching_transition(old,set(),self.r,self.policy))
+        self.assertIsNone(m.matching_transition(dict(old,url=self.notice['url']),reviewed,self.r,self.policy))
+        self.assertIsNone(m.matching_transition(dict(old,articleSHA256='5'*64),reviewed,self.r,self.policy))
+        self.policy['noticeTransitions'].append(transition)
+        (self.root/t.CONFIG).write_text(json.dumps(self.policy))
+        with self.assertRaises(ValueError):t.configuration(self.root)
+
+    def test_timestamps_do_not_trigger_duplicate_notifications(self):
+        self.general_case();self.save()
+        self.r['checkedAt']=dt.datetime.now(dt.timezone.utc).isoformat()
+        calls=len(self.api.calls)
+        self.assertEqual(self.save()['action'],'unchanged')
+        self.assertFalse(any(call[1]!='GET' for call in self.api.calls[calls:]))
+        self.assertIn('最後內容異動',self.api.issues[0]['body'])
+        self.assertIn('轉入候選',self.api.comments[-1]['body'])
 
 if __name__=='__main__':unittest.main()

@@ -103,6 +103,80 @@ class ReceiptTests(unittest.TestCase):
             p.write_text(json.dumps(proof));self.assertFalse(r.build(self.path,ENV)['complete'])
         p.unlink();self.assertFalse(r.build(self.path,ENV)['complete'])
 
+    def tracked_publication(self):
+        triage=load('security-risk-triage')
+        report={'scanStatus':'complete','errors':[],'trackingVersion':1,'gateEvaluation':{'purpose':'monitor'},
+                'releaseTag':'v1','sourceReview':{'sourceVerified':True,'checkoutCommit':'a'*40,'grantsRiskException':False},
+                'toolchainCoverage':{'schemaVersion':1,'checksComplete':True,'status':'complete','coverage':[{'checksComplete':True}],
+                                     'inventoryDigest':'b'*64,'supplierLimitations':[],'errors':[]},
+                'findings':[],'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),
+                'riskTriage':{'rows':[],'schemaVersion':1,'grantsRiskException':False,'findingDigest':triage.digest([])}}
+        self.path.write_text(json.dumps(report))
+        data={'runId':1,'runAttempt':2,'reportSHA256':hashlib.sha256(self.path.read_bytes()).hexdigest(),
+              'applied':True,'candidateDigest':triage.digest([])}
+        binding={'number':501,'environment':'ci','origins':['project-npm'],'protected':False,'snapshot':'d'*64}
+        risk={**data,'issueBindings':{'e'*64:binding}}
+        self.risk=self.path.with_name('security-issues-result.json')
+        self.notices=self.path.with_name('security-monitor-status-result.json')
+        self.risk.write_text(json.dumps(risk));self.notices.write_text(json.dumps(data))
+        self.expected={'runId':1,'runAttempt':2,'headSHA':'a'*40}
+        receipt=r.build(self.path,ENV)
+        self.assertTrue(receipt['complete'])
+        self.path.with_name('security-monitor-receipt.json').write_text(json.dumps(receipt))
+        return risk
+
+    def archive(self):
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,'w') as archive:
+            for f in self.path.parent.glob('security-*.json'):
+                archive.writestr(f.name,f.read_bytes())
+        return buf.getvalue()
+
+    def test_receipt_detects_cross_attempt_and_replaced_issue_binding(self):
+        risk=self.tracked_publication()
+        h.retained_report(self.archive(),expected_run=self.expected)
+        for file in (self.risk,self.notices):
+            original=file.read_bytes()
+            for change in ({'runId':2},{'runAttempt':1},{'candidateDigest':'a'*64}):
+                file.write_text(json.dumps({**json.loads(original),**change}))
+                self.assertFalse(r.build(self.path,ENV)['complete'])
+                with self.assertRaises(ValueError):h.retained_report(self.archive(),expected_run=self.expected)
+            file.write_bytes(original)
+        risk['issueBindings']['e'*64]['number']=777
+        self.risk.write_text(json.dumps(risk))
+        with self.assertRaises(ValueError):h.retained_report(self.archive(),expected_run=self.expected)
+        risk['issueBindings']['0'*64]=risk['issueBindings']['e'*64]
+        self.risk.write_text(json.dumps(risk))
+        self.assertFalse(r.build(self.path,ENV)['complete'])
+
+    def test_restore_only_verified_successful_monitor_relations(self):
+        risk=self.tracked_publication()
+        blob=self.archive()
+        repo=h.REPOSITORY
+        artifact={'id':99,'created_at':dt.datetime.now(dt.timezone.utc).isoformat(),'expired':False,
+                  'digest':'sha256:'+hashlib.sha256(blob).hexdigest(),'workflow_run':{'id':1}}
+        run={'id':1,'event':'schedule','path':'.github/workflows/security-checks.yml','status':'completed',
+             'conclusion':'success','head_branch':'main','head_repository':{'id':11,'full_name':repo},
+             'head_sha':'a'*40,'run_attempt':2}
+        target=self.path.with_name('restored.json')
+        def restore():
+            responses={'actions/artifacts?name=security-monitor-state&per_page=10':{'artifacts':[artifact]},
+                       '':{'default_branch':'main','id':11},'actions/runs/1':run,'actions/artifacts/99/zip':blob}
+            def fetch(args,**kw):
+                row=responses[args[-1].removeprefix('repos/'+repo).lstrip('/')]
+                return row if isinstance(row,bytes) else json.dumps(row).encode()
+            with patch.dict(os.environ,{'GITHUB_REPOSITORY':repo,'GITHUB_RUN_ID':'10'}), \
+                 patch('sys.argv',['restore',str(target)]),patch('subprocess.check_output',side_effect=fetch):
+                runpy.run_path(str(ROOT/'scripts/restore-security-monitor.py'),run_name='__main__')
+        restore()
+        self.assertEqual(json.loads(target.read_bytes())['verifiedIssueBindings'],risk['issueBindings'])
+        target.unlink()
+        with patch.dict(run,conclusion='failure'):
+            restore();self.assertFalse(target.exists())
+        with patch.dict(run,run_attempt=3),self.assertRaises(ValueError):restore()
+        with patch.dict(artifact,digest='sha256:'+'3'*64),self.assertRaises(ValueError):restore()
+        self.assertFalse(target.exists())
+
 class API(FakeGitHub):
     def request(self,path,method='GET',payload=None):
         if method=='GET' and path.startswith('issues/'):

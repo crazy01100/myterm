@@ -876,6 +876,13 @@ def main():
     previous=json.loads(args.previous.read_text()) if args.previous and args.previous.exists() else None
     report['lastSuccessfulScanAt']=report['checkedAt'] if not report['errors'] else (previous or {}).get('lastSuccessfulScanAt')
     report['stalePreviousScan']=bool(previous and previous.get('lastSuccessfulScanAt') and (dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(previous['lastSuccessfulScanAt'])).total_seconds()>48*3600)
+    if args.monitor and 'riskTriage' in report:
+        # Only the previous successful monitor can supply publication metadata.
+        # CI and release decisions never consume historical Issue state.
+        report['trackingVersion']=1
+        report['priorIssueBindings']=(previous or {}).get('verifiedIssueBindings',{}) if not report['stalePreviousScan'] else {}
+        if report['priorIssueBindings']:
+            report['riskTriage']=risk_triage().build(report,ROOT)
     fingerprint=lambda r:json.dumps({**{k:r.get(k) for k in ['findings','rawFindings','riskTriage','applicabilityReviews','supplierFixReviews','projectApplicabilityProofs','projectApplicabilityReviews','errors','upstreamReleases','releaseTag','stalePreviousScan','toolchainCoverage','packageMonitoring','observedEnvironment','observedOrigins']},
         'sparkleOutcomes':r.get('sparkleApplicability',{}).get('outcomes',[]),
         'noticeChanges':r.get('vendorNotices',{}).get('changes',[]),

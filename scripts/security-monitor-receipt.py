@@ -32,6 +32,7 @@ def build(report_path, env):
             triage=importlib.util.module_from_spec(spec);spec.loader.exec_module(triage)
             expected_candidates=triage.digest(triage.candidate_payload(report))
             result['candidateDigest']=expected_candidates
+        publications={}
         for filename in ('security-issues-result.json','security-monitor-status-result.json'):
             path=report_path.with_name(filename)
             if path.stat().st_size>8*1024*1024:raise ValueError('Oversized publication result')
@@ -41,10 +42,19 @@ def build(report_path, env):
                 raise ValueError('Publication was not applied to this report')
             if expected_candidates is not None and published.get('candidateDigest')!=expected_candidates:
                 raise ValueError('Candidate transfer was not saved for this report')
+            if filename=='security-issues-result.json' and report.get('trackingVersion')==1:
+                spec=importlib.util.spec_from_file_location('monitor_state',Path(__file__).with_name('security-monitor-state.py'))
+                state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state)
+                result['issueBindingDigest']=state.binding_digest(published['issueBindings'])
+            publications[filename]=published
         result['complete']=(report.get('scanStatus')=='complete' and report.get('errors')==[]
             and env.get('SCAN_OUTCOME')=='success'
             and result['riskIssues']==result['noticeIssues']=='success')
+        if result['complete'] and report.get('trackingVersion')==1:
+            state.verified_bindings(report,result,publications['security-issues-result.json'],
+                                    publications['security-monitor-status-result.json'])
     except (OSError,ValueError,KeyError,TypeError) as error:
+        result['complete']=False
         result['error']=type(error).__name__
     return result
 

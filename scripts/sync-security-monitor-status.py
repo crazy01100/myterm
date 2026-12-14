@@ -20,11 +20,13 @@ def load(name):
 
 monitor_state = load('security-monitor-state')
 triage = load('security-risk-triage')
+fmt = load('security-issue-format')
 MARKER = monitor_state.ISSUE_MARKER
+OFFICIAL = {**load('security-vendor-notices').SOURCES, **load('security-supplier-notices').NOTICE_SOURCES}
 
 
 def notice_url(row):
-    allowed={**load('security-vendor-notices').SOURCES,**load('security-supplier-notices').NOTICE_SOURCES}
+    allowed=OFFICIAL
     source=row.get('source');parts=urllib.parse.urlsplit(row.get('url',''))
     if (source not in allowed or parts.scheme!='https' or parts.hostname!=allowed[source][1] or
             parts.port not in (None,443) or parts.username or parts.password or
@@ -41,7 +43,7 @@ def notice_url(row):
         raise ValueError('Unexpected Firestore notice path')
 
 
-def snapshot(report,root=ROOT):
+def snapshot(report,root=ROOT,*,projection=None):
     review=report.get('sourceReview',{})
     if (review.get('sourceVerified') is not True or review.get('grantsRiskException') is not False or
             not re.fullmatch('[a-f0-9]{64}',review.get('policySHA256',''))):
@@ -56,7 +58,7 @@ def snapshot(report,root=ROOT):
     gaps=report.get('coverageGaps',[])
     if not isinstance(gaps,list) or len(gaps)>200:raise ValueError('Invalid coverage gaps')
     baselines=[]
-    allowed={**load('security-vendor-notices').SOURCES,**load('security-supplier-notices').NOTICE_SOURCES}
+    allowed=OFFICIAL
     for row in report.get('vendorNotices',{}).get('sources',[]):
         if row.get('reviewState')=='reviewed' and row.get('historyGap') is False:continue
         if (row.get('id') not in allowed or type(row.get('observedItems')) is not int or
@@ -69,8 +71,7 @@ def snapshot(report,root=ROOT):
             'operationalErrorCount':len(report.get('errors',[])),
             'checksComplete':report.get('scanStatus')=='complete' and report.get('toolchainCoverage',{}).get('checksComplete') is True}
     if 'riskTriage' in report:
-        triage.verify(report,root)
-        rows=triage.candidate_payload(report)
+        _, rows = projection if projection is not None else triage.publication(report,root)
         result['candidateDigest']=triage.digest(rows)
         result['candidates']=[{**r,'observationHistory':[r['finding']]} for r in rows]
         result['triagePolicySHA256']=report['riskTriage']['policySHA256']
@@ -79,8 +80,8 @@ def snapshot(report,root=ROOT):
 
 
 def render(state):
-    fmt=load('security-issue-format');safe=fmt.safe
-    body='- **檢查時間**：'+fmt.display_time(state['checkedAt'])+'\n'
+    safe=fmt.safe
+    body='- **最後內容異動** '+fmt.display_time(state['checkedAt'])+' · [最新檢查](https://github.com/crazy01100/myterm/actions/workflows/security-checks.yml)\n'
     body+='- **待確認覆蓋項目**：'+str(len(state['gaps']))+'\n'
     body+='- **未完成檢查**：'+str(state['operationalErrorCount'])+'\n'
     for row in state['gaps'][:50]:
@@ -93,45 +94,85 @@ def render(state):
         body+='\n## 官方公告待確認\n'
         for row in state['notices'][:50]:body+='- ['+safe(row['title'])+']('+row['url']+')\n'
         if len(state['notices'])>50:body+='\n其餘公告見對應監測報告。\n'
-    if state.get('reviewedNodeNotice'):
-        body+='\n## 已審公告紀錄\n- 2026 年 12 月 9 日 Node 安全公告已於 [#263](https://github.com/crazy01100/myterm/pull/263) 審閱，保留原預告及正式正文核對紀錄。\n'
+    if state.get('reviewedNotices'):
+        body+='\n## 已審公告紀錄\n'
+        for archived in state['reviewedNotices']:
+            n=archived['notice']
+            notice_url(n)
+            pr=archived['reviewPR']
+            if type(pr) is not int or pr<1:raise ValueError('Invalid notice review')
+            body+=f"- [{safe(n['title'])}]({n['url']}) · [#{pr}](https://github.com/crazy01100/myterm/pull/{pr})\n"
     if state.get('candidates'):
-        body+='\n## 工具候選監測（不是已修補或已確認適用）\n'
-        for row in state['candidates']:
-            f=row['finding']; reference=('；原 Issue #'+str(row['originalIssue'])) if row.get('originalIssue') else ''
-            body+='- ['+safe(f['id'])+']('+f['url']+')：'+safe(f['component'])+'／'+safe(f['version'])+reference+'\n'
-            body+='  '+safe(row['reason'])+'\n'
-            if row['key'] not in state.get('candidateKeys',[]):
-                body+='  本輪未列為候選，保留歷史；以當次完整報告與原 Issue 狀態判斷。\n'
+        active=set(state.get('candidateKeys',[]))
+        rows=state['candidates']
+        body+='\n## 工具候選監測（保留原始命中，尚未確認適用）\n'
+        for current,heading in [(True,'本輪候選'),(False,'歷史紀錄')]:
+            group=[r for r in rows if (r['key'] in active)==current]
+            if not group:continue
+            body+=f"\n### {heading}（{len(group)}）\n"
+            if not current:body+='本輪未列為候選，請依完整報告與原單判斷處置。\n'
+            for row in group:
+                f=row['finding']
+                ref=(' · 原 Issue #'+str(row['originalIssue'])) if row.get('originalIssue') else ''
+                body+=f"- [{safe(f['id'])}]({f['url']}) {safe(f['component'])} {safe(f['version'])} · {safe(f['scope'])} · {safe(f['severity'])}{ref}\n"
+                body+='  '+safe(row['reason'])+'\n'
         body+='\n完整觀測、歷史版本與來源環境保存在本頁狀態及監測報告；新適用證據出現時重開原 Issue。\n'
     return monitor_state.issue_body(state, body)
 
 
-def reviewed_node_notice(notice, reviewed, report, root):
-    """Only reconcile the stored feed+article identity reviewed in PR #263."""
-    if (notice['source']!='node-blog' or 'articleSHA256' not in notice
-            or not triage.complete(report)):
-        return False
+def matching_transition(notice, reviewed, report, policy):
+    """Only a reviewed change in evidence format can retire an exact old record."""
     vendor=report.get('vendorNotices',{})
-    sources=[s for s in vendor.get('sources',[]) if s.get('id')=='node-blog']
-    if (vendor.get('checksComplete') is not True or vendor.get('errors',[]) or len(sources)!=1
-            or sources[0].get('historyGap') is not False or sources[0].get('reviewState')!='reviewed'
-            or any(n['id']==notice['id'] or n['url']==notice['url'] for n in vendor.get('changes',[]))):
-        return False
-    policy=triage.configuration(root)
-    expected=policy['retiredNodeNotice']
-    fields=('source','id','url','feedSHA256','articleSHA256','contentSHA256')
-    if (any(notice.get(k)!=expected[k] for k in fields)
-            or any(n['id']==notice['id'] for n in policy['preannouncements'])):
-        return False
-    combined=hashlib.sha256((notice['feedSHA256']+':'+notice['articleSHA256']).encode('ascii')).hexdigest()
-    return (notice['id']==hashlib.sha256(notice['url'].encode()).hexdigest()
-            and notice['contentSHA256']==combined
-            and ('node-blog',notice['id'],notice['feedSHA256']) in reviewed)
+    sources=[s for s in vendor.get('sources',[]) if s.get('id')==notice['source']]
+    if (not triage.complete(report) or vendor.get('checksComplete') is not True
+            or vendor.get('errors') or len(sources)!=1 or sources[0].get('historyGap') is not False
+            or sources[0].get('reviewState')!='reviewed'
+            or any(n['id']==notice['id'] or n['url']==notice['url'] for n in vendor.get('changes',[]))
+            or any(n['id']==notice['id'] for n in policy.get('preannouncements',[]))):
+        return None
+    # A reviewed cursor alone cannot prove the old item is still in the feed.
+    # Compare the actual complete source with the reviewed (ID, digest) set.
+    expected=sorted((key,value) for source,key,value in reviewed if source==notice['source'])
+    if (sources[0].get('observedItems')!=len(expected)
+            or sources[0].get('observedDigest')!=hashlib.sha256(json.dumps(expected).encode()).hexdigest()):
+        return None
+    for rule in policy.get('noticeTransitions',[]):
+        if (all(notice.get(k)==v for k,v in rule['previous'].items())
+                and (notice['source'],notice['id'],rule['reviewedContentSHA256']) in reviewed):
+            return rule['reviewPR']
+    return None
 
 
-def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
-    state=snapshot(report,root);env=os.environ if environ is None else environ
+def delta(old,state):
+    """Report meaningful differences, not observation times or policy digests."""
+    def active(s):
+        keys=set(s.get('candidateKeys',[]))
+        return {r['key']:r for r in s.get('candidates',[]) if r['key'] in keys}
+    before,after=active(old),active(state)
+    lines=[]
+    for key in sorted(before.keys() | after.keys()):
+        prior,row=before.get(key),after.get(key)
+        def content(item):
+            if item is None:return None
+            return (item.get('originalIssue'),item['finding'],item['reason'],item.get('releaseEffect'))
+        if content(prior)==content(row):continue
+        ref=row or prior
+        label=('離開候選，請核對原單' if not row else '轉入候選' if row.get('originalIssue') and not (prior or {}).get('originalIssue')
+               else '新增候選' if not prior else '觀測變更')
+        f=ref['finding']
+        issue=' #'+str(ref['originalIssue']) if ref.get('originalIssue') else ''
+        lines.append(f"{label}{issue} · {f['id']} · {f['scope']} · {f['severity']}")
+    for field,label in [('notices','待審公告'),('baselineReviews','公告來源'),('gaps','覆蓋缺口'),('operationalErrorCount','檢查錯誤')]:
+        if old.get(field)!=state.get(field):
+            item=state[field]
+            lines.append(f"{label}異動，目前 {item if isinstance(item,int) else len(item)} 筆")
+    return lines
+
+
+def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None):
+    verified=projection if projection is not None else triage.publication(report,root)
+    rules=verified[0]
+    state=snapshot(report,root,projection=verified);env=os.environ if environ is None else environ
     repo=api.request('')
     if apply and (env.get('GITHUB_ACTIONS')!='true' or env.get('GITHUB_EVENT_NAME') not in ('schedule','workflow_dispatch') or
                   env.get('GITHUB_REF')!='refs/heads/'+repo['default_branch']):
@@ -142,15 +183,25 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
     if len(managed)>1:raise ValueError('Duplicate monitor review Issues')
     issue=managed[0] if managed else None
     if state.get('candidates'):
-        numbers={r['number'] for r in triage.configuration(root)['reviewedTransfers']}
+        numbers={r['number'] for r in rules['reviewedTransfers']}
+        numbers.update(b['number'] for b in report.get('priorIssueBindings',{}).values())
         if (any(r.get('originalIssue') in numbers for r in state['candidates'])
                 and (not issue or issue['number']!=triage.AGGREGATE_ISSUE)):
             raise ValueError('Reviewed transfers require the original monitor aggregate')
     if issue:
         old=monitor_state.read_state(issue['body'])
+        history=list(old.get('reviewedNotices',[]))
         if 'reviewedNodeNotice' in old:
-            state['reviewedNodeNotice']=old['reviewedNodeNotice']
-        if old.get('candidates') or 'candidates' in state:
+            legacy=old['reviewedNodeNotice']
+            matches=[r for r in rules.get('noticeTransitions',[]) if all(legacy.get(k)==v for k,v in r['previous'].items())]
+            if len(matches)!=1:raise ValueError('Missing legacy notice transition')
+            history.append({'notice':legacy,'reviewPR':matches[0]['reviewPR']})
+        if history:state['reviewedNotices']=history
+        if old.get('candidates') and not triage.complete(report):
+            # Do not turn every candidate into a historical record during an outage.
+            for field in ('candidateKeys','candidateDigest','triagePolicySHA256','candidates'):
+                state[field]=old[field]
+        elif old.get('candidates') or 'candidates' in state:
             current={r['key']:r for r in state.get('candidates',[])}
             for previous in old.get('candidates',[]):
                 item=current.get(previous['key'])
@@ -175,11 +226,14 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
         current={(n['source'],n['id']):n for n in state['notices']}
         for n in old.get('notices',[]):
             notice_url(n)
-            if (issue['number']==triage.AGGREGATE_ISSUE and 'reviewedNodeNotice' not in old
-                    and reviewed_node_notice(n,reviewed,report,root)):
-                state['reviewedNodeNotice']=n
+            pr=matching_transition(n,reviewed,report,rules) if issue['number']==triage.AGGREGATE_ISSUE else None
+            if pr is not None:
+                archived={'notice':n,'reviewPR':pr}
+                if archived not in state.setdefault('reviewedNotices',[]):state['reviewedNotices'].append(archived)
                 continue
-            if (n['source'],n['id'],n['contentSHA256']) not in reviewed:current.setdefault((n['source'],n['id']),n)
+            if (not state['checksComplete'] or report.get('vendorNotices',{}).get('checksComplete') is False
+                    or (n['source'],n['id'],n['contentSHA256']) not in reviewed):
+                current.setdefault((n['source'],n['id']),n)
         state['notices']=[current[k] for k in sorted(current)]
         baselines={b['id']:b for b in state['baselineReviews']}
         completed={r['id'] for r in report.get('vendorNotices',{}).get('sources',[])
@@ -202,11 +256,14 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT):
         if issue:
             token=hashlib.sha256(json.dumps([old,{k:v for k,v in state.items() if k!='checkedAt'}],sort_keys=True).encode()).hexdigest()
             marker='<!-- myterm-monitor-review-change:'+token+' -->'
-            comments=api.pages(f"issues/{issue['number']}/comments")
-            if not any(c.get('user',{}).get('login')=='github-actions[bot]' and marker in c.get('body','') for c in comments):
+            changes=delta(old,state)
+            comments=api.pages(f"issues/{issue['number']}/comments") if changes or resolved else []
+            if (changes or resolved) and not any(c.get('user',{}).get('login')=='github-actions[bot]' and marker in c.get('body','') for c in comments):
                 text=('覆蓋與公告待確認事項已處理完成。' if resolved else
                       f"監測紀錄更新：{len(state.get('candidateKeys',[]))} 筆候選、{len(state['notices'])} 則公告、{len(state['baselineReviews'])} 個公告來源及 {len(state['gaps'])} 項覆蓋待確認。")
-                api.request(f"issues/{issue['number']}/comments",'POST',{'body':marker+'\n'+text})
+                summary='\n'.join('- '+fmt.safe(line)[:240] for line in changes[:12])
+                if len(changes)>12:summary+='\n其餘變更見彙總頁。'
+                api.request(f"issues/{issue['number']}/comments",'POST',{'body':marker+'\n'+text+'\n'+summary})
             api.request(f"issues/{issue['number']}",'PATCH',change)
         else:issue=api.request('issues','POST',change)
         stored=api.request(f"issues/{issue['number']}")
@@ -231,11 +288,14 @@ if __name__=='__main__':
         raise ValueError('Monitor publication source policy differs from scan')
     if actual['checkoutCommit']!=report.get('sourceReview',{}).get('checkoutCommit'):
         raise ValueError('Monitor publication checkout differs from scan')
-    result=synchronize(report,issue_tools.GitHub(repo),apply=args.apply)
+    projection=triage.publication(report)
+    result=synchronize(report,issue_tools.GitHub(repo),apply=args.apply,projection=projection)
     result['applied']=args.apply
+    if report.get('trackingVersion')==1 and args.apply:
+        result.update(runId=int(os.environ['GITHUB_RUN_ID']),runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
     result['reportSHA256']=hashlib.sha256(args.report.read_bytes()).hexdigest()
     if 'riskTriage' in report:
-        if args.apply:triage.require_saved(report,issue_tools.GitHub(repo))
-        result['candidateDigest']=triage.digest(triage.candidate_payload(report))
+        if args.apply:triage.require_saved(report,issue_tools.GitHub(repo),projection=projection)
+        result['candidateDigest']=triage.digest(projection[1])
     args.report.with_name('security-monitor-status-result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result))

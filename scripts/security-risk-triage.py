@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = 'Config/Security/risk-triage.json'
 FIELDS = ('id', 'component', 'scope')
 AGGREGATE_ISSUE = 183
-NPM_GLOB = ('GHSA-qxr8-q827-836c', 'glob', 'development')
+TOOL_SCOPES = ('development', 'verification-tool', 'github-actions')
+CONCRETE = ('affected', 'applicable', 'suspected-applicable', 'unresolved-critical')
 
 
 def digest(value):
@@ -42,18 +43,20 @@ def transfer_rules(policy, root):
     by_id = {identity(r): r for r in rules}
     keep = {identity(r) for r in policy['retainIndividual']}
     transfers = {identity(r): r for r in policy['reviewedTransfers']}
-    if (len(by_id) != len(rules) or len(keep) != 3 or keep & transfers.keys()
-            or transfers.keys() - by_id.keys() != {NPM_GLOB}
-            or transfers[NPM_GLOB]['number'] != 228
-            or keep | (transfers.keys() - {NPM_GLOB}) != by_id.keys()
-            or {r['number'] for r in transfers.values()} != {121,187,188,189,190,228}):
-        raise ValueError('Reviewed transfers must preserve the eight release rules')
-    # Five records continue to use the exact release evidence. #228 already
-    # belonged to the aggregate and has no release classification of its own.
+    reviewed = {k for k, row in transfers.items() if row['releaseEffect'] == 'existing-policy'}
+    if (len(by_id) != len(rules) or keep & transfers.keys()
+            or keep | reviewed != by_id.keys()):
+        raise ValueError('Transfer policy must preserve every release rule')
+    for ident, row in transfers.items():
+        if (row['severity'] not in ('low', 'moderate') or row['releaseEffect'] not in ('existing-policy', 'warn')
+                or ident in reviewed and ('originVersions' in row or 'advisorySHA256' in row)
+                or ident not in reviewed and (not row.get('originVersions')
+                    or not re.fullmatch('[a-f0-9]{64}', row.get('advisorySHA256','')))):
+            raise ValueError('Missing or ambiguous transfer evidence')
     return {i: by_id.get(i, r) for i, r in transfers.items()}
 
 
-def configuration(root=ROOT):
+def configuration(root=ROOT, *, rules_out=None):
     path = root / CONFIG
     if path.is_symlink():
         raise ValueError('Redirected triage policy')
@@ -74,10 +77,24 @@ def configuration(root=ROOT):
             or len({identity(r) for r in migrations}) != len(migrations)
             or {identity(r) for r in migrations} & {identity(r) for r in data['retainIndividual']}):
         raise ValueError('Invalid migration Issue')
-    transfer_rules(data, root)
+    rules = transfer_rules(data, root)
+    if rules_out is not None:
+        rules_out.update(rules)
     for row in data['projectRisks']:
         if row.get('status') not in ('applicable', 'suspected-applicable', 'unresolved-critical') or not row.get('reason'):
             raise ValueError('Invalid concrete project risk')
+    seen=set()
+    for transition in data.get('noticeTransitions',[]):
+        old=transition['previous']
+        ident=(old['source'],old['id'],old['contentSHA256'])
+        if (ident in seen or type(transition['reviewPR']) is not int or transition['reviewPR']<1
+                or set(old)!={'source','url','id','contentSHA256','feedSHA256','articleSHA256'}
+                or hashlib.sha256(old['url'].encode()).hexdigest()!=old['id']
+                or any(not re.fullmatch('[a-f0-9]{64}',old[field]) for field in ('feedSHA256','articleSHA256'))
+                or hashlib.sha256((old['feedSHA256']+':'+old['articleSHA256']).encode()).hexdigest()!=old['contentSHA256']
+                or transition['reviewedContentSHA256']!=old['feedSHA256']):
+            raise ValueError('Invalid reviewed notice transition')
+        seen.add(ident)
     for n in data['preannouncements']:
         if (n.get('source') != 'node-blog' or n.get('runtime') != 'node'
                 or not re.fullmatch(r'https://nodejs\.org/en/blog/vulnerability/[a-z0-9-]+', n.get('url', ''))
@@ -95,24 +112,65 @@ def complete(report):
             and report.get('sourceReview', {}).get('sourceVerified') is True)
 
 
-def build(report, root=ROOT):
-    policy = configuration(root)
+def can_return(report, previous, paths, root=ROOT):
+    """Missing observations are not evidence that an old path was repaired."""
+    if (not complete(report) or previous['protected'] or previous['environment']!=report['observedEnvironment']
+            or report.get('stalePreviousScan') or report.get('publicationMode')=='additive'
+            or report.get('vendorNotices',{}).get('checksComplete') is not True):
+        return False
+    old=set(previous['origins'])
+    if not old <= set(report['observedOrigins']):
+        return False
+    coverage=report.get('originCoverage',{})
+    for origin in old | paths:
+        item=coverage.get(origin,{})
+        if not any(row['id']==item.get('collector') and row.get('checksComplete') is True
+                   for row in report['toolchainCoverage'].get('coverage',[])):
+            return False
+        if origin in paths:
+            continue
+        if item.get('closureEligible') is not True:
+            return False
+        if not any(row['id']==item.get('collector') and row.get('checksComplete') is True
+                   and row.get('closureEligible') is True for row in report['toolchainCoverage'].get('coverage',[])):
+            return False
+        if origin=='project-npm' and not any(
+                row.get('collector')=='npm-project' and row.get('status')=='complete'
+                and row.get('lockSHA256')==hashlib.sha256((root/'package-lock.json').read_bytes()).hexdigest()
+                and {'npm audit','GitHub global advisories'} <= set(row.get('sources',[]))
+                for row in report.get('parentQueries',[])):
+            return False
+    return True
+
+
+def build(report, root=ROOT, *, policy_out=None):
+    rules = {}
+    policy = configuration(root, rules_out=rules)
+    if policy_out is not None:
+        policy_out.update(policy)
     protected = {identity(r) for r in policy['retainIndividual']}
     explicit = {identity(r): r for r in policy['projectRisks']}
     migration = {identity(r): r['number'] for r in policy['migrationIssues'] + policy['reviewedTransfers']}
-    rules = transfer_rules(policy, root)
+    reviewed = {identity(r): r for r in policy['reviewedTransfers']}
     release = release_policy()
     collectors = report.get('collectionEvidence', {}).get('collectors', [])
     expanded = [r for r in collectors if r.get('collector') == policy['candidateCollector']]
     baseline = {identity(f) for r in collectors if r.get('collector') != policy['candidateCollector']
                 for f in r.get('findings', [])}
     eligible = (complete(report) and len(expanded) == 1 and expanded[0].get('status') == 'complete')
-    expanded_matches = {identity(f): f for f in expanded[0]['findings']} if eligible else {}
+    versions = {}
     unresolved = set()
     if eligible:
-        unresolved = {identity(f) for f in expanded[0]['findings'] if f.get('matchBasis') != 'version-only'}
+        for raw in expanded[0]['findings']:
+            ident = identity(raw)
+            if raw.get('matchBasis') != 'version-only':
+                unresolved.add(ident)
+            versions.setdefault(ident, set()).update(v.strip() for v in raw['version'].split(','))
     env = report.get('observedEnvironment')
     observed = set(report.get('observedOrigins', []))
+    links = report.get('priorIssueBindings', {})
+    if links and (report.get('trackingVersion')!=1 or report.get('gateEvaluation',{}).get('purpose')!='monitor'):
+        raise ValueError('Only a monitor report can reference a prior Issue')
     rows = []
     for index, finding in enumerate(report['findings']):
         ident = identity(finding)
@@ -120,12 +178,12 @@ def build(report, root=ROOT):
         concrete = explicit.get(ident)
         row = {'findingIndex': index, 'key': key(finding), 'identity': list(ident),
                'disposition': 'individual', 'releaseEffect': 'existing-policy'}
-        if concrete or impact in ('affected', 'applicable', 'suspected-applicable', 'unresolved-critical'):
+        if concrete or impact in CONCRETE:
             row.update(releaseEffect='block', reason=(concrete or {}).get('reason', 'Concrete project impact requires review'))
         elif (eligible and ident not in baseline and ident not in protected
-                and finding.get('scope') in ('development', 'verification-tool', 'github-actions')
+                and finding.get('scope') in TOOL_SCOPES
                 and finding.get('matchBasis') == 'version-only'
-                and expanded_matches.get(ident, {}).get('matchBasis') == 'version-only'
+                and ident not in unresolved and ident in versions
                 and finding.get('queryComplete') is True):
             observations = finding.get('environmentObservations', [])
             paths = set(finding.get('dependencyPaths', []))
@@ -135,19 +193,28 @@ def build(report, root=ROOT):
                     or {v.strip() for v in finding['version'].split(',')} !=
                         {v for o in observations for v in o['versions']}):
                 raise ValueError('Candidate environment/origin evidence is incomplete')
+            if versions[ident] != {v.strip() for v in finding['version'].split(',')}:
+                raise ValueError('Candidate omits a collected version')
+            previous=links.get(row['key'])
+            if previous and (ident in migration or not can_return(report,previous,paths,root)
+                             or finding.get('acceptedRisk') or finding.get('severity') in ('critical','unknown')):
+                rows.append(row)
+                continue
             if ident in rules:
                 # Aggregate overlapping observations only within one origin.
                 # A new tool path is not covered by an older Issue transfer.
-                if (ident in unresolved or release.observed_versions(finding, env) != rules[ident]['originVersions']
-                        or finding.get('acceptedRisk') or finding.get('severity') != ('low' if migration[ident]==121 else 'moderate')
+                if (release.observed_versions(finding, env) != rules[ident]['originVersions']
+                        or finding.get('acceptedRisk') or finding.get('severity') != reviewed[ident]['severity']
                         or finding.get('url') != 'https://github.com/advisories/'+finding['id']):
                     rows.append(row)
                     continue
-            effect = 'existing-policy' if ident in rules and ident != NPM_GLOB else 'warn'
+            effect = reviewed[ident]['releaseEffect'] if ident in reviewed else 'warn'
             row.update(disposition='candidate', releaseEffect=effect,
                        reason='版本命中；尚未建立受影響操作與正常專案用途的具體連結。不是已修補或不適用。')
             if ident in migration:
                 row['originalIssue'] = migration[ident]
+            elif previous:
+                row['originalIssue'] = previous['number']
         rows.append(row)
     return {'schemaVersion': 1, 'policySHA256': digest(policy), 'findingDigest': digest(report['findings']),
             'rawFindingDigest': digest(report.get('rawFindings', report['findings'])),
@@ -157,13 +224,21 @@ def build(report, root=ROOT):
                        'concreteBlocks': sum(r['releaseEffect'] == 'block' for r in rows)}}
 
 
-def verify(report, root=ROOT):
+def verify(report, root=ROOT, *, policy_out=None):
     value = report.get('riskTriage')
     if value is None:
         return None  # Legacy evidence has no candidate/notice exemption.
-    if value != build(report, root):
+    if value != build(report, root, policy_out=policy_out):
         raise ValueError('Triage does not match current findings, provenance or policy')
     return value
+
+
+def publication(report, root=ROOT):
+    """One verified projection per writer. Never shared across jobs or scans."""
+    policy = {}
+    verify(report, root, policy_out=policy)
+    payload = candidate_payload(report)
+    return policy, payload
 
 
 def candidates(report, root=ROOT):
@@ -176,8 +251,8 @@ def candidates(report, root=ROOT):
 
 def verify_transfers(rows, root, reader):
     """Check reviewed use and live advisories before changing an open Issue."""
-    data = configuration(root)
-    rules = transfer_rules(data, root)
+    rules = {}
+    configuration(root, rules_out=rules)
     selected = [rules[identity(r['finding'])] for r in rows if identity(r['finding']) in rules]
     if not selected:
         return
@@ -234,16 +309,18 @@ def owned_transfer(snapshot):
             and row['aggregateIssue'] > 0 and row.get('key') == key(snapshot.get('finding', {})))
 
 
-def require_saved(report, api, root=ROOT):
+def require_saved(report, api, root=ROOT, *, projection=None, inventory=None):
     """Read the bot-owned aggregate before any candidate is suppressed/closed."""
-    wanted = candidates(report, root)
+    _, wanted = projection if projection is not None else publication(report, root)
     if not wanted:
         return None
     spec = importlib.util.spec_from_file_location('monitor_state', Path(__file__).with_name('security-monitor-state.py'))
     monitor_state = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(monitor_state)
     prefix = monitor_state.ISSUE_MARKER
-    issues = [i for i in api.pages('issues?state=open&creator=github-actions%5Bbot%5D')
+    if inventory is None:
+        inventory = api.pages('issues?state=open&creator=github-actions%5Bbot%5D')
+    issues = [i for i in inventory
               if i.get('state') == 'open' and i.get('user', {}).get('login') == 'github-actions[bot]'
               and i.get('body', '').startswith(prefix) and 'pull_request' not in i]
     if len(issues) != 1:
@@ -255,11 +332,11 @@ def require_saved(report, api, root=ROOT):
         raise ValueError('Candidate aggregate readback changed')
     state = monitor_state.read_state(issue['body'])
     if (state.get('triagePolicySHA256')!=report['riskTriage']['policySHA256']
-            or state.get('candidateDigest')!=digest(candidate_payload(report))):
+            or state.get('candidateDigest')!=digest(wanted)):
         raise ValueError('Candidate aggregate publication identity differs')
     saved = {r['key']: r for r in state.get('candidates', [])}
     if (len(saved) != len(state.get('candidates', []))
-            or state.get('candidateKeys') != [r['key'] for r in candidate_payload(report)]):
+            or state.get('candidateKeys') != [r['key'] for r in wanted]):
         raise ValueError('Candidate aggregate key set differs')
     for row in wanted:
         stored = saved.get(row['key'])

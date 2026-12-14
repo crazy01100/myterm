@@ -229,10 +229,69 @@ def check_picomatch_for_publication(report, api, *, apply=False, environ=None, a
                                       allow_public=allow_public),changed
 
 
-def synchronize(report, api, apply=False, environ=None, allow_public=False, refresh_format=False, enrich=None, root=None):
+def issue_fingerprint(issue):
+    return digest([issue[k] for k in ('number','state','title','body')])
+
+
+def binding_index(report, triage, policy):
+    sources={}
+    for collector in report['collectionEvidence']['collectors']:
+        for finding in collector['findings']:
+            sources.setdefault(triage.key(finding),set()).add(collector['collector'])
+    fixed={triage.key(row) for field in ('retainIndividual','reviewedTransfers','migrationIssues')
+           for row in policy[field]}
+    blocked={r['key'] for r in report['riskTriage']['rows'] if r['releaseEffect']=='block'}
+    return sources,fixed,blocked
+
+
+def record_binding(report, issue, links, triage, policy, index):
+    """Enroll only newly issued bot records and previously verified identities."""
+    f=fmt.parse_issue(issue)['finding']
+    key=triage.key(f)
+    collectors,fixed,blocked=index
+    if f['scope'] not in triage.TOOL_SCOPES or key in fixed:
+        return
+    previous=links.get(key,{})
+    if previous and previous['number']!=issue['number']:
+        raise ValueError('Original Issue changed')
+    origins=set(previous.get('origins',[]))
+    origins.update(o['origin'] for o in f.get('environmentObservations',[]))
+    sources=collectors.get(key,set())
+    if 'npm-project' in sources:
+        origins.add('project-npm')
+    if not origins:
+        return
+    env=report['observedEnvironment']
+    protected=bool(previous.get('protected') or f.get('acceptedRisk') or
+                   f.get('impact',{}).get('status') in triage.CONCRETE or
+                   key in blocked or
+                   sources - {'npm-project',policy['candidateCollector']} or not sources or
+                   previous.get('environment',env)!=env or
+                   any(o['environment']!=env for o in f.get('environmentObservations',[])))
+    links[key]={'number':issue['number'],'snapshot':issue_fingerprint(issue),
+                'environment':env,'origins':sorted(origins),'protected':protected}
+
+
+def human_intervention(issue, api, comments):
+    if (issue.get('locked') or issue.get('assignees') or issue.get('labels') or issue.get('milestone')
+            or any(c.get('user',{}).get('login')!=BOT for c in comments)):
+        return True
+    events=api.pages(f"issues/{issue['number']}/events")
+    return any(e.get('event') in ('closed','reopened','renamed','labeled','assigned','locked','milestoned')
+               and (e.get('actor') or {}).get('login')!=BOT for e in events)
+
+
+def synchronize(report, api, apply=False, environ=None, allow_public=False, refresh_format=False,
+                enrich=None, root=None, bindings_out=None):
     root=root or Path(__file__).resolve().parents[1]
     triage=load('security-risk-triage')
-    candidate_rows={r['key']:r for r in triage.candidates(report,root)}
+    projection=triage.publication(report,root)
+    policy, payload=projection
+    candidate_rows={r['key']:r for r in payload}
+    tracking=report.get('trackingVersion')==1
+    links=dict(report.get('priorIssueBindings',{}))
+    if tracking:
+        load('security-monitor-state').binding_digest(links)
     if 'riskTriage' in report and report['riskTriage'].get('checksComplete') is not True:
         raise ValueError('Incomplete triage cannot change independent risk Issues')
     additive=report.get('publicationMode')=='additive'
@@ -250,32 +309,59 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         env = os.environ if environ is None else environ
         if env.get('GITHUB_ACTIONS')!='true' or env.get('GITHUB_EVENT_NAME') not in ['schedule','workflow_dispatch'] or env.get('GITHUB_REF')!='refs/heads/'+metadata['default_branch']:
             raise ValueError('Issue writes require a default-branch scheduled/manual Actions run')
-    aggregate=triage.require_saved(report,api,root) if candidate_rows else None
-    scoped={triage.key(r):r['number'] for r in triage.configuration(root)['reviewedTransfers']} if candidate_rows else {}
-    targets=scoped.keys() & candidate_rows.keys()
+    inventory=api.pages('issues?state=all&creator=github-actions%5Bbot%5D')
+    aggregate=triage.require_saved(report,api,root,projection=projection,inventory=inventory) if candidate_rows else None
+    scoped={triage.key(r):r['number'] for r in policy.get('reviewedTransfers',[])}
+    dynamic={k:b['number'] for k,b in links.items() if k in candidate_rows}
+    targets=(scoped.keys() | dynamic.keys()) & candidate_rows.keys()
     if targets and (additive or aggregate!=triage.AGGREGATE_ISSUE or report.get('vendorNotices',{}).get('checksComplete') is not True):
         raise ValueError('Reviewed transfers require a complete scan and the original aggregate')
     managed = {}
-    for issue in api.pages('issues?state=all&creator=github-actions%5Bbot%5D'):
+    snapshots = {}
+    project=load('security-project-applicability')
+    sparkle=load('security-sparkle-applicability')
+    for issue in inventory:
         match = MARKER.match(issue.get('body') or '')
         if 'pull_request' in issue or issue.get('user',{}).get('login')!=BOT or not match: continue
         # Withdrawn/cancelled decisions remain historical. A renewed advisory
         # gets a new record; ordinary completed fixes retain reopen semantics.
         if issue['state']=='closed' and issue.get('state_reason')=='not_planned':
-            try: project_closed=load('security-project-applicability').owned_resolution(fmt.parse_issue(issue))
-            except (ValueError,KeyError,TypeError): project_closed=False
-            try: project_closed=project_closed or load('security-sparkle-applicability').owned_resolution(fmt.parse_issue(issue),issue['number'])
-            except (ValueError,KeyError,TypeError): pass
-            try: transferred=triage.owned_transfer(fmt.parse_issue(issue))
-            except (ValueError,KeyError,TypeError): transferred=False
-            if not project_closed and not transferred:continue
+            try:
+                snap=fmt.parse_issue(issue)
+                if not (triage.owned_transfer(snap) or project.owned_resolution(snap)
+                        or sparkle.owned_resolution(snap,issue['number'])):
+                    continue
+                snapshots[match[1]]=snap
+            except (ValueError,KeyError,TypeError):
+                continue
         if match[1] in managed: raise ValueError('Duplicate managed Issues require review')
         managed[match[1]] = issue
+    # A manual hold prevents this transition without abandoning other alerts.
+    holds=set()
+    for key,binding in links.items():
+        issue=managed.get(key)
+        if not issue or issue['number']!=binding['number']:
+            raise ValueError('Missing or ambiguous bound Issue')
+        if binding['snapshot']!=issue_fingerprint(issue):
+            # A partial write may have completed before its receipt was saved.
+            prior=snapshots.get(key) or fmt.parse_issue(issue)
+            if (key in dynamic and issue['state']=='closed' and triage.owned_transfer(prior)
+                    and prior['candidateTransfer']['aggregateIssue']==aggregate
+                    and prior['candidateTransfer'].get('previousSnapshot')==binding['snapshot']):
+                links[key]={**binding,'snapshot':issue_fingerprint(issue)}
+            elif issue['state']=='open' and triage.key(prior['finding'])==key:
+                holds.add(key)
+            else:
+                raise ValueError('Bound Issue changed outside the verified monitor')
     for key in targets:
         issue=managed.get(key)
-        if (issue is None or issue['number']!=scoped[key] or candidate_rows[key].get('originalIssue')!=scoped[key]):
+        expected=scoped.get(key,dynamic.get(key))
+        if (issue is None or issue['number']!=expected or candidate_rows[key].get('originalIssue')!=expected):
             raise ValueError('Original transfer Issue missing or mismatched')
-        old=fmt.parse_issue(issue)
+        old=snapshots.get(key) or fmt.parse_issue(issue)
+        snapshots[key]=old
+        if key in holds:
+            continue
         if (triage.key(old['finding'])!=key or old['finding'].get('impact',{}).get('status') in
                 ('affected','applicable','suspected-applicable','unresolved-critical')
                 or (issue['state']!='open' and not triage.owned_transfer(old))
@@ -286,31 +372,41 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
     actions=[];operations=[];pending_transfers=[]
     for key,issue in managed.items():
         if key not in desired and issue['state']=='closed' and not refresh_format:continue
-        try: old=fmt.parse_issue(issue)
+        try: old=snapshots.get(key) or fmt.parse_issue(issue)
         except (ValueError,KeyError,TypeError) as error:
             actions.append({'action':'needs-review','number':issue['number'],'reason':'Unrecognized Issue format; preserved'})
             continue
         if digest([old['finding'][k] for k in ['id','component','scope']]) != key:
             raise ValueError('Issue snapshot identity differs from its marker')
         f=desired.pop(key,None)
+        if key in holds:
+            actions.append({'action':'needs-review','number':issue['number'],'reason':'Original Issue was edited manually'})
+            continue
         if triage.owned_transfer(old) and additive:
             continue  # A failed scan cannot undo a saved transfer or declare a fix.
         if f is not None and key in candidate_rows:
             row=candidate_rows[key]
-            if row.get('originalIssue')!=issue['number'] and not triage.owned_transfer(old):
-                continue  # An ordinary candidate cannot close an unrelated Issue.
+            if row.get('originalIssue')!=issue['number']:
+                if issue['state']=='open':
+                    actions.append({'action':'needs-review','number':issue['number'],
+                                    'reason':'No verified original Issue binding for automatic transfer'})
+                continue
             if (triage.owned_transfer(old) and issue['state']=='closed'
                     and old['candidateTransfer']['aggregateIssue']==aggregate):
                 continue  # Updated observations live in the aggregate, not repeat closure comments.
             transfer={'kind':'candidate-monitoring','key':key,'aggregateIssue':aggregate,
                       'checkedAt':report['checkedAt']}
             if key in targets:
-                pending_transfers.append(row)
+                if key in dynamic:
+                    transfer['previousSnapshot']=links[key]['snapshot']
+                else:
+                    pending_transfers.append(row)
                 # The previous snapshot can include historical versions from
                 # other environments. Keep those out of the live finding.
                 transfer['previousFinding']=old['finding']
             title,body=fmt.render(key,f,report,resolutions=old['resolutions'],candidate=transfer)
-            comment=('<!-- myterm-candidate-transfer:'+key+' -->\n'
+            marker=key if key not in dynamic else digest([key,links[key]['snapshot']])
+            comment=('<!-- myterm-candidate-transfer:'+marker+' -->\n'
                      '版本命中已保存並讀回 #'+str(aggregate)+'，轉入候選監測。尚未建立正常用途的具體適用路徑；'
                      '此次關閉獨立修補 Issue 不代表套件已修補或已確認不適用。原始命中與歷史保留，'
                      '後續有具體專案影響證據時重開原 Issue。')
@@ -328,7 +424,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                 f['severity']=max((f['severity'],previous['severity']),key=lambda x:levels.get(x,6))
                 if previous['status']=='needs-review':f['status']='needs-review'
                 f['acceptedRisk']=False
-            if old['finding'].get('environmentObservations'):
+            if old['finding'].get('environmentObservations') and (key not in links or additive):
                 f['environmentObservations']=merge_observations(
                     f.get('environmentObservations',[]),old['finding']['environmentObservations'])
                 normalize_observations(f)
@@ -345,7 +441,8 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
             comment=None
             if changed:
                 change_marker='<!-- myterm-security-change:'+digest([issue['body'],fmt.semantic(f)])+' -->'
-                comment=change_marker+'\n前次風險紀錄：\n\n'+issue['body']
+                note='重新開啟原單，當輪證據已不符合候選條件。\n' if triage.owned_transfer(old) else ''
+                comment=change_marker+'\n'+note+'前次風險紀錄：\n\n'+issue['body']
             operations.append((issue,{'title':title,'body':body,'state':'open'},comment))
         else:
             f=old['finding']
@@ -407,6 +504,10 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                 if issue['state']=='open':actions.append({'action':'preserve','number':issue['number'],'reason':'Partial scan cannot resolve existing risk'})
                 continue
             observations=f.get('environmentObservations',[])
+            if key in links and issue['state']=='open' and not triage.can_return(report,links[key],set(),root):
+                actions.append({'action':'needs-review','number':issue['number'],
+                                'reason':'Incomplete evidence for all original paths'})
+                continue
             if issue['state']=='open' and observations and (report.get('toolchainCoverage',{}).get('checksComplete') is not True or any(
                     o['environment']!=report.get('observedEnvironment') or o['origin'] not in report.get('observedOrigins',[])
                     for o in observations)):
@@ -451,13 +552,38 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
     if apply:
         if pending_transfers:
             triage.verify_transfers(pending_transfers,root,load('security-audit').gh)
+        index=binding_index(report,triage,policy) if tracking and operations else None
+        linked_numbers={b['number'] for b in links.values()}
+        reviewed_numbers=set(scoped.values())-linked_numbers
         for issue,change,comment in operations:
             if issue is None:
-                comment['number']=api.request('issues','POST',change)['number'];continue
+                comment['number']=api.request('issues','POST',change)['number']
+                if tracking and not additive:
+                    created=api.request(f"issues/{comment['number']}")
+                    if (created['number']!=comment['number'] or created.get('user',{}).get('login')!=BOT
+                            or 'pull_request' in created or created.get('state')!='open'
+                            or any(created.get(k)!=v for k,v in change.items())):
+                        raise ValueError('Created Issue readback differs')
+                    record_binding(report,created,links,triage,policy,index)
+                continue
+            if issue['number'] in linked_numbers and change.get('state')=='closed':
+                comments=api.pages(f"issues/{issue['number']}/comments")
+                current=api.request(f"issues/{issue['number']}")
+                if (current.get('user',{}).get('login')!=BOT or 'pull_request' in current
+                        or issue_fingerprint(current)!=issue_fingerprint(issue)):
+                    raise ValueError('Bound Issue changed before closure')
+                if human_intervention(current,api,comments):
+                    for action in actions:
+                        if action.get('number')==issue['number']:
+                            action.update(action='needs-review',reason='Manual intervention on the original Issue')
+                    continue
+            else:
+                comments=None
             if comment:
                 change_marker=comment.split('\n',1)[0]
-                comments=api.pages(f"issues/{issue['number']}/comments")
-                if issue['number'] in scoped.values() and change.get('state_reason')=='not_planned':
+                if comments is None:
+                    comments=api.pages(f"issues/{issue['number']}/comments")
+                if issue['number'] in reviewed_numbers and change.get('state_reason')=='not_planned':
                     current=api.request(f"issues/{issue['number']}")
                     if (current.get('user',{}).get('login')!=BOT or 'pull_request' in current
                             or any(current.get(k)!=issue[k] for k in ('number','body','title','state'))):
@@ -465,13 +591,24 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                 if not any(c.get('user',{}).get('login')==BOT and change_marker in (c.get('body') or '') for c in comments):
                     api.request(f"issues/{issue['number']}/comments",'POST',{'body':comment})
             api.request(f"issues/{issue['number']}",'PATCH',change)
-            if ('myterm-candidate-transfer:' in (comment or '') or triage.owned_transfer(fmt.parse_issue(issue))
-                    or load('security-sparkle-applicability').target(fmt.parse_issue(issue)['finding'])
-                    or load('security-picomatch-applicability').target(fmt.parse_issue(issue)['finding'])):
+            prior=fmt.parse_issue(issue)
+            bound_key=triage.key(prior['finding'])
+            if (bound_key in links or 'myterm-candidate-transfer:' in (comment or '') or triage.owned_transfer(prior)
+                    or sparkle.target(prior['finding'])
+                    or load('security-picomatch-applicability').target(prior['finding'])):
                 stored=api.request(f"issues/{issue['number']}")
                 if (any(stored.get(k)!=v for k,v in change.items())
                         or stored.get('user',{}).get('login')!=BOT):
                     raise ValueError('Candidate Issue transition readback differs')
+                if bound_key in links:
+                    if stored.get('number')!=issue['number'] or 'pull_request' in stored:
+                        raise ValueError('Wrong original Issue readback')
+                    if stored['state']=='closed' and not triage.owned_transfer(fmt.parse_issue(stored)):
+                        del links[bound_key]
+                    else:
+                        record_binding(report,stored,links,triage,policy,index)
+    if bindings_out is not None:
+        bindings_out.update(links)
     return actions
 
 
@@ -511,9 +648,14 @@ def main():
     load('security-project-applicability').revalidate(report,Path(__file__).resolve().parents[1])
     load('security-supplier-notices').revalidate(report,Path(__file__).resolve().parents[1])
     enrich=lambda finding:context.enrich(finding,audit.gh,audit.affected,historical=True,cache=cache)
-    actions=reopened+synchronize(report,GitHub(repo),args.apply,allow_public=args.allow_public,refresh_format=args.refresh_format,enrich=enrich)
+    bindings={}
+    actions=reopened+synchronize(report,GitHub(repo),args.apply,allow_public=args.allow_public,
+                                refresh_format=args.refresh_format,enrich=enrich,bindings_out=bindings)
     result={'applied':args.apply,'riskCount':len(report['findings']),'changes':actions,
             'reportSHA256':hashlib.sha256(args.report.read_bytes()).hexdigest()}
+    if report.get('trackingVersion')==1 and args.apply:
+        result.update(runId=int(os.environ['GITHUB_RUN_ID']),runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
+                      issueBindings=bindings)
     if 'riskTriage' in report:
         triage=load('security-risk-triage')
         result['candidateDigest']=triage.digest(triage.candidate_payload(report))
@@ -524,7 +666,9 @@ def main():
         with open(summary,'a') as output:
             output.write(f"\n## 風險 Issue 追蹤完成\n本次 {len(report['findings'])} 項風險；建立／更新／解除 {len(actions)} 筆紀錄。沒有變化的紀錄不重複寫入。\n")
             for action in actions:
-                if action.get('number'): output.write(f"- {action['action']}: https://github.com/{repo}/issues/{action['number']}\n")
+                if action.get('number'):
+                    reason=' · '+safe(action['reason']) if action.get('reason') else ''
+                    output.write(f"- {action['action']} https://github.com/{repo}/issues/{action['number']}{reason}\n")
     print(json.dumps(result,ensure_ascii=False))
 
 if __name__=='__main__':

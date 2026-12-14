@@ -121,7 +121,7 @@ class OfficialNoticeTests(unittest.TestCase):
                 f'<content>{body}</content></entry></feed>').encode()
 
     def test_node_article_changes_with_unchanged_feed_and_stays_visible(self):
-        url = v.NODE_ARTICLE_URL
+        url = 'https://nodejs.org/en/blog/vulnerability/fixture-security-update'
         rss = f'<rss><channel><item><title>Security release</title><link>{url}</link><pubDate>today</pubDate></item></channel></rss>'.encode()
         page = b'<html><main id="main"><p>Announcement</p></main></html>'
         def feed(source):
@@ -133,7 +133,7 @@ class OfficialNoticeTests(unittest.TestCase):
             node = v.entries(rss, 'node-blog')[0]
             entries = {key: {'state': 'reviewed', 'entries': v.entries(feed(key), key)} for key in v.SOURCES}
             cfg.write_text(json.dumps({'schemaVersion': 1, 'sources': entries}))
-            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': [node]}))
+            (cfg.parent/'risk-triage.json').write_text(json.dumps({'preannouncements': [dict(node,source='node-blog')]}))
             first = v.scan(root, feed, lambda _: page)
             notice, = first['changes']
             self.assertTrue(first['checksComplete'])
