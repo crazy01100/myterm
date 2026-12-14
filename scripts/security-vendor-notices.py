@@ -43,8 +43,7 @@ def fetch(identifier):
     return raw
 
 
-# Only this official preannouncement was approved for article-level review.
-NODE_ARTICLE_URL = 'https://nodejs.org/en/blog/vulnerability/december-2026-security-releases'
+# Only an exact policy entry can opt an existing Node feed URL into article review.
 ARTICLE_MAX_BYTES = 1024 * 1024
 
 
@@ -88,14 +87,27 @@ def article_digest(raw):
     return hashlib.sha256(body.encode('utf-8')).hexdigest()
 
 
+def reviewed_node_url(root):
+    rules=json.loads((root/'Config/Security/risk-triage.json').read_bytes())['preannouncements']
+    if not rules:
+        return None
+    if (len(rules)!=1 or rules[0].get('source')!='node-blog'
+            or not re.fullmatch(r'https://nodejs\.org/en/blog/vulnerability/[a-z0-9-]+', rules[0].get('url',''))
+            or hashlib.sha256(rules[0]['url'].encode()).hexdigest()!=rules[0].get('id')):
+        raise ValueError('Unreviewed article source')
+    return rules[0]['url']
+
+
 def fetch_node_article(root):
+    url=reviewed_node_url(root)
+    if not url:raise ValueError('Missing reviewed article')
     # A moved page needs a new source review.
     opener = urllib.request.build_opener(
         NoArticleRedirect(),
         urllib.request.HTTPSHandler(context=https_context(root)))
-    request = urllib.request.Request(NODE_ARTICLE_URL, headers={'User-Agent': 'MyTerm-official-notice-monitor'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'MyTerm-official-notice-monitor'})
     with opener.open(request, timeout=30) as response:
-        if response.status != 200 or response.url != NODE_ARTICLE_URL or response.headers.get_content_type() != 'text/html':
+        if response.status != 200 or response.url != url or response.headers.get_content_type() != 'text/html':
             raise ValueError('Unexpected official article response')
         return response.read(ARTICLE_MAX_BYTES + 1)
 
@@ -106,12 +118,9 @@ class NoArticleRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def watched_node_entry(current, root):
-    rules = json.loads((root/'Config/Security/risk-triage.json').read_bytes())['preannouncements']
-    if rules == []:
-        return None
-    if len(rules) != 1 or rules[0]['url'] != NODE_ARTICLE_URL:
-        raise ValueError('Unreviewed article source')
-    matches = [row for row in current if row['url'] == NODE_ARTICLE_URL and row['id'] == rules[0]['id']]
+    url=reviewed_node_url(root)
+    if not url:return None
+    matches=[row for row in current if row['url']==url and row['id']==hashlib.sha256(url.encode()).hexdigest()]
     if len(matches) != 1:
         raise ValueError('Required Node preannouncement is missing')
     return matches[0]

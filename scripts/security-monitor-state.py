@@ -1,6 +1,8 @@
 """Lossless storage for the bot-owned monitor aggregate in a GitHub Issue."""
 import base64
+import hashlib
 import json
+import re
 import zlib
 
 ISSUE_MARKER = '<!-- myterm-monitor-review:v1 -->'
@@ -9,6 +11,41 @@ COMPRESSED = 'v2:zlib:'
 END = ' -->'
 MAX_BODY_BYTES = 60_000
 MAX_STATE_BYTES = 1_048_576
+
+
+def binding_digest(bindings):
+    """Compact, one-to-one bot identities. Never derive authority from a title."""
+    if not isinstance(bindings, dict) or len(bindings)>1000:
+        raise ValueError('Invalid Issue binding index')
+    numbers=set()
+    for key, b in bindings.items():
+        if (not re.fullmatch('[0-9a-f]{64}',key) or not isinstance(b,dict)
+                or type(b.get('number')) is not int or b['number']<=0 or b['number'] in numbers
+                or not re.fullmatch('[0-9a-f]{64}',b.get('snapshot',''))
+                or b.get('environment') not in ('local','ci','deployment')
+                or not isinstance(b.get('origins'),list) or not b['origins']
+                or any(not isinstance(o,str) or not o for o in b['origins'])
+                or sorted(set(b['origins']))!=b['origins']
+                or type(b.get('protected')) is not bool):
+            raise ValueError('Ambiguous or incomplete Issue binding')
+        numbers.add(b['number'])
+    return hashlib.sha256(json.dumps(bindings,sort_keys=True).encode()).hexdigest()
+
+
+def verified_bindings(report, receipt, result, notices):
+    """Only a completed same-report publication can establish bot provenance."""
+    if (report.get('trackingVersion')!=1 or receipt.get('complete') is not True
+            or report.get('gateEvaluation',{}).get('purpose')!='monitor'
+            or report['sourceReview'].get('sourceVerified') is not True
+            or report['sourceReview'].get('grantsRiskException') is not False
+            or receipt.get('headSHA')!=report['sourceReview']['checkoutCommit']
+            or any(item.get('applied') is not True or item.get('reportSHA256')!=receipt['reportSHA256']
+                   or item.get('candidateDigest')!=receipt['candidateDigest']
+                   or item.get('runId')!=receipt['runId'] or item.get('runAttempt')!=receipt['runAttempt']
+                   for item in (result,notices))
+            or binding_digest(result['issueBindings'])!=receipt['issueBindingDigest']):
+        raise ValueError('Unverified original Issue index')
+    return result['issueBindings']
 
 
 def issue_body(state, visible):
