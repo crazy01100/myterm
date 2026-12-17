@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory(prefix='MyTerm-isolated-tests-',dir='/private/t
     paths.write_text(source[:start]+replacement+source[end:])
     print('Isolated Application Support:',root/'application-support',flush=True)
     env = {**os.environ, 'MYTERM_PYTHON': sys.executable, 'PATH': str(Path(sys.executable).parent) + os.pathsep + os.environ.get('PATH', '')}
+    # The standalone swiftc test runners also need the SDK chosen for SwiftPM.
+    env['SDKROOT'] = subprocess.check_output([
+        '/bin/zsh', '-efc', 'source scripts/swift-build-common.sh; myterm_select_sdk; print -r -- "$SDKROOT"'
+    ], cwd=root, text=True, env=env).strip()
     subprocess.run([str(root/'scripts/run-tests.sh')],cwd=root,check=True,env=env)
     subprocess.run([str(root/'scripts/run-sftp-security-tests.sh')],cwd=root,check=True,env=env)
     subprocess.run(['zsh',str(root/'scripts/run-sftp-transfer-tests.sh')],cwd=root,check=True,env=env)

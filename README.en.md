@@ -142,7 +142,7 @@ Concurrent edits preserve a conflict copy for review: keep and sync it, or delet
 
 ## Building from source
 
-You need macOS 26, Apple Silicon, and Xcode 26 or compatible Command Line Tools. The Dev version below is a naming example; replace it with the actual target version when building.
+Use Apple Silicon, macOS 26 or later, and Xcode 26 or compatible Command Line Tools. The build scripts select a compatible SDK and bundle the original SwiftTerm shader. With Swift 6.4.2, an installed macOS 26.5 SDK can be used when the default 27.2 SDK lacks SwiftUI macros. See [Swift build tools](DEVELOPMENT.en.md#swift-build-tools). Replace the sample Dev version below with your target version.
 
 ```sh
 git clone https://github.com/crazy01100/myterm.git

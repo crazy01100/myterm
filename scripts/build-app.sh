@@ -5,7 +5,6 @@ project_dir="${0:A:h:h}"
 source "$project_dir/scripts/code-signing-common.sh"
 scratch_dir="$project_dir/.build-app"
 app_dir=""
-release_dir="$scratch_dir/arm64-apple-macosx/release"
 build_state_file=""
 
 usage() {
@@ -38,6 +37,7 @@ Usage: scripts/build-app.sh --version VERSION --build BUILD [options]
 The MYTERM_VERSION, MYTERM_BUILD_NUMBER, MYTERM_BUILD_DATE,
 MYTERM_SPARKLE_FEED_URL, MYTERM_SPARKLE_PUBLIC_KEY and
 MYTERM_CODE_SIGN_IDENTITY environment variables remain available for automation.
+Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration from development builds.
 EOF
 }
 
@@ -270,13 +270,19 @@ if (( preflight_only == 1 )); then
 fi
 
 cd "$project_dir"
+[[ ! -L "$scratch_dir" ]] || { print -u2 -- "Refusing a redirected App build directory."; exit 1; }
 export SWIFTPM_MODULECACHE_OVERRIDE="$scratch_dir/module-cache"
 export CLANG_MODULE_CACHE_PATH="$scratch_dir/clang-cache"
-# Package.swift no longer declares MyTerm-owned SwiftPM resources. Remove the
-# previously generated bundle so an incremental build cannot leak it into a
-# later App through stale scratch output.
-/bin/rm -rf -- "$release_dir/MySSHClient_MySSHClient.bundle"
-swift build -c release --arch arm64 --scratch-path "$scratch_dir"
+source "$project_dir/scripts/swift-build-common.sh"
+myterm_select_sdk
+release_dir="$(myterm_swift_build release "$scratch_dir")"
+myterm_verify_release_products "$release_dir" "$project_dir"
+sparkle_framework_candidates=("$scratch_dir"/artifacts/**/Sparkle.framework(N/))
+if (( ${#sparkle_framework_candidates[@]} != 1 )); then
+    echo "Expected one Sparkle.framework artifact, found ${#sparkle_framework_candidates[@]}." >&2
+    exit 1
+fi
+/usr/bin/codesign --verify --deep --strict "${sparkle_framework_candidates[1]}"
 
 if [[ -d "$app_dir" ]]; then
     chmod -R u+w "$app_dir"
@@ -327,8 +333,13 @@ platform_icons_destination="$app_dir/Contents/Resources/PlatformIcons"
     exit 1
 }
 /usr/bin/ditto "$platform_icons_source" "$platform_icons_destination"
+local_only=0
+if [[ "$channel" == development && "${MYTERM_DEV_LOCAL_ONLY:-0}" == 1 ]]; then
+    local_only=1
+    echo "Local-only Dev build. Omitting cloud configuration."
+fi
 firebase_config="$project_dir/Config/Local/GoogleService-Info.plist"
-if [[ -f "$firebase_config" ]]; then
+if (( ! local_only )) && [[ -f "$firebase_config" ]]; then
     /usr/bin/plutil -lint "$firebase_config" >/dev/null
     app_bundle_id="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$project_dir/Resources/Info.plist")"
     firebase_bundle_id="$(/usr/bin/plutil -extract BUNDLE_ID raw "$firebase_config")"
@@ -340,11 +351,11 @@ if [[ -f "$firebase_config" ]]; then
         cp "$firebase_config" "$app_dir/Contents/Resources/GoogleService-Info.plist"
         chmod 0644 "$app_dir/Contents/Resources/GoogleService-Info.plist"
     fi
-else
+elif (( ! local_only )); then
     echo "Firebase config not found; building local-only MyTerm." >&2
 fi
 cloud_config="$project_dir/Config/Local/MyTermCloudConfig.plist"
-if (( update_lab == 0 )) && [[ -f "$cloud_config" ]]; then
+if (( update_lab == 0 && ! local_only )) && [[ -f "$cloud_config" ]]; then
     /usr/bin/plutil -lint "$cloud_config" >/dev/null
     runtime_cloud_config="$app_dir/Contents/Resources/MyTermCloudConfig.plist"
     allowed_cloud_keys=(
@@ -383,11 +394,6 @@ for resource_bundle_name in "${dependency_resource_bundles[@]}"; do
     }
     cp -R "$resource_bundle" "$app_dir/Contents/Resources/"
 done
-sparkle_framework_candidates=("$scratch_dir"/artifacts/**/Sparkle.framework(N/))
-if (( ${#sparkle_framework_candidates[@]} != 1 )); then
-    echo "Expected one Sparkle.framework artifact, found ${#sparkle_framework_candidates[@]}." >&2
-    exit 1
-fi
 /usr/bin/ditto "${sparkle_framework_candidates[1]}" "$app_dir/Contents/Frameworks/Sparkle.framework"
 
 # Sparkle ships signed nested helpers. Preserve their signatures and seal the

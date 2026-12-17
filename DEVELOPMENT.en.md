@@ -28,6 +28,22 @@ Google sign-in is isolated by build channel too. Dev/Update Lab must not query o
 - Xcode 26 or compatible Command Line Tools
 - The project's pinned Swift Package dependencies
 
+### Swift build tools
+
+[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) uses Swift Build by default. App builds and isolated tests share `scripts/swift-build-common.sh`. It checks SwiftUI `@State` in Swift 5 language mode targeting arm64 macOS 26.0. Only when no SDK is specified and the default 27.2 SDK lacks `SwiftUIMacros` will it try an installed macOS 26.5 SDK. An incompatible explicit SDK, any other probe error or a failed build stops the process. Set `SDKROOT` or `DEVELOPER_DIR` for one command if needed. Compatible Command Line Tools and an SDK suffice for this build path.
+
+The scripts build and query `--show-bin-path` with identical SDK, architecture, configuration, dependency lock and scratch arguments. Release packaging reads only the returned directory under `.build-app`. Debug tests link modules and objects from the current layout. Neither searches older caches. Ambiguous paths, outputs outside the scratch directory and mismatched resources stop the build. SwiftTerm copies `Shaders.metal` unchanged for runtime compilation on devices using Metal. This path requires no offline Metal compiler.
+
+For local-only Dev testing, prefix the usual `scripts/run-dev-app.sh` command with `MYTERM_DEV_LOCAL_ONLY=1`. This omits both Firebase and sync configuration files and the hosted service notice from development builds only. Local files and candidate builds are unchanged. Quit the production app before using the Dev launcher.
+
+For a Release compilation check, if the macOS 26.5 SDK is installed and `swift build --help` still lists `native`, run the following from the project root. The native engine is deprecated. Use it only for a compatibility check. Distribution packaging and signing need separate validation.
+
+```sh
+sdk="$(xcrun --sdk macosx26.5 --show-sdk-path)" &&
+  SDKROOT="$sdk" swift build --build-system native --sdk "$sdk" -c release --arch arm64 \
+    --scratch-path .build/arm64-check --disable-automatic-resolution
+```
+
 ### Terminal component source
 
 The SwiftTerm library runtime is tracked under `Vendor/SwiftTerm`, with local changes for label highlighting, black/white text contrast and macOS drag-selection starts. It is not a build cache. Normal builds do not require downloading a fork or editing `.build/checkouts`. See [SwiftTerm source notes](Vendor/SwiftTerm/UPSTREAM.md) for the upstream revision, MIT license, display/selection and send-diagnostic changes, and upgrade procedure. `Package.resolved` locks only the other remote dependencies.
@@ -412,7 +428,9 @@ To select the initial interpreter, set `MYTERM_SECURITY_PYTHON_BOOTSTRAP=/path/t
 
 The general launcher remains available for offline administration. Security network entries require managed tooling and check installed pip, vendored/standalone certifi and CA hashes; repair failures rather than bypass them. Reviewed CA trust is scoped to project security entries, not system trust. Enterprise CA needs require separate review. The minimum Python version is not an upstream support-lifecycle check. See [security maintenance](SECURITY_MAINTENANCE.en.md#python-installation-tools-and-certificate-trust); App users do not need Python.
 
-Use `./scripts/project-node.sh` for Node/npm. It selects Node 24 LTS from `MYTERM_NODE`, `.build/node-runtime/bin/node`, or an installed Node 24, and gives subprocesses the same PATH. `./scripts/project-node.sh --npm ci` avoids an EoL odd-numbered system default. Extract the complete official Node 24 distribution into `.build/node-runtime` or select an installed Node 24 executable without replacing global Node. Package engine constraints and `.npmrc` also reject installations on other major versions.
+Use `./scripts/project-node.sh` for Node 24 LTS. If an explicit `MYTERM_NODE` fails validation, the launcher stops. Otherwise, when no override is set, it checks `.build/node-runtime/bin/node` and then each `node` on `PATH` in order. On Apple Silicon, Node must contain an arm64 slice and run as arm64. The launcher skips Intel-only executables and scripts whose architecture cannot be verified. With a version manager, point `MYTERM_NODE` at the actual executable. You can also extract the complete official ARM64 distribution into `.build/node-runtime`.
+
+The selected path applies only to the command and its children. No global PATH or Homebrew changes are needed. Check the selection with `./scripts/project-node.sh -p '[process.execPath, process.version, process.arch]'`. The `./scripts/project-node.sh --npm` entry also checks the exact Node version in `Config/Security/node-tools.json` and verifies the project npm installation.
 
 ## Build-time sync service notices
 

@@ -8,6 +8,6 @@ let package = Package(
     products: [.library(name: "SwiftTerm", targets: ["SwiftTerm"])],
     targets: [.target(name: "SwiftTerm", path: "Sources",
                       exclude: ["SwiftTerm/iOS", "SwiftTerm/Mac/README.md"],
-                      resources: [.process("SwiftTerm/Apple/Metal/Shaders.metal")])],
+                      resources: [.copy("SwiftTerm/Apple/Metal/Shaders.metal")])],
     swiftLanguageVersions: [.v5]
 )

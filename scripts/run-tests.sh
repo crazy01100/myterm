@@ -29,10 +29,12 @@ test_dir="$(mktemp -d /private/tmp/MySSHClient-tests.XXXXXX)"
 trap 'rm -rf "$test_dir"' EXIT
 
 cd "$project_dir"
+source "$project_dir/scripts/swift-build-common.sh"
+myterm_select_sdk
 zsh "$project_dir/scripts/run-local-terminal-file-drop-tests.sh"
 zsh "$project_dir/scripts/run-ssh-pq-tests.sh"
 zsh "$project_dir/scripts/run-protected-credentials-tests.sh"
-swiftc -D MYTERM_SELF_TESTS \
+myterm_swiftc -D MYTERM_SELF_TESTS \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Models/QuickSSHRequest.swift \
     Sources/MySSHClient/Models/ConnectionAuditRecord.swift \
@@ -77,7 +79,7 @@ MYTERM_SECRET_VAULT_KEYCHAIN_SERVICE="tw.local.MySSHClient.tests.$$.core" \
 MYTERM_SECRET_VAULT_FILE="$test_dir/core-secret-vault.json" \
     "$test_dir/MySSHClientSelfTests"
 
-swiftc -swift-version 5 -parse-as-library \
+myterm_swiftc -swift-version 5 -parse-as-library \
     Sources/MySSHClient/Models/TerminalSessionState.swift \
     Sources/MySSHClient/Models/TerminalSessionPresentation.swift \
     Sources/MySSHClient/Models/QuickAction.swift \
@@ -88,21 +90,21 @@ swiftc -swift-version 5 -parse-as-library \
     -o "$test_dir/QuickActionTests"
 "$test_dir/QuickActionTests"
 
-swiftc -swift-version 5 -parse-as-library \
+myterm_swiftc -swift-version 5 -parse-as-library \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Services/SFTPHostOpeningController.swift \
     SelfTests/SFTPHostOpeningTests.swift \
     -o "$test_dir/SFTPHostOpeningTests"
 "$test_dir/SFTPHostOpeningTests"
 
-swiftc \
+myterm_swiftc \
     Sources/MySSHClient/Services/OAuthSecurity.swift \
     Sources/MySSHClient/Services/LoopbackOAuthListener.swift \
     SelfTests/OAuthLoopbackTests.swift \
     -o "$test_dir/OAuthLoopbackTests"
 "$test_dir/OAuthLoopbackTests"
 
-swiftc -swift-version 5 -parse-as-library \
+myterm_swiftc -swift-version 5 -parse-as-library \
     Sources/MySSHClient/Services/CloudConfiguration.swift \
     Sources/MySSHClient/Services/OAuthSecurity.swift \
     Sources/MySSHClient/Services/GoogleFirebaseAuthClient.swift \
@@ -111,7 +113,7 @@ swiftc -swift-version 5 -parse-as-library \
     -o "$test_dir/GoogleFirebaseAuthResponseTests"
 "$test_dir/GoogleFirebaseAuthResponseTests"
 
-swiftc -swift-version 5 -parse-as-library \
+myterm_swiftc -swift-version 5 -parse-as-library \
     Sources/MySSHClient/Services/GoogleSignInRetryCredential.swift \
     SelfTests/GoogleSignInRetryTests.swift \
     -o "$test_dir/GoogleSignInRetryTests"
@@ -120,57 +122,51 @@ swiftc -swift-version 5 -parse-as-library \
 MYTERM_SECRET_VAULT_TEST_RUN_ID="$$" "$project_dir/scripts/run-crypto-tests.sh"
 zsh "$project_dir/scripts/run-sync-reliability-tests.sh"
 
-# The crypto suite above already built the locked SwiftTerm dependency. Link
-# its real AppKit renderer to verify that font changes do not reset TUI state.
-terminal_build_dir="$(swift build -c debug --show-bin-path)"
-swiftc -parse-as-library \
-    -I "$terminal_build_dir/Modules" \
+# Build the full Debug product once and link its real SwiftTerm renderer.
+build_dir="$(myterm_swift_build debug "$project_dir/.build")"
+myterm_test_link_args "$build_dir" SwiftTerm
+myterm_swiftc -parse-as-library \
     SelfTests/LocalProcessLoggingTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/LocalProcessLoggingTests"
 "$test_dir/LocalProcessLoggingTests"
 
-swiftc \
-    -I "$terminal_build_dir/Modules" \
+myterm_swiftc \
     Sources/MySSHClient/Views/SnippetGuardedTerminalView.swift \
     SelfTests/SnippetTerminalModeTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/SnippetTerminalModeTests"
 "$test_dir/SnippetTerminalModeTests"
 
-swiftc \
-    -I "$terminal_build_dir/Modules" \
+myterm_swiftc \
     Sources/MySSHClient/Views/TerminalFontZoom.swift \
     SelfTests/TerminalFontZoomTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/TerminalFontZoomTests"
 "$test_dir/TerminalFontZoomTests"
 
-swiftc \
-    -I "$terminal_build_dir/Modules" \
+myterm_swiftc \
     Sources/MySSHClient/Views/TerminalFontZoom.swift \
     SelfTests/TerminalMouseSelectionTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/TerminalMouseSelectionTests"
 "$test_dir/TerminalMouseSelectionTests"
 
-swiftc \
-    -I "$terminal_build_dir/Modules" \
+myterm_swiftc \
     Sources/MySSHClient/Views/TerminalFontZoom.swift \
     Sources/MySSHClient/Views/TerminalOutputTheme.swift \
     Sources/MySSHClient/Views/TerminalMessageHighlight.swift \
     SelfTests/TerminalOutputThemeTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/TerminalOutputThemeTests"
 "$test_dir/TerminalOutputThemeTests"
 
-swiftc \
-    -I "$terminal_build_dir/Modules" \
+myterm_swiftc \
     Sources/MySSHClient/Views/TerminalFontZoom.swift \
     Sources/MySSHClient/Views/TerminalOutputTheme.swift \
     Sources/MySSHClient/Views/TerminalMessageHighlight.swift \
     SelfTests/TerminalMessageHighlightTests.swift \
-    "$terminal_build_dir"/SwiftTerm.build/*.o \
+    "${myterm_link_args[@]}" \
     -o "$test_dir/TerminalMessageHighlightTests"
 "$test_dir/TerminalMessageHighlightTests"
 

@@ -32,6 +32,8 @@ SOURCE_FILES = {
     'Package.swift', 'Package.resolved', 'Resources/Info.plist',
     'Sources/MySSHClient/Services/AppUpdaterStore.swift',
     'scripts/build-app.sh', 'scripts/package-app.sh',
+    'scripts/swift-build-common.sh', 'scripts/verify-packaged-resources.sh',
+    'Vendor/SwiftTerm/Package.swift', 'Vendor/SwiftTerm/Sources/SwiftTerm/Apple/Metal/Shaders.metal',
     'scripts/prepare-release-assets.sh', 'scripts/bind-release-metadata.py',
     'scripts/verify-app.sh', 'scripts/verify-signed-release.py',
     'scripts/security-python.sh', 'scripts/python-openssl-env.sh',

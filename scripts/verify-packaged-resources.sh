@@ -7,8 +7,40 @@ archive_path=""
 work_dir=""
 
 usage() {
-    echo "Usage: scripts/verify-packaged-resources.sh (--app PATH | --archive PATH)"
+    echo "Usage: scripts/verify-packaged-resources.sh (--app PATH | --archive PATH | --swiftterm-bundle PATH)"
 }
+
+# Also runs on the Linux deployment runner, without Swift or macOS tools.
+verify_swiftterm_shader() (
+    local bundle="$1" file
+    local source="$project_dir/Vendor/SwiftTerm/Sources/SwiftTerm/Apple/Metal/Shaders.metal"
+    local count=0
+    [[ -d "$bundle" && ! -L "$bundle" && ! -L "$bundle/Contents" && ! -L "$bundle/Contents/Resources" ]] || return 1
+    shopt -s nullglob
+    # SwiftTerm tries a compiled library before loading the verified source.
+    for file in "$bundle"/*.metallib "$bundle"/Contents/Resources/*.metallib; do
+        return 1
+    done
+    for file in "$bundle/Shaders.metal" "$bundle/Contents/Resources/Shaders.metal"; do
+        [[ ! -L "$file" ]] || return 1
+        [[ -e "$file" ]] || continue
+        [[ -f "$file" ]] && /usr/bin/cmp -s "$source" "$file" || return 1
+        count=$((count + 1))
+    done
+    [[ "$count" == 1 ]]
+)
+
+require_swiftterm_shader() {
+    if ! verify_swiftterm_shader "$1"; then
+        echo "Missing, redirected, ambiguous or changed SwiftTerm shader: $1" >&2
+        exit 65
+    fi
+}
+
+if [[ $# == 2 && "$1" == --swiftterm-bundle ]]; then
+    require_swiftterm_shader "$2"
+    exit 0
+fi
 
 cleanup() {
     if [[ -n "$work_dir" && -d "$work_dir" ]]; then
@@ -61,6 +93,8 @@ executable="$app_path/Contents/MacOS/MySSHClient"
 [[ -x "$executable" ]] || { echo "App executable is missing: $executable" >&2; exit 66; }
 [[ -d "$source_icons" ]] || { echo "Source platform icons are missing: $source_icons" >&2; exit 66; }
 [[ -d "$packaged_icons" ]] || { echo "Packaged platform icons are missing: $packaged_icons" >&2; exit 66; }
+
+require_swiftterm_shader "$app_path/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
 
 if ! /usr/bin/diff -qr "$source_icons" "$packaged_icons" >/dev/null; then
     echo "Packaged platform icons do not exactly match the source resources." >&2

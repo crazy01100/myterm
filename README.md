@@ -140,7 +140,7 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 
 ## 從原始碼建置
 
-需要 macOS 26、Apple Silicon，以及 Xcode 26 或相容的 Command Line Tools。下列 Dev 版本僅為命名範例，建置時請依實際目標版本調整。
+需要 Apple Silicon、macOS 26 或更新版本，以及 Xcode 26 或相容的 Command Line Tools。標準腳本會選擇相容的 SDK 並原樣封裝 SwiftTerm 著色器。使用 Swift 6.4.2 時，若預設 SDK 27.2 缺少 SwiftUI 巨集，已安裝的 SDK 26.5 可支援建置，詳見[建置工具檢查](DEVELOPMENT.md#swift-建置工具檢查)。下列 Dev 版本僅為命名範例，建置時請依實際目標版本調整。
 
 ```sh
 git clone https://github.com/crazy01100/myterm.git
