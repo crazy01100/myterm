@@ -412,7 +412,9 @@ To select the initial interpreter, set `MYTERM_SECURITY_PYTHON_BOOTSTRAP=/path/t
 
 The general launcher remains available for offline administration. Security network entries require managed tooling and check installed pip, vendored/standalone certifi and CA hashes; repair failures rather than bypass them. Reviewed CA trust is scoped to project security entries, not system trust. Enterprise CA needs require separate review. The minimum Python version is not an upstream support-lifecycle check. See [security maintenance](SECURITY_MAINTENANCE.en.md#python-installation-tools-and-certificate-trust); App users do not need Python.
 
-Use `./scripts/project-node.sh` for Node/npm. It selects Node 24 LTS from `MYTERM_NODE`, `.build/node-runtime/bin/node`, or an installed Node 24, and gives subprocesses the same PATH. `./scripts/project-node.sh --npm ci` avoids an EoL odd-numbered system default. Extract the complete official Node 24 distribution into `.build/node-runtime` or select an installed Node 24 executable without replacing global Node. Package engine constraints and `.npmrc` also reject installations on other major versions.
+Use `./scripts/project-node.sh` for Node 24 LTS. If an explicit `MYTERM_NODE` fails validation, the launcher stops. Otherwise, when no override is set, it checks `.build/node-runtime/bin/node` and then each `node` on `PATH` in order. On Apple Silicon, Node must contain an arm64 slice and run as arm64. The launcher skips Intel-only executables and scripts whose architecture cannot be verified. With a version manager, point `MYTERM_NODE` at the actual executable. You can also extract the complete official ARM64 distribution into `.build/node-runtime`.
+
+The selected path applies only to the command and its children. No global PATH or Homebrew changes are needed. Check the selection with `./scripts/project-node.sh -p '[process.execPath, process.version, process.arch]'`. The `./scripts/project-node.sh --npm` entry also checks the exact Node version in `Config/Security/node-tools.json` and verifies the project npm installation.
 
 ## Build-time sync service notices
 

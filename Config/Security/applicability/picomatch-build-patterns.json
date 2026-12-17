@@ -12,7 +12,7 @@
     "scripts/firebase-command-policy.py": "826f96d9b13bbd26b97b3eb9229aab6345265a8617a8e9c111744a675184497a",
     "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
     "scripts/node-toolchain.py": "47da8b56aac6bcf0d422a60816e9b7e9a7bdb74b51466f17d89667aca40b9216",
-    "scripts/project-node.sh": "82b730cbb9885ffe8d654a4dc7acd0a89c03db44fd03c6872c2940d7eefa46f2",
+    "scripts/project-node.sh": "d9aa96ddcefff5393961138542b8d5d9fb00b683a85ab947c84b565eed30b63e",
     "scripts/verify-firebase-tools.cjs": "999159b134f1c431e656125420af0978ce0aadab7d33321e3021705ac1e0fbbf"
   },
   "packages": {

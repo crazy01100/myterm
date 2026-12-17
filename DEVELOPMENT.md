@@ -412,7 +412,9 @@ CI 的安全檢查、監測與部署準備固定使用 Python 3.12.16，兩個�
 
 離線管理命令仍可用一般 launcher。安全網路入口要求兩個受管工具環境，檢查實際 pip、內附／獨立 certifi 與 CA 摘要，失敗須修復而非跳過。SSL 信任只在專案安全入口使用已核對 CA，不修改系統信任；自訂企業 CA 需另評估。最低 Python 版本不代替官方支援期限查核。詳細範圍見[安全維護指南](SECURITY_MAINTENANCE.md#python-安裝工具與憑證信任)，App 使用者不需 Python。
 
-Node／npm 統一入口為 `./scripts/project-node.sh`；使用 Node 24 LTS，依序接受 `MYTERM_NODE`、`.build/node-runtime/bin/node` 或已安裝的 Node 24，並讓子程序沿用相同 PATH。`./scripts/project-node.sh --npm ci` 可避免系統預設 Node 指到已EoL的奇數版本。可將官方 Node 24 發行包完整解壓至 `.build/node-runtime`，或指定已安裝的 Node 24 執行檔；不需覆蓋全域 Node。套件引擎範圍與 `.npmrc` 亦拒絕非24版本的安裝。
+用 `./scripts/project-node.sh` 執行 Node 24 LTS。若明確指定 `MYTERM_NODE`，驗證失敗就停止。未指定時，先檢查 `.build/node-runtime/bin/node`，再逐一檢查 `PATH` 中的 `node`。Apple Silicon 只接受具有 arm64 架構、實際以 arm64 執行的 Node 24。Intel 專用檔和無法確認架構的啟動腳本會被略過。使用版本管理器時，請讓 `MYTERM_NODE` 指向實際執行檔。也可以將完整官方 ARM64 發行包解壓到專案的 `.build/node-runtime`。
+
+選定路徑僅作用於該命令和子程序，不需要調整全域 PATH 或 Homebrew。用 `./scripts/project-node.sh -p '[process.execPath, process.version, process.arch]'` 核對。使用 `./scripts/project-node.sh --npm` 時，還會依 `Config/Security/node-tools.json` 核對確切 Node 版本並驗證專案 npm。
 
 ## 建置時的同步服務說明
 
