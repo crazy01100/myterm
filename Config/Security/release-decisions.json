@@ -223,14 +223,14 @@
     "scripts/security-source-review.py": "12f59878b56d3b62909ba625b3aed6c9caa3a69494ab5234574f37fb7a56e64b",
     "scripts/security-release-policy.py": "8cc4b4750f1208c2897491b1c7154b05f62a97fd2c9bfc628983f50fee68ea7e",
     "scripts/security-ci-gate.py": "75012adc0a110c36ee8baee681c4b12f2e949269286495725a90e285aa6769cc",
-    "scripts/security-sparkle-applicability.py": "38501fd0d7dbd4aa09cc19ab3e78c74a7898659f4348108e2e910c0929f82cfb",
-    "Config/Security/applicability/sparkle-package-update.json": "a6bbb1ec3a5ce1927613ff742d4c52b0c08229b7a09a4d3eb094166d774c0663",
+    "scripts/security-sparkle-applicability.py": "6edbc5c67bb424c11fb455168fcc901c497b09cbea7171371d6328b617f28357",
+    "Config/Security/applicability/sparkle-package-update.json": "dcf7b42fb70f391a0e9bb07580722c3813e52b87b1867ddd848f40c9405bc42e",
     "scripts/security-picomatch-applicability.py": "b1caf2c49028f009a34368e0058ada75fd1b61ade9b9cd389e5b169797f917ec",
     "scripts/security-project-applicability.py": "edad20e6a129cec1c7bfb24c2c9d6dac893d6859f8b0a3864fead18b41a4aff4",
     "Config/Security/project-applicability.json": "858fabd4ff9f1c51fc68646517504d99a956d8b36301866f6512012d0131d3e1",
     "Config/Security/applicability/picomatch-build-patterns.json": "54a0b41972c3c9f98046f71be801b63055418e98d556443568b06a9323df912c",
     "scripts/security-vendor-notices.py": "3a277099fec5cf796a8177b5879c6c1900c5deb097313d01c76b6a3b583d02b7",
-    "Config/Security/applicability/sparkle-sandbox-launcher.json": "693be966b5676e21a740d2f3fa8e159e337d8b7f60261aec047fee3b2ad0b014"
+    "Config/Security/applicability/sparkle-sandbox-launcher.json": "ad95409dcda7c1e5379d0888bc6895a3b7ffdd142a3b0dfa15766809cf262308"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",

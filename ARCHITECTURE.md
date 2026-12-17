@@ -198,6 +198,7 @@ Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件�
 
 - UpdateLab 更新實驗使用本機 feed、獨立 Bundle ID／資料／Keychain 與臨時 Sparkle 金鑰。準備與封裝驗證透過明確的 `--update-lab-key` 選項核對測試公鑰，且要求隔離身分完整、未內附雲端設定；一般發布與候選版仍使用正式公鑰。
 - Sparkle 以 App 內嵌的 Ed25519 公鑰驗證更新。修改過、錯誤簽章或下載不完整的封裝會被拒絕。
+- App 建置與測試共用 SDK 和 SwiftPM 產物查詢。SwiftTerm 的 `Shaders.metal` 隨 `SwiftTerm_SwiftTerm.bundle` 封裝，供 Metal 執行期編譯。App 與 ZIP 驗證接受平面或 `Contents/Resources` 布局，要求唯一的原檔與受管來源一致，並拒絕會優先載入的預編譯函式庫。
 - MyTerm 自有的 SVG 平台圖示由建置腳本放入標準 `Contents/Resources/PlatformIcons`，執行期只從 `Bundle.main` 載入，不使用會嵌入建置機 fallback 路徑的 executable-target `Bundle.module`。候選 App、封裝 ZIP、GitHub 回下載資產與 Cloudflare 部署前會共同驗證圖示內容並拒絕不安全的 MyTerm SwiftPM resource accessor。
 - Sparkle 不要求 App 路徑名稱必須是 `/Applications`，但會拒絕從 App Translocation、唯讀映像、暫時位置或無法替換 App 的位置更新。正式安裝一律先將 `MyTerm.app` 移到「應用程式」資料夾；專案 `build/` 內的 App 只供開發測試。
 - 目前未使用 Apple Developer ID，因此第一次手動下載可能需要 macOS 使用者確認。零費用自簽憑證無法取得 Apple Team ID，Keychain 仍可能把每次建置視為新的程式身分；本機機密集中於單一加密保管庫與單一 Keychain 根金鑰，使更新後的驗證不會隨主機數量增加。這不會取代 Sparkle 的更新簽章驗證。

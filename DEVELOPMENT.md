@@ -28,6 +28,22 @@ Google 登入也必須按建置通道隔離。Dev／Update Lab 不得查詢或�
 - Xcode 26 或相容的 Command Line Tools
 - 專案鎖定的 Swift Package 相依套件
 
+### Swift 建置工具檢查
+
+[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) 預設使用 Swift Build。App 建置和隔離測試共用 `scripts/swift-build-common.sh`，以 Swift 5 語言模式和 arm64 macOS 26.0 目標檢查 SwiftUI 的 `@State`。只有未指定 SDK，且預設 SDK 27.2 缺少 `SwiftUIMacros` 時，才會嘗試本機已有的 macOS 26.5 SDK。明確指定的 SDK、其他探測錯誤或建置失敗都直接停止。可為單次命令設定 `SDKROOT` 或 `DEVELOPER_DIR`，無須全域切換。只裝相容的 Command Line Tools 和 SDK 即可完成這條建置路徑。
+
+標準腳本以同一組 SDK、架構、組態、鎖檔及工作目錄參數建置並查詢 `--show-bin-path`。Release 從 `.build-app` 內的查詢結果封裝，Debug 測試依當次模組與物件檔布局連結，兩者都不搜尋舊快取。輸出不明確、越界或資源不符時停止。SwiftTerm 將 `Shaders.metal` 原樣複製，使用 Metal 時可由裝置在執行期編譯。這條路徑無須離線 Metal 編譯器。
+
+需要純本機 Dev 時，在既有 `scripts/run-dev-app.sh` 命令前加上 `MYTERM_DEV_LOCAL_ONLY=1`。這只會在 development 建置排除兩份 Firebase／同步設定與代管服務提示，不會更改本機設定檔或候選版。使用者仍須先關閉正式版。
+
+只需診斷 Release 編譯時，若已安裝 macOS 26.5 SDK，且 `swift build --help` 仍列出 `native`，可在專案根目錄執行下列命令。這個建置引擎已標示棄用，僅供相容性檢查。正式封裝與簽章仍須另行驗證。
+
+```sh
+sdk="$(xcrun --sdk macosx26.5 --show-sdk-path)" &&
+  SDKROOT="$sdk" swift build --build-system native --sdk "$sdk" -c release --arch arm64 \
+    --scratch-path .build/arm64-check --disable-automatic-resolution
+```
+
 ### 終端元件來源
 
 SwiftTerm library runtime 隨原始碼保存於 `Vendor/SwiftTerm`，包含標籤分色、黑白文字對比與 macOS 拖選起點的局部修正；它不是建置快取。一般建置不需下載 fork 或手動修改 `.build/checkouts`。上游 revision、MIT 授權、顯示／選取及傳送診斷差異與更新程序見 [SwiftTerm 來源說明](Vendor/SwiftTerm/UPSTREAM.md)。`Package.resolved` 只鎖定其餘遠端依賴。

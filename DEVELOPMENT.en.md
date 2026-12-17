@@ -28,6 +28,22 @@ Google sign-in is isolated by build channel too. Dev/Update Lab must not query o
 - Xcode 26 or compatible Command Line Tools
 - The project's pinned Swift Package dependencies
 
+### Swift build tools
+
+[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) uses Swift Build by default. App builds and isolated tests share `scripts/swift-build-common.sh`. It checks SwiftUI `@State` in Swift 5 language mode targeting arm64 macOS 26.0. Only when no SDK is specified and the default 27.2 SDK lacks `SwiftUIMacros` will it try an installed macOS 26.5 SDK. An incompatible explicit SDK, any other probe error or a failed build stops the process. Set `SDKROOT` or `DEVELOPER_DIR` for one command if needed. Compatible Command Line Tools and an SDK suffice for this build path.
+
+The scripts build and query `--show-bin-path` with identical SDK, architecture, configuration, dependency lock and scratch arguments. Release packaging reads only the returned directory under `.build-app`. Debug tests link modules and objects from the current layout. Neither searches older caches. Ambiguous paths, outputs outside the scratch directory and mismatched resources stop the build. SwiftTerm copies `Shaders.metal` unchanged for runtime compilation on devices using Metal. This path requires no offline Metal compiler.
+
+For local-only Dev testing, prefix the usual `scripts/run-dev-app.sh` command with `MYTERM_DEV_LOCAL_ONLY=1`. This omits both Firebase and sync configuration files and the hosted service notice from development builds only. Local files and candidate builds are unchanged. Quit the production app before using the Dev launcher.
+
+For a Release compilation check, if the macOS 26.5 SDK is installed and `swift build --help` still lists `native`, run the following from the project root. The native engine is deprecated. Use it only for a compatibility check. Distribution packaging and signing need separate validation.
+
+```sh
+sdk="$(xcrun --sdk macosx26.5 --show-sdk-path)" &&
+  SDKROOT="$sdk" swift build --build-system native --sdk "$sdk" -c release --arch arm64 \
+    --scratch-path .build/arm64-check --disable-automatic-resolution
+```
+
 ### Terminal component source
 
 The SwiftTerm library runtime is tracked under `Vendor/SwiftTerm`, with local changes for label highlighting, black/white text contrast and macOS drag-selection starts. It is not a build cache. Normal builds do not require downloading a fork or editing `.build/checkouts`. See [SwiftTerm source notes](Vendor/SwiftTerm/UPSTREAM.md) for the upstream revision, MIT license, display/selection and send-diagnostic changes, and upgrade procedure. `Package.resolved` locks only the other remote dependencies.
