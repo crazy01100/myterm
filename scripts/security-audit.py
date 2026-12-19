@@ -532,6 +532,8 @@ def scan_toolchain(report):
             report['runtimeAdvisories'][runtime]=result
             parent_evidence[(result['collector'],result['source'])]=result
             report['findings'].extend(result['findings'])
+            if result['status'] != 'complete':
+                report['errors'].append(runtime+' runtime advisory evidence incomplete')
         except Exception as error:
             report['runtimeAdvisories'][runtime]={'status':'failed'}
             report['errors'].append(runtime+' runtime advisory query unavailable: '+type(error).__name__)

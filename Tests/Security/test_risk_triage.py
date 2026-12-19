@@ -108,6 +108,100 @@ class CandidateTests(unittest.TestCase):
     def test_complete_version_only_new_tool_finding_routes_without_new_id_rule(self):
         self.r['findings'][0].update(id='CVE-2099-11111',severity='high');self.rebuild()
         self.assertEqual(len(t.candidates(self.r,self.root)),1)
+
+    def runtime_report(self, level='medium', component='CPython'):
+        runtime=load('security-runtime-advisories')
+        roles=('python-runtime','security-tools')
+        inventory={'environment':'ci','coverage':[{'id':'python','status':'inventoried','evidence':[
+            {'role':role,'component':name,'vendorVersion':version} for role in roles
+            for name,version in [('python','3.12.16'),('python-implementation','cpython')]]},
+            {'id':'node','status':'inventoried','evidence':[
+                {'role':'node-runtime','component':'node','vendorVersion':'24.24.0'}]}]}
+        identifier='CVE-2099-765432'
+        if component=='CPython':
+            advisory={'id':identifier,'database_specific':{'severity':level},
+                'affected':[{'ranges':[{'type':'GIT','repo':'https://github.com/python/cpython'}]}]}
+            result=runtime.scan_python(inventory,lambda _:{'sha':'a'*40},lambda *_:{'vulns':[advisory]})
+        else:
+            records={'1.json':{'cve':[identifier],'vulnerable':'24.x','patched':'>=24.25.0','severity':level}}
+            with patch.object(runtime,'node_records',return_value=('b'*40,records)):
+                result=runtime.scan_node(inventory,None)
+        collector=result['collector']
+        self.r['runtimeAdvisories']={collector:result}
+        self.r['findings']=a.merge_findings(result['findings'])
+        self.r['observedOrigins']=[o['origin'] for o in result['sources']]
+        self.r['originCoverage']={o:{'collector':collector,'closureEligible':False} for o in self.r['observedOrigins']}
+        self.r['toolchainCoverage']['coverage']=[{'id':collector,'checksComplete':True}]
+        self.rebuild()
+        self.r['collectionEvidence']['collectors'][-1]['findings']=[a.risk_projection(f) for f in result['findings']]
+        self.r['riskTriage']=t.build(self.r,self.root)
+        return self.r['riskTriage']['rows'][0]
+
+    def test_runtime_initial_gate_and_release_require_matching_low_or_moderate_evidence(self):
+        ctx={'stage':'candidate','version':'1.11.0','build':'20261112000100',
+             'checkoutCommit':'b'*40,'observedEnvironment':'ci'}
+        with patch.object(release,'verify_sources',return_value='f'*64),patch.object(release,'action_assets'), \
+                patch.object(release,'npm_asset'),patch.object(release,'active_preannouncement_ids',return_value=set()):
+            for component in ('CPython','Node.js'):
+                for level in ('low',' MEDIUM ','HIGH','critical',None):
+                    with self.subTest(component=component,level=level):
+                        eligible=level in ('low',' MEDIUM ')
+                        row=self.runtime_report(level,component)
+                        self.assertEqual(row['disposition'],'candidate' if eligible else 'individual')
+                        decision=release.classify(self.r,ctx,root=self.root)
+                        self.assertEqual(len(decision['nonBlockingFindings']),int(eligible))
+                        with (patch.object(a,'ROOT',self.root),patch.object(a,'pip_applicability'),
+                              patch.object(a,'openssl_supplier'),patch.object(a,'project_applicability'),
+                              patch.object(a,'supplier_notices')):
+                            self.assertEqual(a.blocking(self.r),not eligible)
+
+    def test_runtime_does_not_borrow_another_origins_evidence(self):
+        for fault in ('raw','missing','origin','level','text','digest','query','ambiguous','partial','baseline','impact'):
+            self.runtime_report()
+            rt=self.r['runtimeAdvisories']['python']
+            if fault=='raw':self.r['collectionEvidence']['collectors'][-1]['findings'][1]['severity']='high'
+            if fault=='missing':rt['severityEvidence'].pop()
+            if fault=='origin':rt['sources'][1]['version']='3.12.14'
+            if fault=='level':rt['severityEvidence'][1]['severity']='unknown'
+            if fault=='text':rt['severityEvidence'][1]['rawSeverity']='high'
+            if fault=='digest':rt['severityEvidence'][1].pop('advisorySHA256')
+            if fault=='query':rt['findings'][1]['queryComplete']=False
+            if fault=='ambiguous':rt['findings'][0]['matchBasis']='unresolved-version'
+            if fault=='partial':rt['status']='failed'
+            if fault=='baseline':self.r['collectionEvidence']['collectors'][1]['findings']=self.r['findings']
+            if fault=='impact':self.r['findings'][0]['impact']={'status':'suspected-applicable'}
+            with self.subTest(fault=fault):
+                row=t.build(self.r,self.root)['rows'][0]
+                self.assertEqual(row['disposition'],'individual')
+                if fault=='impact':self.assertEqual(row['releaseEffect'],'block')
+
+    def test_runtime_reclassification_preserves_full_transfer_and_reopen_protocol(self):
+        self.policy['preannouncements']=[]
+        (self.root/t.CONFIG).write_text(json.dumps(self.policy))
+        self.r.update(trackingVersion=1,priorIssueBindings={},gateEvaluation={'purpose':'monitor'})
+        key=self.runtime_report(None)['key']
+        self.api.issues=[{'number':183,'state':'open','title':'monitor',
+                          'body':m.render(m.snapshot(self.r,self.root)),'user':{'login':s.BOT}}]
+        out={}
+        changes=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out)
+        self.assertEqual(changes[0]['action'],'create')
+        self.r['priorIssueBindings']=out
+        original=self.api.issues[1]
+        self.assertEqual(self.runtime_report()['originalIssue'],original['number'])
+        with self.assertRaises(ValueError):self.issues()
+        self.assertEqual(original['state'],'open')
+        self.save()
+        after={}
+        changes=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=after)
+        self.assertEqual(changes[0]['action'],'transfer-candidate')
+        self.assertEqual(original['state_reason'],'not_planned')
+        self.assertEqual(self.issues(),[])
+        self.r['priorIssueBindings']=after
+        self.assertEqual(self.runtime_report('high')['disposition'],'individual')
+        self.save();self.issues()
+        self.assertEqual(original['state'],'open')
+        self.assertEqual(original['number'],out[key]['number'])
+        self.assertEqual(len(self.api.issues),2)
     def test_original_collectors_and_app_never_inherit_tool_candidate(self):
         for scope in ('current-source','delivery-app','released-app'):
             with self.subTest(scope=scope):
