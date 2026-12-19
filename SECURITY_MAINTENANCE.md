@@ -173,6 +173,8 @@ Firebase CLI 15.34.0 已移除未使用的 `proxy-agent`、`universal-analytics`
 
 執行環境核心另由`security-runtime-advisories.py`查核：Node.js按同一官方提交的逐檔公告清單及Git blob核對，不依賴可能落後的彙整index；CPython以當次解譯器身分與版本對應官方release commit，再查OSV的commit公告。原始查詢與環境origin獨立保存，未知版本／格式、缺檔或分頁不完整均阻擋。此對應不證明下游廠商補丁、原生庫或無CVE新聞已涵蓋，也不單獨授予自動結案資格。
 
+CPython 與 Node.js 核心公告首次分流及原單轉存都要求同一環境的每條命中路徑僅符合版本條件，且有一致可信的低度或中度等級。Node.js 須明確命中受影響範圍且未命中修補範圍。CPython 的 OSV 回應缺少文字等級時，按 CVE 編號推導固定的 CVEProject/cvelistV5 路徑，確認 OSV 來源、PSF 身分、已發布狀態、產品、單一通用 CVSS 評分與向量。等級不明、衝突、高度或重大風險仍獨立審閱。必要查詢失敗會保留命中並阻擋驗證。符合這些條件後仍要通過共用候選檢查，保留原始資料及既有發布規則。
+
 `toolchain-inventory.json` 列出專案實際用途：App 相依、根 npm、獨立 npm、Node、專案 Python／pip／CA／驗簽套件、部署工具、Actions、Firestore 與 Rules 使用的 Java，以及專案 GitHub CLI。舊 platform collector 僅保留 gh。OS 更新與整個 runner 映像不查詢、不通知、不建立 Issue、不阻擋；系統名稱／架構只供選擇封裝與相容性診斷。未使用的 gcloud、Pillow、Termius 不為監測而安裝。僅可載入或由監測自己 import 的內附庫，先列用途未確認候選；SQLite 兩筆保留於 candidateFindings，不冒稱已修復，也不充當全專案阻擋。
 
 `inventoryComplete`只表示清冊成功；`checksComplete`要求對應資料源、相同身份／環境及有效時間。Firestore及四個精確Actions的有限供應商證據決策不接受已知漏洞，報告保留`allDependenciesScanned=false`；runner Node不等於setup-node安裝的Node。本機、CI及部署結果不能互相代證。

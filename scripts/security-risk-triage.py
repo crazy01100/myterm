@@ -143,6 +143,46 @@ def can_return(report, previous, paths, root=ROOT):
     return True
 
 
+def runtime_candidate(report, finding, expanded):
+    """Apply the same evidence threshold before first filing and on later transfers."""
+    runtime = {'CPython':'python', 'Node.js':'node'}.get(finding['component'])
+    if runtime is None or finding.get('scope') != 'development':
+        return True
+    receipt = report.get('runtimeAdvisories', {}).get(runtime, {})
+    level = finding.get('severity')
+    if (level not in ('low', 'moderate') or receipt.get('status') != 'complete' or receipt.get('collector') != runtime
+            or finding.get('status') != 'needs-review' or finding.get('acceptedRisk')):
+        return False
+    ident = identity(finding)
+    rows = [r for r in receipt.get('findings', []) if identity(r) == ident]
+    raw = [r for r in expanded['findings'] if identity(r) == ident]
+    proofs = [p for p in receipt.get('severityEvidence', []) if p['id'] == finding['id']]
+    # Neither a merged severity nor a single resolved origin can stand for the others.
+    if (not rows or len(rows) != len(raw) or len(rows) != len(proofs)
+            or any(r.get('severity') != level or r.get('matchBasis') != 'version-only'
+                   or r.get('status') != 'needs-review' for r in rows + raw)):
+        return False
+    for p in proofs:
+        if (p.get('lookupFailed') or p.get('severity') != level
+                or not re.fullmatch('[a-f0-9]{64}', p.get('advisorySHA256',''))):
+            return False
+        if 'cnaSource' in p:
+            if not re.fullmatch('[a-f0-9]{64}', p.get('cnaSHA256','')) or not p.get('rating'):
+                return False
+            stated = p['rating'].get('baseSeverity')
+        else:
+            stated = p.get('rawSeverity')
+        if not isinstance(stated, str) or stated.strip().lower() not in (
+                ('medium','moderate') if level == 'moderate' else ('low',)):
+            return False
+    sources = {(s['origin'], s['version']) for s in receipt['sources']}
+    origins = {(o['origin'], v) for o in finding['environmentObservations'] for v in o['versions']}
+    if origins != {(p, r['version']) for r in rows for p in r['dependencyPaths']} or not origins <= sources:
+        return False
+    return (all(r.get('queryComplete') is True for r in rows)
+            and sorted(p for r in rows for p in r['dependencyPaths']) == sorted(p['origin'] for p in proofs))
+
+
 def build(report, root=ROOT, *, policy_out=None):
     rules = {}
     policy = configuration(root, rules_out=rules)
@@ -184,7 +224,8 @@ def build(report, root=ROOT, *, policy_out=None):
                 and finding.get('scope') in TOOL_SCOPES
                 and finding.get('matchBasis') == 'version-only'
                 and ident not in unresolved and ident in versions
-                and finding.get('queryComplete') is True):
+                and finding.get('queryComplete') is True
+                and runtime_candidate(report, finding, expanded[0])):
             observations = finding.get('environmentObservations', [])
             paths = set(finding.get('dependencyPaths', []))
             if (env not in ('local', 'ci', 'deployment') or not observations or not paths or not paths <= observed

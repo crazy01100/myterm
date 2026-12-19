@@ -4,6 +4,7 @@
 Version mapping is not vendor backport or native-library coverage. Notices
 without machine-readable advisories remain an independent required source.
 """
+import base64
 import datetime as dt
 import hashlib
 import importlib.util
@@ -11,11 +12,20 @@ import io
 import json
 from pathlib import Path
 import re
+import subprocess
 import tarfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE_REPO = 'nodejs/security-wg'
+PSF_ORG = '28c92f92-d60d-412d-b760-e73465c3df22'
+CVE_REPO = 'CVEProject/cvelistV5'
+CVSS = {'cvssV4_0': ('4.0', 'CVSS_V4'), 'cvssV3_1': ('3.1', 'CVSS_V3'),
+        'cvssV3_0': ('3.0', 'CVSS_V3')}
+BASE_VECTOR = {
+    'CVSS_V3': r'AV:[NALP]/AC:[LH]/PR:[NLH]/UI:[NR]/S:[UC]/C:[NLH]/I:[NLH]/A:[NLH]',
+    'CVSS_V4': r'AV:[NALP]/AC:[LH]/AT:[NP]/PR:[NLH]/UI:[NPA]/VC:[NLH]/VI:[NLH]/VA:[NLH]/SC:[NLH]/SI:[NLH]/SA:[NLH]',
+}
 
 
 def digest(value):
@@ -82,7 +92,7 @@ def stable_version(value):
     return tuple(map(int,value.split('.')))
 
 
-def stable_range(version, expression):
+def stable_range(version, expression, *, require_complete=False):
     """Bounded stable-version subset of official npm ranges; unknown stays None."""
     current=stable_version(version)
     if not isinstance(expression,str) or len(expression)>512 or not expression.strip(): return None
@@ -114,7 +124,11 @@ def stable_range(version, expression):
             elif op=='>': tests.append(current>=upper if partial else current>lower)
             elif op=='<=': tests.append(current<upper if partial else current<=lower)
             elif op=='<': tests.append(current<lower)
+        if require_complete and None in tests:
+            return None
         answers.append(False if False in tests else None if None in tests else all(tests))
+    if require_complete and None in answers:
+        return None
     return True if True in answers else None if None in answers else False
 
 
@@ -135,9 +149,92 @@ def runtime_origins(inventory, collector, component):
     return rows[0],origins
 
 
-def finding(identifier, component, origin, inventory, url, severity, fixed=''):
+def normalize_severity(value):
+    name = value.strip().lower() if isinstance(value, str) else ''
+    if name == 'medium':
+        return 'moderate'
+    return name if name in ('critical', 'high', 'moderate', 'low') else 'unknown'
+
+
+def psf_record(identifier, path, gh):
+    """Read only the fixed CVE List path derived from the observed ID."""
+    asset = gh('repos/'+CVE_REPO+'/contents/'+path)
+    if (asset.get('type') != 'file' or asset.get('path') != path or asset.get('encoding') != 'base64'
+            or not 0 < asset['size'] <= 1024*1024 or len(asset['content']) > 2*1024*1024):
+        raise ValueError('Invalid CVE List asset')
+    raw = base64.b64decode(''.join(asset['content'].split()), validate=True)
+    if (len(raw) != asset['size'] or
+            hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest() != asset['sha']):
+        raise ValueError('CVE List blob mismatch')
+    record = json.loads(raw)
+    meta = record['cveMetadata']
+    cna = record['containers']['cna']
+    provider = cna['providerMetadata']
+    if (record.get('dataType') != 'CVE_RECORD' or not record['dataVersion'].startswith('5.')
+            or meta.get('state') != 'PUBLISHED' or meta.get('cveId') != identifier
+            or meta.get('assignerOrgId') != PSF_ORG or provider.get('orgId') != PSF_ORG
+            or meta.get('assignerShortName') != 'PSF' or provider.get('shortName') != 'PSF'
+            or not cna['affected'] or not all(p.get('vendor') == 'Python Software Foundation'
+                and p.get('product') == 'CPython' for p in cna['affected'])):
+        raise ValueError('Unverified PSF record')
+    return cna.get('metrics', []), hashlib.sha256(raw).hexdigest()
+
+
+def psf_rating(metrics, vectors):
+    """Use the issuer's stated base score. Never infer one from a vector."""
+    if not isinstance(metrics, list) or len(metrics) != 1 or not isinstance(metrics[0], dict):
+        return None
+    metric = metrics[0]
+    keys = [k for k in metric if k.startswith('cvss')]
+    if (len(keys) != 1 or keys[0] not in CVSS or not isinstance(metric[keys[0]], dict)
+            or metric.get('format', 'CVSS') != 'CVSS'
+            or metric.get('scenarios') != [{'lang':'en', 'value':'GENERAL'}]):
+        return None
+    version, kind = CVSS[keys[0]]
+    data = metric[keys[0]]
+    score, vector = data.get('baseScore'), data.get('vectorString')
+    prefix = 'CVSS:'+version+'/'
+    if (data.get('version') != version or not isinstance(vector, str)
+            or not vector.startswith(prefix) or not re.fullmatch(BASE_VECTOR[kind], vector[len(prefix):])
+            or vectors != [{'type':kind, 'score':vector}]
+            or type(score) not in (int, float) or not 0 < score <= 10 or round(score, 1) != score):
+        return None
+    level = 'low' if score < 4 else 'moderate' if score < 7 else 'high' if score < 9 else 'critical'
+    if normalize_severity(data.get('baseSeverity')) != level:
+        return None
+    return {k:data[k] for k in ('version','vectorString','baseScore','baseSeverity')}
+
+
+def python_rating(row, gh, cache):
+    db = row.get('database_specific', {})
+    level = db.get('severity')
+    evidence = {'source':'OSV', 'rawSeverity':level, 'advisorySHA256':digest(row)}
+    severity = normalize_severity(level)
+    match = re.fullmatch(r'CVE-([0-9]{4})-([0-9]{4,19})', row['id'])
+    missing = level is None or (isinstance(level, str) and level.strip().lower() in ('', 'unknown'))
+    if not missing or not match or db.get('cna_assigner') != 'PSF':
+        return severity, evidence
+    path = f"cves/{match[1]}/{match[2][:-3]}xxx/{row['id']}.json"
+    source = 'https://github.com/'+CVE_REPO+'/tree/main/'+path
+    if db.get('osv_generated_from') != source:
+        return 'unknown', evidence
+    # Cache the immutable input for the scan, not its decision for a different OSV row.
+    if path not in cache:
+        try:
+            cache[path] = psf_record(row['id'], path, gh)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired):
+            cache[path] = None
+    if cache[path] is None:
+        return 'unknown', dict(evidence, lookupFailed=True)
+    metrics, sha = cache[path]
+    rating = psf_rating(metrics, row.get('severity'))
+    evidence.update(cnaSource=source, cnaSHA256=sha, rating=rating)
+    return (normalize_severity(rating['baseSeverity']) if rating else 'unknown'), evidence
+
+
+def finding(identifier, component, origin, inventory, url, severity, *, basis, fixed=''):
     return {'id':identifier,'component':component,'version':origin['version'],'scope':'development',
-            'severity':'moderate' if severity=='medium' else severity if severity in ('critical','high','moderate','low') else 'unknown',
+            'severity':normalize_severity(severity),'matchBasis':basis,
             'status':'needs-review','queryComplete':True,'url':url,'fixedVersion':fixed,
             'dependencyPaths':[origin['origin']], 'environmentObservations':[{
                 'environment':inventory['environment'],'origin':origin['origin'],'versions':[origin['version']]}]}
@@ -145,7 +242,7 @@ def finding(identifier, component, origin, inventory, url, severity, fixed=''):
 
 def scan_node(inventory,gh,download=get_bytes):
     item,origins=runtime_origins(inventory,'node','node');commit,records=node_records(gh,download)
-    findings=[]
+    findings=[];evidence=[]
     for name,row in records.items():
         if not isinstance(row,dict) or not isinstance(row.get('vulnerable'),str) or not isinstance(row.get('patched'),str):
             raise ValueError('Malformed Node core advisory')
@@ -155,16 +252,25 @@ def scan_node(inventory,gh,download=get_bytes):
         for origin in origins:
             vulnerable=stable_range(origin['version'],row['vulnerable']);patched=stable_range(origin['version'],row['patched'])
             if vulnerable is False or patched is True: continue
+            # An unsupported alternative cannot be evidence for a lower priority.
+            certain = (stable_range(origin['version'],row['vulnerable'],require_complete=True) is True
+                       and stable_range(origin['version'],row['patched'],require_complete=True) is False)
             for identifier in ids or ['NODE-CORE-'+name.removesuffix('.json')]:
-                findings.append(finding(identifier,'Node.js',origin,inventory,
-                    'https://github.com/'+NODE_REPO+'/blob/'+commit+'/vuln/core/'+name,row.get('severity'),row['patched']))
+                basis='version-only' if certain else 'unresolved-version'
+                url='https://github.com/'+NODE_REPO+'/blob/'+commit+'/vuln/core/'+name
+                findings.append(finding(identifier,'Node.js',origin,inventory,url,row.get('severity'),
+                                        basis=basis,fixed=row['patched']))
+                evidence.append({'id':identifier,'origin':origin['origin'],'source':url,
+                    'rawSeverity':row.get('severity'),'advisorySHA256':digest(row),
+                    'severity':findings[-1]['severity']})
     return {'status':'complete','source':'Node core advisories','collector':'node','coverageDigest':digest(item),
             'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'upstreamCommit':commit,'queriedRecords':len(records),
-            'sources':origins,'findings':findings,'vendorBackportsCovered':False}
+            'sources':origins,'findings':findings,'severityEvidence':evidence,'vendorBackportsCovered':False}
 
 
 def scan_python(inventory,gh,query):
     item,origins=runtime_origins(inventory,'python','python');cache={};findings=[];mapping=[]
+    cna_cache={};evidence=[]
     for origin in origins:
         version=origin['version']
         if version not in cache:
@@ -189,9 +295,15 @@ def scan_python(inventory,gh,query):
             if not any(r.get('type')=='GIT' and r.get('repo')=='https://github.com/python/cpython'
                        for a in row.get('affected',[]) for r in a.get('ranges',[])):
                 raise ValueError('Commit finding does not identify CPython')
-            severity=row.get('database_specific',{}).get('severity','unknown').lower()
-            findings.append(finding(identifier,'CPython',origin,inventory,'https://osv.dev/vulnerability/'+identifier,severity))
-    return {'status':'complete','source':'CPython commit advisories','collector':'python','coverageDigest':digest(item),
+            severity, proof=python_rating(row,gh,cna_cache)
+            evidence.append(dict(proof,id=identifier,origin=origin['origin'],severity=severity))
+            result=finding(identifier,'CPython',origin,inventory,'https://osv.dev/vulnerability/'+identifier,
+                           severity,basis='version-only')
+            if proof.get('lookupFailed'):
+                result['queryComplete']=False
+            findings.append(result)
+    return {'status':'failed' if any(e.get('lookupFailed') for e in evidence) else 'complete',
+            'severityEvidence':evidence,'source':'CPython commit advisories','collector':'python','coverageDigest':digest(item),
             'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'sources':mapping,'findings':findings,
             'mappingMeaning':'Observed CPython version mapped to official upstream release commit; downstream patches and native libraries remain separate',
             'vendorBackportsCovered':False}

@@ -1,4 +1,5 @@
 """Metadata-only fixtures; no runtime installation or vulnerability payloads."""
+import base64
 import copy
 import gzip
 import hashlib
@@ -73,6 +74,7 @@ class RuntimeAdvisoryTests(unittest.TestCase):
         self.assertEqual(result['queriedRecords'],2)
         self.assertEqual([f['id'] for f in result['findings']],['CVE-2099-1235'])
         self.assertEqual(result['findings'][0]['status'],'needs-review')
+        self.assertEqual(result['findings'][0]['matchBasis'],'version-only')
         self.assertFalse(result['vendorBackportsCovered']);self.assertEqual(len(calls),2)
 
     def test_missing_changed_or_linked_archive_record_is_rejected(self):
@@ -100,6 +102,19 @@ class RuntimeAdvisoryTests(unittest.TestCase):
         gh,archive,_,_,_=self.database(rows)
         result=m.scan_node(self.inventory(),gh,lambda _:archive())
         self.assertEqual(len(result['findings']),1);self.assertEqual(result['findings'][0]['severity'],'unknown')
+        self.assertEqual(result['findings'][0]['matchBasis'],'unresolved-version')
+
+    def test_node_unknown_patch_never_establishes_a_version_match(self):
+        rows={'1.json':{'cve':['CVE-2099-1234'],'vulnerable':'24.x','patched':'unknown','severity':' MEDIUM '}}
+        gh,archive,_,_,_=self.database(rows)
+        result=m.scan_node(self.inventory(),gh,lambda _:archive())
+        self.assertEqual(result['findings'][0]['matchBasis'],'unresolved-version')
+        self.assertEqual(result['findings'][0]['severity'],'moderate')
+        self.assertEqual(result['severityEvidence'][0]['rawSeverity'],' MEDIUM ')
+        rows['1.json'].update(vulnerable='24.x || unsupported',patched='>=24.25.0')
+        gh,archive,_,_,_=self.database(rows)
+        result=m.scan_node(self.inventory(),gh,lambda _:archive())
+        self.assertEqual(result['findings'][0]['matchBasis'],'unresolved-version')
 
     def test_python_versions_are_queried_once_with_both_origins_retained(self):
         calls=[]
@@ -118,6 +133,99 @@ class RuntimeAdvisoryTests(unittest.TestCase):
         self.assertEqual(len(result['findings']),2)
         self.assertEqual({f['dependencyPaths'][0] for f in result['findings']},{'python-runtime/cpython','security-tools/cpython'})
         self.assertTrue(all(f['severity']=='unknown' and f['status']=='needs-review' for f in result['findings']))
+
+    def psf_fixture(self):
+        identifier='CVE-2099-98765'
+        path='cves/2099/98xxx/'+identifier+'.json'
+        vector='CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N'
+        advisory=dict(self.python_advisory(),id=identifier,severity=[{'type':'CVSS_V4','score':vector}],
+            database_specific={'cna_assigner':'PSF','osv_generated_from':'https://github.com/CVEProject/cvelistV5/tree/main/'+path})
+        metric={'format':'CVSS','scenarios':[{'lang':'en','value':'GENERAL'}],
+                'cvssV4_0':{'version':'4.0','baseScore':6.3,'baseSeverity':' MEDIUM ','vectorString':vector}}
+        cna={'providerMetadata':{'orgId':m.PSF_ORG,'shortName':'PSF'},
+             'affected':[{'vendor':'Python Software Foundation','product':'CPython'}],'metrics':[metric]}
+        record={'dataType':'CVE_RECORD','dataVersion':'5.2','containers':{'cna':cna},
+                'cveMetadata':{'cveId':identifier,'state':'PUBLISHED','assignerOrgId':m.PSF_ORG,'assignerShortName':'PSF'}}
+        lookups=[]
+        def gh(endpoint):
+            if endpoint.startswith('repos/python/cpython/commits/v'):
+                return {'sha':'b'*40 if endpoint.endswith('.15') else 'c'*40}
+            self.assertEqual(endpoint,'repos/CVEProject/cvelistV5/contents/'+path)
+            lookups.append(endpoint)
+            raw=json.dumps(record).encode()
+            return {'type':'file','path':path,'encoding':'base64','size':len(raw),
+                    'content':base64.encodebytes(raw).decode(),
+                    'sha':hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()}
+        return advisory,record,gh,lookups
+
+    def test_psf_cve_evidence_reused_across_distinct_commits_without_changing_osv(self):
+        row,record,gh,lookups=self.psf_fixture()
+        original=copy.deepcopy(row)
+        inv=self.inventory()
+        inv['coverage'][1]['evidence'][2]['vendorVersion']='3.12.16'
+        result=m.scan_python(inv,gh,lambda *_:{'vulns':[row]})
+        self.assertEqual(row,original)
+        self.assertEqual(len(lookups),1)
+        self.assertEqual(len({s['upstreamCommit'] for s in result['sources']}),2)
+        self.assertEqual([f['severity'] for f in result['findings']],['moderate']*2)
+        self.assertTrue(all(f['matchBasis']=='version-only' for f in result['findings']))
+        for proof in result['severityEvidence']:
+            self.assertEqual(proof['rating']['baseScore'],6.3)
+            self.assertIsNone(proof['rawSeverity'])
+            self.assertEqual(proof['cnaSHA256'],hashlib.sha256(json.dumps(record).encode()).hexdigest())
+
+    def test_no_lookup_for_known_level_or_untrusted_link_or_identity(self):
+        for field,value,want in [('severity',' High ','high'),('severity','invalid','unknown'),
+                ('osv_generated_from','https://example.invalid/advisory','unknown'),('cna_assigner','other','unknown')]:
+            row,_,gh,calls=self.psf_fixture()
+            row['database_specific'][field]=value
+            result=m.scan_python(self.inventory(),gh,lambda *_:{'vulns':[row]})
+            self.assertEqual(calls,[])
+            self.assertEqual(result['findings'][0]['severity'],want)
+
+    def test_wrong_record_or_incomplete_read_retains_alert_and_fails_query(self):
+        for case in ('id','withdrawn','provider','product','blob','unavailable'):
+            row,record,gh,calls=self.psf_fixture()
+            cna=record['containers']['cna']
+            if case=='id':record['cveMetadata']['cveId']='CVE-2099-1111'
+            if case=='withdrawn':record['cveMetadata']['state']='REJECTED'
+            if case=='provider':cna['providerMetadata']['orgId']='untrusted'
+            if case=='product':cna['affected'][0]['product']='other'
+            def read(endpoint):
+                result=gh(endpoint)
+                if 'content' in result:
+                    if case=='blob':result['sha']='0'*40
+                    if case=='unavailable':raise OSError('offline')
+                return result
+            with self.subTest(case=case):
+                result=m.scan_python(self.inventory(),read,lambda *_:{'vulns':[row]})
+                self.assertEqual(result['status'],'failed')
+                self.assertEqual(len(calls),1)
+                self.assertEqual(len(result['findings']),2)
+                self.assertTrue(all(f['severity']=='unknown' and not f['queryComplete'] for f in result['findings']))
+
+    def test_ambiguous_or_inconsistent_psf_metric_never_supplies_lower_rating(self):
+        for field,value in [('version','3.1'),('vectorString','CVSS:4.0/AV:L'),('baseScore',9.1),
+                ('baseScore',True),('baseSeverity','low'),('multiple',None),('scenario',None)]:
+            row,record,gh,_=self.psf_fixture()
+            metrics=record['containers']['cna']['metrics']
+            if field=='multiple':metrics.append(copy.deepcopy(metrics[0]))
+            elif field=='scenario':metrics[0]['scenarios'][0]['value']='special'
+            else:metrics[0]['cvssV4_0'][field]=value
+            with self.subTest(field=field,value=value):
+                result=m.scan_python(self.inventory(),gh,lambda *_:{'vulns':[row]})
+                self.assertTrue(all(f['severity']=='unknown' for f in result['findings']))
+
+    def test_general_v3_rating_requires_complete_identical_base_vector(self):
+        row,record,gh,_=self.psf_fixture()
+        metric=record['containers']['cna']['metrics'][0]
+        data=metric['cvssV3_1']=metric.pop('cvssV4_0')
+        data.update(version='3.1',baseScore=5.3,baseSeverity='MEDIUM')
+        for vector,want in [('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N','moderate'),
+                            ('CVSS:3.1/AV:N','unknown')]:
+            data['vectorString']=vector
+            row['severity']=[{'type':'CVSS_V3','score':vector}]
+            self.assertEqual(m.python_rating(row,gh,{})[0],want)
 
     def test_python_wrong_repo_duplicate_or_incomplete_query_blocks(self):
         wrong=self.python_advisory();wrong['affected'][0]['ranges'][0]['repo']='https://github.com/other/repo'
