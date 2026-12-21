@@ -440,7 +440,7 @@ Sign-in response tests live in `SelfTests/GoogleFirebaseAuthResponseTests.swift`
 
 Thirty-minute retry deadline/clock cases live in `SelfTests/GoogleSignInRetryTests.swift`. `CloudAccountRecoveryTests.swift` exercises the real store for OAuth reuse, single-flight, cancellation, switching, expiry, and persistence boundaries. `GoogleFirebaseAuthResponseTests.swift` uses synthetic transport to retry Firebase with the same Google credential, without waiting half an hour or touching production accounts. The full entry point remains `scripts/run-isolated-tests.py`.
 
-Release helpers verify the Sparkle artifact version against Package.resolved, preferring .build-app and falling back to .build only when versions match. If no matching tools exist, rebuild the current version; do not change signing baselines or bypass verification.
+Release helpers check Sparkle against `Package.resolved`, preferring `.build-app` and falling back to `.build` only when versions match. Rebuild the current version if matching tools are missing and keep the original signing baseline. `verify-app.sh` requires Boolean `false` for `SUAllowsPackageUpdates` in new builds. Use isolated UpdateLab builds to test both upgrading an older app and starting a subsequent update from the new one.
 
 ### SFTP bookmark validation
 

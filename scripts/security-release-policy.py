@@ -207,7 +207,7 @@ def context(stage, version, build=None, assets=None, *, root=ROOT):
         result['deliveryInventory'] = verified['dependencies']
         result['assetHashes'] = verified['hashes']
         sparkle=load('security-sparkle-applicability')
-        if any(d.get('name')=='https://github.com/'+sparkle.COMPONENT and d.get('version')==sparkle.VERSION for d in verified['dependencies']):
+        if any(d.get('name')=='https://github.com/'+sparkle.COMPONENT for d in verified['dependencies']):
             policy,_=sparkle.configuration(root)
             result['sparkleDeliveryEvidence']=sparkle.asset_evidence(root,Path(assets),policy,
                 version=version,build=verified['build'],commit=release_sha)

@@ -59,8 +59,10 @@ class SparkleTests(unittest.TestCase):
         self.write_policy()
         self.info = {'CFBundleIdentifier': m.BUNDLE, 'CFBundleShortVersionString': self.f.version,
                      'CFBundleVersion': self.f.build, 'SURequireSignedFeed': True,
+                     'SUAllowsPackageUpdates': False,
                      'SUVerifyUpdateBeforeExtraction': True, 'SUFeedURL': m.BASE_URL+'/appcast.xml',
                      'SUPublicEDKey': self.f.pub}
+        self.pin = (m.VERSION, m.REVISION)
         self.zip_extra = {}; self.install_type = None; self.make_assets()
         self.real_load = s.load
 
@@ -73,10 +75,10 @@ class SparkleTests(unittest.TestCase):
         with zipfile.ZipFile(data, 'w') as z:
             z.writestr('MyTerm.app/Contents/Info.plist', plistlib.dumps(self.info))
             z.writestr('MyTerm.app/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Info.plist',
-                       plistlib.dumps({'CFBundleIdentifier': 'org.sparkle-project.Sparkle', 'CFBundleShortVersionString': m.VERSION}))
+                       plistlib.dumps({'CFBundleIdentifier': 'org.sparkle-project.Sparkle', 'CFBundleShortVersionString': self.pin[0]}))
             for name, raw in self.zip_extra.items(): z.writestr(name, raw)
         (self.f.assets/self.f.archive).write_bytes(data.getvalue())
-        self.f.dependencies = [{'name': 'https://github.com/'+m.COMPONENT, 'version': m.VERSION, 'revision': m.REVISION}]
+        self.f.dependencies = [{'name': 'https://github.com/'+m.COMPONENT, 'version': self.pin[0], 'revision': self.pin[1]}]
         tree = ET.fromstring(self.f.content); item = tree.find('channel/item'); enclosure = item.find('enclosure')
         enclosure.set('url', m.BASE_URL+'/downloads/'+self.f.archive)
         enclosure.set('length', str(len(data.getvalue()))); enclosure.set(v.SP+'edSignature', self.f.sig(data.getvalue()))
@@ -159,6 +161,66 @@ class SparkleTests(unittest.TestCase):
         r = self.report(); self.classify(r)
         self.assertEqual([f['scope'] for f in r['findings']], ['released-app'])
 
+    def test_package_installation_must_be_explicitly_disabled_for_new_app(self):
+        for value in (None, True, 0, 'false'):
+            with self.subTest(value=value):
+                if value is None: self.info.pop(m.PACKAGE_KEY)
+                else: self.info[m.PACKAGE_KEY] = value
+                self.make_assets()
+                self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+
+    def test_source_hash_alone_cannot_enable_package_updates(self):
+        name = 'Resources/Info.plist'
+        info = plistlib.loads((self.root/name).read_bytes())
+        info[m.PACKAGE_KEY] = True
+        (self.root/name).write_bytes(plistlib.dumps(info))
+        self.policy['sourceSHA256'][name] = m.sha((self.root/name).read_bytes())
+        self.write_policy()
+        result = self.evaluate(self.report())
+        self.assertEqual([p['status'] for p in result['outcomes']], ['needs-review', 'not-affected'])
+
+    def test_legacy_release_proof_is_bound_to_signed_version_build_commit_and_assets(self):
+        self.pin = m.PREVIOUS_SPARKLE
+        self.info.pop(m.PACKAGE_KEY)
+        self.make_assets()
+        r = self.report()
+        r['findings'][1]['version'] = self.pin[0]
+        self.assertEqual(self.evaluate(r)['outcomes'][1]['status'], 'needs-review')
+        hashes = {f.name: m.sha(f.read_bytes()) for f in self.f.assets.iterdir()}
+        identity = (self.f.version, self.f.build, self.f.commit, m.digest(hashes))
+        with patch.object(m, 'PREVIOUS_RELEASE', identity):
+            self.classify(r)
+            self.assertEqual(r['findings'], [])
+            m.validate_envelope(r)
+            source, published = r['sparkleApplicability']['outcomes']
+            self.assertEqual((source['version'], published['version']), (m.VERSION, self.pin[0]))
+            self.assertFalse(m.covers(source, r['rawFindings'][1]))
+            self.assertFalse(m.covers(published, r['rawFindings'][0]))
+            proof = published['evidence']
+            ctx = {'stage': 'deploy', 'version': self.f.version, 'build': self.f.build, 'releaseCommit': self.f.commit,
+                   'assetHashes': hashes, 'deliveryInventory': proof['dependencies'], 'sparkleDeliveryEvidence': proof}
+            delivery = {'findings': [{**r['rawFindings'][1], 'scope': 'delivery-app'}]}
+            self.assertEqual(len(m.delivery_decision(delivery, ctx, self.root, self.read)), 1)
+            with self.assertRaises(ValueError):
+                m.delivery_decision(delivery, {**ctx, 'stage':'publish'}, self.root, self.read)
+            for field, value in [('build','123'),('commit','c'*40),('hashes',{}),('frameworkVersion',m.VERSION)]:
+                with self.subTest(field=field), patch.dict(published['evidence'], {field:value}):
+                    with self.assertRaises(ValueError): m.validate_envelope(r)
+            self.zip_extra['MyTerm.app/Contents/Resources/changed.txt'] = b'changed'
+            self.make_assets()
+            self.assertEqual(self.evaluate(r)['outcomes'][1]['status'], 'needs-review')
+
+    def test_unreviewed_revision_and_feed_identity_preserve_release_finding(self):
+        self.pin = (m.VERSION, m.PREVIOUS_SPARKLE[1])
+        self.make_assets()
+        self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+        self.pin = (m.VERSION, m.REVISION)
+        tree = ET.fromstring(self.f.content)
+        ET.SubElement(tree.find('channel'), v.SP+'bundleIdentifier').text = 'other.app'
+        self.f.content = ET.tostring(tree)
+        self.make_assets()
+        self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+
     def test_lab_wrong_key_product_and_extraction_flags_fail(self):
         for change in [{'MyTermUpdateLabMode': True}, {'CFBundleIdentifier': 'other.app'},
                        {'SUPublicEDKey': 'other'}, {'SURequireSignedFeed': 1},
@@ -219,7 +281,7 @@ class SparkleTests(unittest.TestCase):
     def test_scope_tag_and_proof_substitution_cannot_close(self):
         r = self.report(); self.classify(r)
         for f in [{**self.finding('released-app'), 'releaseTag': 'v1.0.0'},
-                  {**self.finding('released-app'), 'version': '2.11.0'}]:
+                  {**self.finding('released-app'), 'version': m.PREVIOUS_SPARKLE[0]}]:
             self.assertIsNone(m.previous_decision(r, f))
         bad = copy.deepcopy(r); bad['sparkleApplicability']['outcomes'][0]['scope'] = 'released-app'
         with self.assertRaises(ValueError): m.validate_envelope(bad)
@@ -284,6 +346,9 @@ class SparkleTests(unittest.TestCase):
         ctx = {'stage': 'publish', 'version': self.f.version, 'build': self.f.build, 'releaseCommit': self.f.commit,
                'assetHashes': proof['hashes'], 'deliveryInventory': proof['dependencies'], 'sparkleDeliveryEvidence': proof}
         self.assertEqual(len(m.delivery_decision(r, ctx, self.root, self.read)), 1)
+        for field, value in [('frameworkVersion', m.PREVIOUS_SPARKLE[0]), ('allowsPackageUpdates', True)]:
+            with self.subTest(field=field), patch.dict(proof, {field:value}), self.assertRaises(ValueError):
+                m.delivery_decision(r, ctx, self.root, self.read)
         for field, value in [('build', 'other'), ('releaseCommit', 'b'*40), ('assetHashes', {}), ('sparkleDeliveryEvidence', {})]:
             with self.assertRaises(ValueError): m.delivery_decision(r, {**ctx, field: value}, self.root, self.read)
 

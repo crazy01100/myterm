@@ -75,6 +75,10 @@ sparkle_framework="$app_path/Contents/Frameworks/Sparkle.framework"
     exit 1
 }
 /usr/bin/plutil -lint "$plist" >/dev/null
+[[ "$(/usr/bin/plutil -extract SUAllowsPackageUpdates raw -expect bool "$plist")" == "false" ]] || {
+    echo "Sparkle package installation must be explicitly disabled." >&2
+    exit 1
+}
 
 if [[ "$app_path" == "$project_dir/build/dev/MyTerm Dev.app" ]]; then
     development_bundle_id="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist")"

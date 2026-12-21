@@ -9,8 +9,8 @@
     "current-source": 217,
     "released-app": 218
   },
-  "version": "2.10.1",
-  "revision": "ab7d71291238df6e0492143b120c9b696a35f603",
+  "version": "2.11.0",
+  "revision": "bef2743ccad93e1c04e70c44cd80252d90d2637f",
   "repository": "crazy01100/myterm",
   "bundleIdentifier": "tw.local.MySSHClient",
   "baseURL": "https://mtus.lieniapp.work",
@@ -18,9 +18,9 @@
   "publicKeySHA256": "bbf8cf94fa2ce3e7dc1ff6b21e50f472c8dad7b79c6ebd40e9c02e7ee686baae",
   "sourceSHA256": {
     "Config/Release/SparklePublicKey.txt": "bbf8cf94fa2ce3e7dc1ff6b21e50f472c8dad7b79c6ebd40e9c02e7ee686baae",
-    "Package.resolved": "d20275be53e91c0ab5640604936de60cc949427cb7efcd963c021f23caae72cd",
-    "Package.swift": "ddb0dd05fb3436d6b81fd4114477f9f8f743b08b161753b1f7c6de5af93f78e3",
-    "Resources/Info.plist": "5d888a84e0750dc2cd42c568f981f64673ee4f4d82846b207f0db7b621a1257d",
+    "Package.resolved": "29c4423c600b64d92d580fcfd8e2158457f414085343a0ebb75c4c688076d8b6",
+    "Package.swift": "570915e09c70c439b7b67694a93bc19c271cad812e7e8433da0b463861bcc4e7",
+    "Resources/Info.plist": "303fbb08b805df86d863b6bef92851e78c324f6deb0107f01d93a4bcff7c26ed",
     "Sources/MySSHClient/Services/AppUpdaterStore.swift": "185603bb926833eac16997ed2c2da3385f1fade8b60a4210c80ef5011ce858eb",
     "Vendor/SwiftTerm/Package.swift": "b0e6652be9a69d12ab032b3c07e9cb6a438583272ba01194b3fe6a094c694f4c",
     "Vendor/SwiftTerm/Sources/SwiftTerm/Apple/Metal/Shaders.metal": "5f9f1d64f238821d11e4eda5f33c933d85d4e7f124a2c3bd8a930f8726b2fc12",
@@ -34,7 +34,7 @@
     "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
     "scripts/sparkle-key-common.sh": "930b5f1d83359f1e7014f33d46e2e000f32e6789cb5876b4da207ab61ec51a9c",
     "scripts/swift-build-common.sh": "c1e8db2f2888991aa8fce028a15515a26456d01c3dc1e8b55a67591e2fa89f6a",
-    "scripts/verify-app.sh": "285a08aa75a1574a17eb131d58002b6460199b23a0e1d13a18e5da98e2c1086a",
+    "scripts/verify-app.sh": "bf6501e8a95fd06141db23a06a73e6d0a7e50456dad7ba9543feca90a4a43b3e",
     "scripts/verify-packaged-resources.sh": "3dc33bee46a05aaf868f47709adc807e6dc5ecece5bd00d88ae279acfae9bb95",
     "scripts/verify-release-assets.sh": "4571aacc5bcc79e1fc9ef9a35668a8f34073c8d8ad4d81f15f3ec9e21bfb581a",
     "scripts/verify-signed-release.py": "7c59ebf8dac63a65c62eb4012c2f7f735bdc9374a22f9c0fefda48960b37fc27"

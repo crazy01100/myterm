@@ -18,6 +18,8 @@
     <string>MyTerm</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>SUAllowsPackageUpdates</key>
+    <false/>
     <!-- CFBundleShortVersionString、CFBundleVersion 與 MyTermBuildDate
          由 scripts/build-app.sh 在建置時注入，避免版本散落在多個檔案。 -->
     <key>LSMinimumSystemVersion</key>
