@@ -38,7 +38,7 @@ The actual access boundaries are Firebase Authentication, the project's [Firesto
 - A Firebase/Google Cloud project you can administer.
 - Node.js 24 LTS (24.12.0 or later within 24.x for Firebase 13); [package.json](package.json) defines the version requirement.
 
-- On an Apple Silicon development Mac, Firestore Rules/emulator operations use the isolated project JDK. Prepare it using the [development guide](DEVELOPMENT.en.md#isolated-base-and-java-on-apple-silicon); the wrapper no longer automatically selects Homebrew Java. This does not change App users’ or hosted services’ Java environments.
+- On an Apple Silicon development Mac, Firestore Emulator 1.23.0 requires Java 25. Follow the [development guide](DEVELOPMENT.en.md#isolated-base-and-java-on-apple-silicon) to prepare the isolated Temurin 25 runtime. System Java stays unchanged. App users do not need Java.
 - Install and prepare the pinned Firebase CLI as shown in section 7, then use `scripts/firebase-tools.sh` to run it.
 - Development tools also require Python 3.12 or later. Before launch, the wrapper verifies the lockfile, Rules test peer requirements and both minimatch imports. Run `./scripts/project-node.sh --npm run test:development-tools` to test the actual consumers.
 - macOS 26, Apple Silicon, and Xcode 26 or compatible Command Line Tools to build MyTerm.
@@ -146,7 +146,7 @@ jq -e '.installed.client_id and .installed.client_secret and .installed.project_
 
 ## 7. Test and deploy Firestore Rules
 
-Install the pinned tools and run the Emulator tests first:
+Install the pinned Firebase tools, verify the upstream files without modifying them, and run the local emulator tests first.
 
 ```sh
 ./scripts/project-node.sh --npm ci --ignore-scripts

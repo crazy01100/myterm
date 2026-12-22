@@ -18,13 +18,13 @@ REPO = 'crazy01100/myterm'
 TRACKING_NAME = 'picomatch'
 EVIDENCE = 'Config/Security/applicability/picomatch-build-patterns.json'
 VERSIONS = {'project-npm': ['4.0.7'], 'project-npm-tool': ['4.0.4']}
-BUILD_CHAIN = 'superstatic@10.0.0 → re2@1.26.1 → node-gyp@13.0.2 → tinyglobby@0.2.17 → picomatch@4.0.7'
-CHAIN = 'firebase-tools@15.39.0 → ' + BUILD_CHAIN
-ISSUE_220_ORIGINAL_CHAIN = 'firebase-tools@15.36.0 → ' + BUILD_CHAIN
+BUILD_CHAIN = 'superstatic@12.0.0 → re2@1.27.2 → node-gyp@13.2.0 → tinyglobby@0.2.17 → picomatch@4.0.7'
+CHAIN = 'firebase-tools@16.0.1 → ' + BUILD_CHAIN
+ISSUE_220_ORIGINAL_CHAIN = 'firebase-tools@15.36.0 → superstatic@10.0.0 → re2@1.26.1 → node-gyp@13.0.2 → tinyglobby@0.2.17 → picomatch@4.0.7'
 PACKAGES = {'node_modules/'+name: version for name, version in (
-    ('firebase-tools', '15.39.0'), ('superstatic', '10.0.0'), ('re2', '1.26.1'),
-    ('node-gyp', '13.0.2'), ('tinyglobby', '0.2.17'),
-    ('tinyglobby/node_modules/fdir', '6.5.0'), ('tinyglobby/node_modules/picomatch', '4.0.7'))}
+    ('firebase-tools', '16.0.1'), ('superstatic', '12.0.0'), ('re2', '1.27.2'),
+    ('node-gyp', '13.2.0'), ('tinyglobby', '0.2.17'),
+    ('fdir', '6.5.0'), ('picomatch', '4.0.7'))}
 SOURCES = {'package.json', 'package-lock.json', 'Config/Security/node-tools.json',
     'scripts/project-node.sh', 'scripts/node-toolchain.py', 'scripts/firebase-tools.sh',
     'scripts/firebase-command-policy.py', 'scripts/verify-firebase-tools.cjs',
@@ -44,9 +44,9 @@ RESOLUTIONS = {
     'node_modules/superstatic': {'re2': 'node_modules/re2'},
     'node_modules/re2': {'node-gyp': 'node_modules/node-gyp'},
     'node_modules/node-gyp': {'tinyglobby': 'node_modules/tinyglobby'},
-    'node_modules/tinyglobby': {'picomatch': 'node_modules/tinyglobby/node_modules/picomatch',
-                              'fdir': 'node_modules/tinyglobby/node_modules/fdir'},
-    'node_modules/tinyglobby/node_modules/fdir': {'picomatch': 'node_modules/tinyglobby/node_modules/picomatch'},
+    'node_modules/tinyglobby': {'picomatch': 'node_modules/picomatch',
+                              'fdir': 'node_modules/fdir'},
+    'node_modules/fdir': {'picomatch': 'node_modules/picomatch'},
     '.build/npm-runtime/node_modules/node-gyp': {'tinyglobby': '.build/npm-runtime/node_modules/tinyglobby'},
     '.build/npm-runtime/node_modules/tinyglobby': {
         'picomatch': '.build/npm-runtime/node_modules/tinyglobby/node_modules/picomatch',
@@ -157,6 +157,8 @@ def resolve(root, consumer, name):
 
 def verify(root, rule):
     data = configuration(root, rule)
+    if data.get('preparedSources') != {}:
+        raise ValueError('Unexpected prepared-source allowance')
     lock = json.loads(owned(root, 'package-lock.json').read_bytes())['packages']
     verified = {}
     for relative, version in PACKAGES.items():
@@ -169,14 +171,9 @@ def verify(root, rule):
             raise ValueError('Unreviewed official project package source')
         actual = installed_files(owned(root, relative))
         if set(actual) != set(files): raise ValueError('Installed package files differ')
-        for name, raw in files.items():
-            prepared = data['preparedSources'].get(relative+'/'+name)
-            expected = prepared['prepared'] if prepared else sha(raw)
-            if (prepared and prepared['upstream'] != sha(raw)) or sha(actual[name]) != expected:
-                raise ValueError('Installed project consumer differs: '+relative+'/'+name)
+        if actual != files:
+            raise ValueError('Installed project consumer differs: '+relative)
         verified[relative] = {'version': version, 'integrity': entry['integrity'], 'sourceDigest': row['sourceDigest']}
-    if set(data['preparedSources']) != {'node_modules/superstatic/lib/utils/patterns.js'}:
-        raise ValueError('Unexpected prepared-source allowance')
     npm = load('node-toolchain'); npm.verify(root)
     if npm.policy(root) != data['npmPolicy']: raise ValueError('Reviewed npm changed')
     for name, expected in data['npmSources'].items():

@@ -1,19 +1,18 @@
 #!/usr/bin/env node
-// Only superstatic needs a named import. The CLI uses the upstream Minimatch class.
+// Both minimatch consumers now use the reviewed upstream APIs without local edits.
 const fs = require('node:fs');
 const path = require('node:path');
-const {hash, randomUUID} = require('node:crypto');
+const {hash} = require('node:crypto');
 const {createRequire} = require('node:module');
 
 const minimatchImports = [
-  {name: 'firebase-tools', version: '15.39.0', source: 'lib/fsAsync.js',
+  {name: 'firebase-tools', version: '16.0.1', source: 'lib/fsAsync.js',
    upstream: 'a2d9d58090ce5406da6724725c4aa66da61673518507d0664b3dfdf2fec56efe'},
-  {name: 'superstatic', version: '10.0.0', source: 'lib/utils/patterns.js',
-   upstream: '072c6a97a1979527cfb5bbbbe4e86c94d3a822105de529ee924fb9b6540c65c3',
-   prepared: 'cde84d89fc51e6c50540a8c9c43e4071fc5150afb38907d063bbfd997d13835c'},
+  {name: 'superstatic', version: '12.0.0', source: 'lib/utils/patterns.js',
+   upstream: '81b8dc2b2190978be2105c0de6654607ee91786593b7ef2d9813ad53c3d73de3'},
 ];
 
-function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} = {}) {
+function verify(root = path.resolve(__dirname, '..')) {
   root = fs.realpathSync(root);
   const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
   const manifest = read(path.join(root, 'package.json'));
@@ -51,10 +50,8 @@ function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} =
     throw Error('Firebase Rules test version differs from manifest/lockfile');
   }
   const resolver = createRequire(cli.file);
-  for (const name of ['stream-json', 'stream-chain', 'csv-parse']) checkedPackage(resolver, name);
+  for (const name of ['stream-json', 'stream-chain', 'csv-parse', 'tar']) checkedPackage(resolver, name);
 
-  // Verify both consumers before writing. Repeating preparation is safe.
-  const pending = [];
   for (const spec of minimatchImports) {
     const consumer = spec.name === 'firebase-tools' ? cli : checkedPackage(resolver, spec.name);
     const file = path.join(path.dirname(consumer.file), spec.source);
@@ -65,24 +62,8 @@ function verify(root = path.resolve(__dirname, '..'), {applyMinimatch = false} =
     if (consumer.version !== spec.version || matcher.version !== '11.0.10') {
       throw Error('Unreviewed minimatch or consumer version for ' + spec.name);
     }
-    const bytes = fs.readFileSync(file);
-    const digest = hash('sha256', bytes);
-    if (digest === spec.prepared) continue;
-    if (digest !== spec.upstream) throw Error('Unreviewed minimatch import in ' + spec.name);
-    if (!spec.prepared) continue;
-    if (!applyMinimatch) throw Error('Run scripts/verify-firebase-tools.cjs --apply-minimatch with project Node after npm ci');
-    const updated = bytes.toString('utf8').replace('const minimatch = require("minimatch");',
-                                                'const { minimatch } = require("minimatch");');
-    if (hash('sha256', updated) !== spec.prepared) throw Error('Unexpected result for ' + spec.name);
-    pending.push({file, updated});
-  }
-  for (const {file, updated} of pending) {
-    const temp = file + '.' + randomUUID() + '.tmp';
-    try {
-      fs.writeFileSync(temp, updated, {flag: 'wx', mode: fs.statSync(file).mode & 0o777});
-      fs.renameSync(temp, file);
-    } finally {
-      fs.rmSync(temp, {force: true});
+    if (hash('sha256', fs.readFileSync(file)) !== spec.upstream) {
+      throw Error('Unreviewed minimatch import in ' + spec.name);
     }
   }
 }
@@ -94,7 +75,8 @@ if (require.main === module) {
     if (args.length && (args.length !== 1 || args[0] !== '--apply-minimatch')) {
       throw Error('Expected no arguments or --apply-minimatch');
     }
-    verify(undefined, {applyMinimatch: args.length === 1});
+    // Keep the existing CI preparation flag as a read-only verification entry point.
+    verify();
     console.log('Firebase tool installation and minimatch imports verified.');
   }
   catch (error) { console.error('Firebase installation verification failed: ' + error.message); process.exitCode = 1; }
