@@ -143,16 +143,16 @@ Run `zsh scripts/run-sftp-list-tests.sh` for sorting/search regression, also inc
 
 ### Firebase development tool compatibility
 
-Development tools require Node.js 24 LTS (24.12.0 or later for Firebase 13) and Python 3.12 or later. Run both commands at the repository root to install from the lockfile and prepare Firebase file matching. Repeat the second step after every clean install.
+Development tools require Node.js 24 LTS (pinned to 24.24.0) and Python 3.12 or later. Run both commands at the repository root after each clean install. Before running the emulator, [prepare the isolated JDK 25](#isolated-base-and-java-on-apple-silicon).
 
 ```sh
 ./scripts/project-node.sh --npm ci --ignore-scripts
 ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
 ```
 
-The project pins Firebase SDK 13.5.0, CLI 15.39.0, and Rules testing tools 6.0.0. When updating the CLI, update the CLI version in its overrides and verify that the CLI itself resolves minimatch 11.0.10 and tar 8.0.2. The SDK is used only in Rules development tests: its Crashlytics/OpenTelemetry features are not enabled or packaged in the App. CLI regressions cover parent/nested .gitignore rules, stopping on ignore-file read failures, and existing archive/filter behavior.
+The project pins Firebase SDK 13.5.1, CLI 16.0.1, and Rules testing tools 6.0.0. When updating the CLI, review the version-specific minimatch override. Both the CLI and superstatic must resolve minimatch 11.0.10. Both the CLI and node-gyp must resolve tar 8.1.9. The SDK is used only for Rules development tests. The App does not bundle it or enable Crashlytics or OpenTelemetry. CLI regressions cover parent and nested .gitignore rules, stopping on ignore-file read failures, and archive filtering.
 
-Before launching the CLI, the wrapper checks the original `firebase-tools/lib/fsAsync.js`, the named import in the prepared `superstatic/lib/utils/patterns.js`, and the resolved dependencies. These checks are read-only. Run `./scripts/project-node.sh --npm run test:development-tools` for the installation and its consumers, then `./scripts/project-node.sh --npm run test:firestore-rules` for the local demo emulator. See [Security maintenance](SECURITY_MAINTENANCE.en.md).
+The verifier checks the original `firebase-tools/lib/fsAsync.js`, `superstatic/lib/utils/patterns.js`, and resolved dependencies. The existing `--apply-minimatch` flag remains compatible with CI and performs read-only checks. Run `./scripts/project-node.sh --npm run test:development-tools` for the installation and its consumers, then `./scripts/project-node.sh --npm run test:firestore-rules` for the local demo emulator. See [Security maintenance](SECURITY_MAINTENANCE.en.md).
 
 The upstream repository also provides `scripts/invite-sync-user.sh --help` for maintainer administration. It requires local Google Cloud CLI and administrator authorization; it is not an app build dependency or an expansion of the existing Firebase CLI wrapper. Run its isolated safety suite with `./scripts/project-node.sh --test Tests/Security/invite-sync-user.test.mjs`; normal Python test discovery under `Tests/Security` also runs it. Administrator settings, credentials, and private operating notes stay out of Git. This tool is not part of the independent source export.
 
@@ -460,7 +460,7 @@ The original archive, official file manifest and upstream trust-store hash remai
 
 Each pinned JDK and its complete file inventory are installed together in a versioned directory. Previous installations remain available to their original checkout. Full Linux x64 CI runs the loopback Firestore Rules tests with the same verified emulator.
 
-App users do not need Java. Linux x86_64 CI pins a separate official Temurin 21.0.13.1+2 archive in `Config/Security/java-runtime-linux.json`, prepared inside the workspace through the same setup/verify entry before scanning. Mac and Linux archives, file manifests and home paths are verified separately; Linux permits only pinned internal license-document links. CI does not inherit runner Java or change global JAVA_HOME. A local pass does not validate CI; known risks in the pinned version remain alerts. Vendor version schemes differ, so a patch number or the presence of a `blocked.certs` file alone is not proof of remediation.
+App users do not need Java. Linux x86_64 CI pins a separate official Temurin 25.0.5.1+2 archive in `Config/Security/java-runtime-linux.json`, prepared inside the workspace through the same setup/verify entry before scanning. Mac and Linux archives, file manifests and home paths are verified separately; Linux permits only pinned internal license-document links. CI does not inherit runner Java or change global JAVA_HOME. A local pass does not validate CI; known risks in the pinned version remain alerts. Vendor version schemes differ, so a patch number or the presence of a `blocked.certs` file alone is not proof of remediation.
 
 
 GitHub CLI uses a project-owned entry: first run `./scripts/project-python.sh -I -B scripts/project-gh-runtime.py setup`, then use `./scripts/project-gh.sh` instead of global `gh` for project operations. `Config/Security/github-cli.json` pins the official archives and complete installed file manifests. Each invocation checks content and permissions, with no PATH fallback on absence or drift. macOS arm64 and CI Linux archives are verified separately. Monitoring, source review, asset downloads, release and cleanup share this entry and existing authentication; Homebrew, the global CLI and login settings are unchanged. The independent health workflow prepares only this pinned tool without installing project pip/npm dependencies or running regressions.

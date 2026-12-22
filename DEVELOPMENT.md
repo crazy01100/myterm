@@ -143,16 +143,16 @@ SFTP 排序／搜尋回歸可執行 `zsh scripts/run-sftp-list-tests.sh`，並�
 
 ### Firebase 開發工具相容性
 
-開發工具需要 Node.js 24 LTS（Firebase 13 需 24.12.0 以上）及 Python 3.12 以上。在專案根目錄執行下列兩步，即可依鎖檔安裝並準備 Firebase 的檔案比對功能。每次乾淨安裝後都須重做第二步。
+開發工具需 Node.js 24 LTS（本專案固定 24.24.0）及 Python 3.12 以上。每次乾淨安裝後，請在專案根目錄核對 Firebase 工具。執行模擬器前先依[隔離 Java 說明](#apple-silicon-的隔離基底與-java)準備 JDK 25。
 
 ```sh
 ./scripts/project-node.sh --npm ci --ignore-scripts
 ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
 ```
 
-目前固定 Firebase SDK 13.5.0、CLI 15.39.0 與 Rules 測試工具 6.0.0。更新 CLI 時，須同步調整限定 CLI 版本的覆寫，並從 CLI 自身確認載入 minimatch 11.0.10 與 tar 8.0.2。SDK僅供Rules開發測試，未啟用其Crashlytics／OpenTelemetry功能，也未加入App封裝。CLI回歸包含父層與巢狀.gitignore、忽略檔讀取失敗時停止，以及既有檔案封裝／篩選。
+目前固定 Firebase SDK 13.5.1、CLI 16.0.1 與 Rules 測試工具 6.0.0。更新 CLI 時，請核對限定版本的 minimatch 覆寫。CLI 與 superstatic 都須載入 minimatch 11.0.10，CLI 與 node-gyp 都須載入 tar 8.1.9。SDK 僅供 Rules 開發測試，未啟用 Crashlytics 或 OpenTelemetry，也未封裝至 App。CLI 回歸涵蓋父層與巢狀 .gitignore、忽略檔讀取失敗時停止、檔案封裝與篩選。
 
-CLI 啟動前會唯讀核對原廠的 `firebase-tools/lib/fsAsync.js`、已改用具名匯入的 `superstatic/lib/utils/patterns.js` 及實際相依。執行 `./scripts/project-node.sh --npm run test:development-tools` 測試安裝與消費端，再用 `./scripts/project-node.sh --npm run test:firestore-rules` 測試本機 demo Emulator。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
+驗證器會唯讀核對原廠的 `firebase-tools/lib/fsAsync.js`、`superstatic/lib/utils/patterns.js` 及實際相依。保留 `--apply-minimatch` 以相容既有 CI，執行時不改寫任何相依。執行 `./scripts/project-node.sh --npm run test:development-tools` 測試安裝與消費端，再用 `./scripts/project-node.sh --npm run test:firestore-rules` 測試本機 demo Emulator。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
 原庫另有維護者管理入口 `scripts/invite-sync-user.sh --help`，需本機 Google Cloud CLI 與管理員授權，不是 App 建置依賴或既有 Firebase CLI wrapper 的擴權。隔離安全測試為 `./scripts/project-node.sh --test Tests/Security/invite-sync-user.test.mjs`，也由既有 `Tests/Security` Python 測試探索納入。管理設定、憑證與私人操作紀錄不進 Git；此工具未納入獨立來源輸出。
 
@@ -460,7 +460,7 @@ Firestore Rules測試的Java另由`Config/Security/java-runtime.json`固定官�
 
 每個固定版本的 JDK 與完整檔案清單一起安裝在獨立目錄，舊版可繼續供原 checkout 使用。Linux x64 的完整 CI 會使用同一個官方模擬器執行本機回環 Firestore Rules 測試。
 
-一般 App 使用者不需 Java。Linux x86_64 CI 以 `Config/Security/java-runtime-linux.json` 固定獨立的官方 Temurin 21.0.13.1+2 封裝，使用相同 setup／verify 入口，在工作目錄內準備後才掃描。Mac 與 Linux 的封裝、檔案 manifest 與 home 路徑各自驗證；Linux 僅允許固定 manifest 中的內部授權文件連結。CI 不繼承 runner 預裝 Java，也不修改全域 JAVA_HOME。本機通過不代替 CI 證據；此固定版本仍保留已知風險告警。供應商版號不同，不能只比較patch數字或`blocked.certs`檔名就宣稱信任問題已修補。
+一般 App 使用者不需 Java。Linux x86_64 CI 以 `Config/Security/java-runtime-linux.json` 固定獨立的官方 Temurin 25.0.5.1+2 封裝，使用相同 setup／verify 入口，在工作目錄內準備後才掃描。Mac 與 Linux 的封裝、檔案 manifest 與 home 路徑各自驗證；Linux 僅允許固定 manifest 中的內部授權文件連結。CI 不繼承 runner 預裝 Java，也不修改全域 JAVA_HOME。本機通過不代替 CI 證據；此固定版本仍保留已知風險告警。供應商版號不同，不能只比較patch數字或`blocked.certs`檔名就宣稱信任問題已修補。
 
 
 GitHub CLI 使用專案隔離入口：先執行 `./scripts/project-python.sh -I -B scripts/project-gh-runtime.py setup`，再以 `./scripts/project-gh.sh` 取代本專案操作中的全域 `gh`。官方封裝與全部安裝檔案由 `Config/Security/github-cli.json` 固定；入口每次檢查內容與權限，缺少或漂移不回退至 PATH。macOS arm64 與 CI Linux 的封裝各自驗證。監測、來源審閱、資產下載及發布／清理腳本共用此入口；沿用既有認證，不重寫 Homebrew、全域 CLI 或登入設定。獨立健康檢查只準備這個固定工具，不安裝專案 pip/npm 相依或執行回歸。

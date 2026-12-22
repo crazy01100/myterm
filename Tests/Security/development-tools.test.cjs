@@ -18,10 +18,17 @@ test('PubSub propagator round trips trace context without a network',()=>{
  const extracted=propagator.extract(api.ROOT_CONTEXT,carrier,{get:(c,k)=>c[k],keys:c=>Object.keys(c)});
  assert.equal(api.trace.getSpanContext(extracted).traceId,'1'.repeat(32));
 });
-test('Gaxios UUID dependency retains CommonJS v4 API',()=>{
- const transport=createRequire(local.resolve('gaxios'));
- assert.match(transport('uuid').v4(),/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
- assert.equal(typeof local('gaxios').Gaxios,'function');
+test('Gaxios multipart requests retain a UUID v4 boundary without the retired uuid override',async()=>{
+ const transport=new (local('gaxios').Gaxios)();
+ let boundary;
+ await transport.request({
+  url:'https://example.invalid/',method:'POST',multipart:[{body:'fixture'}],
+  adapter:async options=>{
+   boundary=options.headers.get('content-type');
+   return {status:200,headers:new Headers(),data:'ok',config:options};
+  },
+ });
+ assert.match(boundary,/^multipart\/related; boundary=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 test('qs preserves ordinary input and blocks prototype keys',()=>{
  const qs=local('qs');assert.deepEqual(qs.parse('x=1&x=2'),{x:['1','2']});
@@ -71,7 +78,7 @@ test('node-gyp installs headers from a local Firebase CLI archive', async t => {
   const {promisify} = require('node:util');
   const cli = createRequire(local.resolve('firebase-tools/package.json'));
   const gyp = createRequire(local.resolve('node-gyp/package.json'));
-  for (const consumer of [cli, gyp]) assert.equal(consumer('tar/package.json').version, '8.0.2');
+  for (const consumer of [cli, gyp]) assert.equal(consumer('tar/package.json').version, '8.1.9');
   const {createLocalBuildTarArchive} = cli('./lib/deploy/apphosting/util.js');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'myterm-header-roundtrip-'));
   t.after(() => fs.rm(root, {recursive: true, force: true}));

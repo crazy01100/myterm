@@ -37,14 +37,14 @@ def configuration(root):
     expected_platform='aarch64-apple-darwin' if config==CONFIG else 'x86_64-linux-gnu'
     version=row.get('version','')
     if (row.get('schemaVersion')!=1 or row.get('vendor')!='Eclipse Temurin' or
-            row.get('platform')!=expected_platform or not re.fullmatch(r'21\.0\.[0-9]+(?:\.[0-9]+)?\+[0-9]+',version) or
+            row.get('platform')!=expected_platform or not re.fullmatch(r'25\.0\.[0-9]+(?:\.[0-9]+)?\+[0-9]+',version) or
             row.get('archiveRoot')!='jdk-'+version or type(row.get('size')) is not int or not 0<row['size']<256*1024*1024):
         raise ValueError('Unreviewed Java runtime policy')
     for key in ('sha256','fileManifestSHA256','truststoreSHA256','blockedCertsSHA256'):
         if not re.fullmatch('[a-f0-9]{64}',row.get(key,'')):raise ValueError('Invalid Java source fingerprint')
     release,build=version.split('+')
     artifact='aarch64_mac' if expected_platform=='aarch64-apple-darwin' else 'x64_linux'
-    expected=f'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-{release}%2B{build}/OpenJDK21U-jdk_{artifact}_hotspot_{release}_{build}.tar.gz'
+    expected=f'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-{release}%2B{build}/OpenJDK25U-jdk_{artifact}_hotspot_{release}_{build}.tar.gz'
     if row.get('url')!=expected:raise ValueError('Java archive source changed')
     return row
 

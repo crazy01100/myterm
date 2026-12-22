@@ -36,9 +36,9 @@ MyTerm 的雲端流程分成兩層：
 ## 需求
 
 - 一個可管理的 Firebase／Google Cloud 專案。
-- Node.js 24 LTS（Firebase 13 需 24.x 中的 24.12.0 以上版本）；版本要求以 [package.json](package.json) 為準。
+- 使用[專案固定的 Node.js 24.24.0](Config/Security/node-tools.json)。在 Node 24 系列中，Firebase SDK 最低需要 24.12.0，完整工具鎖檔中的 node-gyp 與 re2 至少需要 24.15.0。
 
-- Apple Silicon開發Mac的Firestore Rules／Emulator使用專案隔離的Java，先依[開發指南](DEVELOPMENT.md#apple-silicon-的隔離基底與-java)準備；wrapper不再自動選用Homebrew Java。此變更不影響App使用者或雲端服務的Java環境。
+- 在 Apple Silicon 開發 Mac 上，Firestore Emulator 1.23.0 需要 Java 25。先依[開發指南](DEVELOPMENT.md#apple-silicon-的隔離基底與-java)準備專案隔離的 Temurin 25。這不會更動系統 Java，App 使用者也無須安裝 Java。
 - 專案固定 Firebase CLI，安裝及準備方式見下方第 7 節。後續命令使用 `scripts/firebase-tools.sh`。
 - 開發工具需要 Python 3.12 以上。CLI 啟動前會核對鎖檔、Rules 測試套件的 peer 相依與兩處 minimatch 匯入。執行 `./scripts/project-node.sh --npm run test:development-tools` 可驗證實際消費端。
 - macOS 26、Apple Silicon 與 Xcode 26 或相容 Command Line Tools，用於建置 MyTerm。
@@ -146,7 +146,7 @@ jq -e '.installed.client_id and .installed.client_secret and .installed.project_
 
 ## 7. 測試並部署 Firestore Rules
 
-安裝專案鎖定工具並先執行 Emulator 測試：
+安裝鎖定的 Firebase 工具，唯讀核對原廠檔案後，先在本機執行模擬器測試。
 
 ```sh
 ./scripts/project-node.sh --npm ci --ignore-scripts

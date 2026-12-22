@@ -52,8 +52,8 @@ class PicomatchTests(unittest.TestCase):
                      'index.js': b'// inert source fixture\n'}
             if relative == 'node_modules/firebase-tools':
                 files['lib/fsAsync.js'] = b'// unchanged CLI source fixture\n'
-            prepared = 'lib/utils/patterns.js' if relative == 'node_modules/superstatic' else None
-            if prepared: files[prepared] = b'// upstream import fixture\n'
+            if relative == 'node_modules/superstatic':
+                files['lib/utils/patterns.js'] = b'// upstream import fixture\n'
             blob = self.tar(files); integrity = 'sha512-'+base64.b64encode(hashlib.sha512(blob).digest()).decode()
             key = hashlib.sha512(blob).hexdigest()
             self.write('.npm-cache/_cacache/content-v2/sha512/'+key[:2]+'/'+key[2:4]+'/'+key[4:], blob)
@@ -61,9 +61,6 @@ class PicomatchTests(unittest.TestCase):
             lock['packages'][relative] = entry
             self.data['packages'][relative] = {'lockEntry': entry, 'sourceDigest': m.digest({n:m.sha(v) for n,v in files.items()})}
             for name, raw in files.items(): self.write(relative+'/'+name, raw)
-            if prepared:
-                actual = b'// reviewed prepared import fixture\n'; self.write(relative+'/'+prepared, actual)
-                self.data['preparedSources'][relative+'/'+prepared] = {'upstream':m.sha(files[prepared]),'prepared':m.sha(actual)}
         for name in m.SOURCES: self.write(name, b'fixture reviewed project entry\n')
         self.write('package-lock.json', json.dumps(lock).encode())
         for name in m.NPM_SOURCES:
@@ -166,7 +163,7 @@ class PicomatchTests(unittest.TestCase):
         original = {**finding, 'dependencyPaths': [*m.VERSIONS, m.ISSUE_220_ORIGINAL_CHAIN]}
         self.assertEqual(m.previous_withdrawal(report, original), proof)
         self.assertFalse(m.covers({**proof, 'status': 'not-affected'}, original, 'local'))
-        unknown = m.CHAIN.replace('firebase-tools@15.39.0', 'firebase-tools@99.0.0')
+        unknown = m.CHAIN.replace('firebase-tools@16.0.1', 'firebase-tools@99.0.0')
         self.assertIsNone(m.previous_withdrawal(report, {**original, 'dependencyPaths': [*m.VERSIONS, unknown]}))
         self.assertIsNone(m.previous_withdrawal({**report, 'projectApplicabilityProofs': []}, original))
 
@@ -262,6 +259,12 @@ class PicomatchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):m.verify(self.root,self.rule)
                 if old is None:path.unlink()
                 else:path.write_bytes(old)
+
+    def test_obsolete_superstatic_patch_allowance_is_rejected(self):
+        self.data['preparedSources']['node_modules/superstatic/lib/utils/patterns.js'] = {}
+        self.save_evidence()
+        with self.assertRaisesRegex(ValueError, 'prepared-source'):
+            m.verify(self.root, self.rule)
 
     def test_workflow_npm_source_or_missing_resolution_cannot_pass(self):
         for name in ['.github/workflows/security-gate.yml','.build/npm-runtime/node_modules/node-gyp/lib/build.js']:

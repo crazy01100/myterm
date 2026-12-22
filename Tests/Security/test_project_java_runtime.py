@@ -157,6 +157,8 @@ class JavaRuntimeTests(unittest.TestCase):
             with patch.object(j.platform,'system',return_value=system),patch.object(j.platform,'machine',return_value=machine):
                 row=j.configuration(ROOT)
                 self.assertEqual(row['platform'],expected)
+                self.assertEqual(row['version'],'25.0.5.1+2')
+                self.assertIn('/temurin25-binaries/',row['url'])
                 self.assertEqual(j.java_home(Path('/fixture'),row),Path('/fixture')/home)
         with patch.object(j.platform,'system',return_value='Unknown'),self.assertRaises(ValueError):j.configuration(ROOT)
 

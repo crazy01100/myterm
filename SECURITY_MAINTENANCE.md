@@ -54,7 +54,7 @@ Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/proje
 ### 已評估保留：json-ptr 3.1.1
 
 - **決策日期／確認者**：2026-10-01，由專案維護者明確確認。
-- **範圍與用途**：目前 `firebase-tools 15.39.0 → exegesis 4.3.0 → json-ptr 3.1.1`；主要供本機 Auth Emulator 解析 API 規格與 JSON 參照。Firebase 共用模組亦可能載入它；不封裝於 MyTerm App，不參與正式 App 的 Google 登入或同步。
+- **範圍與用途**：目前 `firebase-tools 16.0.1 → exegesis 4.3.0 → json-ptr 3.1.1`；主要供本機 Auth Emulator 解析 API 規格與 JSON 參照。Firebase 共用模組亦可能載入它；不封裝於 MyTerm App，不參與正式 App 的 Google 登入或同步。
 - **查核依據**：[npm 已標示停止維護](https://www.npmjs.com/package/json-ptr)。2026-10-01 的 GitHub Advisory 版本比對及 npm audit 未命中 3.1.1；歷史[高風險](https://github.com/advisories/GHSA-x5r6-x823-9848)／[另一筆高風險紀錄](https://github.com/advisories/GHSA-rrqv-vjrw-hrcr)與[中風險](https://github.com/advisories/GHSA-8gwj-8hxc-285w)公告分別在 2.1.0 與 3.0.0 修補。查核當時最新版 Firebase CLI 15.32.1 仍有這條相依，未找到官方針對停止維護狀態的明確安全背書。
 - **處理決策與理由**：保留官方相依組合；目前沒有確認到急迫漏洞，自行替換會增加相容性與後續維護負擔。不替換、不加入自訂相容層，也不進行替換原型或小範圍測試；不設定反覆展延期限。停止維護狀態仍保留，不標示為已修復或受支援。
 - **2026-10-05重新核對**：Firebase CLI15.32.1的Auth Emulator入口來源及exegesis／json-ptr版本未變，用途及暴露範圍相同，沿用既有保留決策，未進行替換測試。
@@ -110,13 +110,13 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 ## 開發工具的相容性覆寫
 
-目前 npm overrides 包含 PubSub trace-context propagator、Gaxios CommonJS UUID、qs、`@grpc/grpc-js 1.14.5`、`glob 14.0.7` 與固定父套件使用的 `minimatch 11.0.10`。gRPC 統一修補 Firebase／Google gax 的受影響分支；glob 取代已停止免費維護的 10.x，適用於 Firebase 檔案搜尋及其壓縮、清理、controller 載入相依。版本精確固定，測試涵蓋實際消費端、loopback gRPC 與隔離 Firestore Emulator；`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步／非同步／串流及暫存檔案操作。上層相依允許受支援且安全的版本後應移除覆寫，至少每月重新審閱。
+目前 npm overrides 包含 PubSub trace-context propagator、qs、`@grpc/grpc-js 1.14.5`、`glob 14.0.7` 與固定父套件使用的 `minimatch 11.0.10`。gRPC 統一修補 Firebase／Google gax 的受影響分支；glob 取代已停止免費維護的 10.x，適用於 Firebase 檔案搜尋及其壓縮與 controller 載入相依。版本精確固定，測試涵蓋實際消費端、loopback gRPC 與隔離 Firestore Emulator；`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步／非同步／串流及暫存檔案操作。上層相依允許受支援且安全的版本後應移除覆寫，至少每月重新審閱。
 
 `scripts/firebase-tools.sh` 僅允許 Firestore Rules／indexes 部署、`demo-myterm` 的本機 Auth／Firestore Emulator 與基本登入／專案查詢。部署須明確提供 `--project` 和 Firestore `--only`；Emulator 只接受 loopback 設定，`emulators:exec` 只執行本專案固定的 Rules 測試。Auth 匯入、Hosting、替代設定檔與任意 Emulator 子命令均拒絕。這是專案入口限制，不能阻止本機擁有者直接執行 `node_modules` 中的 CLI。
 
-Firebase CLI 與 node-gyp 分別覆寫至 `tar 8.0.2`。兩者的上游宣告仍為 7.x，開發工具測試會用 CLI 建立封包並交由 node-gyp 安裝本機標頭。上游支援相容修補版時應重新評估這兩處覆寫。
+Firebase CLI 與 node-gyp 均在上游支援範圍內載入 `tar 8.1.9`。開發工具測試以 CLI 建立封包，再交由 node-gyp 安裝本機標頭。Gaxios 8.4.0 以原生 UUID 產生 multipart 邊界。這兩項均不需要覆寫。測試亦檢查 google-gax 不會從上層目錄誤載已移除的 rimraf。
 
-Firebase CLI 固定為 `15.39.0`，上游已原生支援目前固定的 `stream-json`、`stream-chain` 與 `csv-parse`。以 `npm ci --ignore-scripts` 核對鎖檔及封裝，接著以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`。此步驟確認兩個消費端都解析到 minimatch 11.0.10，且核對 CLI 的原始 `lib/fsAsync.js`。CLI 直接使用 `minimatch.Minimatch`，保留原檔。只有 superstatic 10.0.0 的 `lib/utils/patterns.js` 需要改成具名匯入，改寫前後都核對雜湊。此步驟可重跑。啟動時唯讀核對兩份檔案、CLI 精確版本及串流相依，漂移時停止。superstatic 支援相容介面後，以消費端回歸確認再移除補丁。此檢查不驗證每份已安裝來源的雜湊，也不取代完整性安裝、安全掃描與消費端測試。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
+Firebase CLI 固定為 `16.0.1`。執行 `npm ci --ignore-scripts` 後，以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`，此旗標保留給現有 CI。安裝與啟動時均唯讀核對 CLI 的 `lib/fsAsync.js`、superstatic 12.0.0 的 `lib/utils/patterns.js`、兩處 minimatch 11.0.10 及 CLI 版本、tar 與串流相依。CLI 使用 `minimatch.Minimatch`，superstatic 原生採用具名匯入。兩份來源都必須與原廠雜湊一致，漂移時停止。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
 
 `compression 1.8.2`與`proxy-addr 2.0.8`以父套件原相容範圍更新鎖檔，沒有新增覆寫。`firebase-http-dependencies.test.cjs`涵蓋gzip／deflate／Brotli回應中止後資源釋放、真實superstatic壓縮／非壓縮回應，以及Firebase與MCP使用的Express 4／5代理信任子網和loopback HTTP正反例。兩項只屬開發工具；Hosting入口限制不代替相依修補。
 
@@ -322,7 +322,7 @@ Undici `GHSA-2m5v-pch6-74hx` 的判定只涵蓋未使用函式型 `tls.checkServ
 
 Firebase 開發工具透過根目錄鎖檔共用 protobufjs 7.6.6，涵蓋[訊息邊界解析](https://github.com/advisories/GHSA-85hq-9rm8-3w8q)及 [Any 轉換](https://github.com/advisories/GHSA-vr58-973w-rrxh)修補。乾淨安裝及相容設定完成後，執行 `./scripts/project-node.sh --npm ls protobufjs --all`，逐條確認 `@grpc/proto-loader`、`google-gax`、`proto3-json-serializer` 使用的版本，再驗證 Firestore Rules。
 
-[Firebase CLI 15.39.0 發布說明](https://github.com/firebase/firebase-tools/releases/tag/v15.39.0)預告 v16 的模擬器將要求 Java 25，採用 v16 前應重新核對 Java 相容性。
+[Firebase CLI 16](https://github.com/firebase/firebase-tools/releases/tag/v16.0.0) 的 Firestore Emulator 1.23.0 需要 Java 25。專案只允許開發 Mac arm64 與 Linux x64 CI 的本機回環 Rules 測試。依 `toolchain-inventory.json` 核對 CLI、官方 JAR 的來源、大小、SHA-256、40,070 個項目及已安裝副本。封裝未提供完整子相依版本清單，仍須查核供應商公告。版本、用途或證據變動須重審，已知告警不因這項限制獲得豁免。
 
 真正需要暫時越過仍屬阻擋的風險，才走`exceptions.json`既有明確接受及最長31天流程；不能把臨時例外改名而永久化。正常發布分類不使用該期限。新增實質安全影響、信任／權限或門檻變更集中在最終政策PR審閱；一般跨版本驗證不逐次要求人工授權。套件／環境更新仍依已核准範圍辦理。
 

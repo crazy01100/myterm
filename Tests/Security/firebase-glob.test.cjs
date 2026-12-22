@@ -88,10 +88,18 @@ test('archiver file expansion and real zip contents retain filtering',async t=>{
  zip.glob('**/*.js',{cwd:dir,ignore:['sub/**','linked/**']});await zip.finalize();await ended;
  const bytes=Buffer.concat(chunks);assert.equal(bytes.readUInt32LE(0),0x04034b50);assert.ok(bytes.includes(Buffer.from('main.js')));assert.ok(!bytes.includes(Buffer.from('nested.js')));
 });
-test('rimraf glob only removes matching files in an isolated fixture',async t=>{
- const dir=fixture(t);const gax=createRequire(cli.resolve('google-gax'));const {rimraf}=gax('rimraf');
- await rimraf(path.join(dir,'sub','*.js'),{glob:true});
+test('Firebase glob selects only the intended files for isolated cleanup',async t=>{
+ const dir=fixture(t);
+ const files=await cli('glob').glob('sub/*.js',{cwd:dir,nodir:true});
+ assert.deepEqual(files,['sub/nested.js']);
+ for(const file of files)fs.unlinkSync(path.join(dir,file));
  assert.equal(fs.existsSync(path.join(dir,'sub/nested.js')),false);assert.equal(fs.existsSync(path.join(dir,'sub/schema.gql')),true);assert.equal(fs.existsSync(path.join(dir,'main.js')),true);
+});
+test('google-gax no longer depends on rimraf or picks it up from a parent install',()=>{
+ const gax=createRequire(cli.resolve('google-gax'));
+ const lock=local('./package-lock.json').packages;
+ assert.ok(!Object.keys(lock).some(name=>name.endsWith('/node_modules/rimraf')||name==='node_modules/rimraf'));
+ assert.throws(()=>gax.resolve('rimraf'),{code:'MODULE_NOT_FOUND'});
 });
 test('exegesis controller loader retains nested aliases',t=>{
  const dir=fixture(t);const ex=createRequire(cli.resolve('exegesis'));
