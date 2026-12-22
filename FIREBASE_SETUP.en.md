@@ -36,7 +36,7 @@ The actual access boundaries are Firebase Authentication, the project's [Firesto
 ## Requirements
 
 - A Firebase/Google Cloud project you can administer.
-- Node.js 24 LTS (24.12.0 or later within 24.x for Firebase 13); [package.json](package.json) defines the version requirement.
+- Use [the project’s pinned Node.js 24.24.0](Config/Security/node-tools.json). On the Node 24 line, the Firebase SDK requires at least 24.12.0, while node-gyp and re2 in the tool lockfile require at least 24.15.0.
 
 - On an Apple Silicon development Mac, Firestore Emulator 1.23.0 requires Java 25. Follow the [development guide](DEVELOPMENT.en.md#isolated-base-and-java-on-apple-silicon) to prepare the isolated Temurin 25 runtime. System Java stays unchanged. App users do not need Java.
 - Install and prepare the pinned Firebase CLI as shown in section 7, then use `scripts/firebase-tools.sh` to run it.

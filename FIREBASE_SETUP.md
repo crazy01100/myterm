@@ -36,7 +36,7 @@ MyTerm 的雲端流程分成兩層：
 ## 需求
 
 - 一個可管理的 Firebase／Google Cloud 專案。
-- Node.js 24 LTS（Firebase 13 需 24.x 中的 24.12.0 以上版本）；版本要求以 [package.json](package.json) 為準。
+- 使用[專案固定的 Node.js 24.24.0](Config/Security/node-tools.json)。在 Node 24 系列中，Firebase SDK 最低需要 24.12.0，完整工具鎖檔中的 node-gyp 與 re2 至少需要 24.15.0。
 
 - 在 Apple Silicon 開發 Mac 上，Firestore Emulator 1.23.0 需要 Java 25。先依[開發指南](DEVELOPMENT.md#apple-silicon-的隔離基底與-java)準備專案隔離的 Temurin 25。這不會更動系統 Java，App 使用者也無須安裝 Java。
 - 專案固定 Firebase CLI，安裝及準備方式見下方第 7 節。後續命令使用 `scripts/firebase-tools.sh`。
