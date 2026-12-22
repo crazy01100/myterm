@@ -440,7 +440,7 @@ CI 的安全檢查、監測與部署準備固定使用 Python 3.12.16，兩個�
 
 30 分鐘重試的期限／時鐘案例在 `SelfTests/GoogleSignInRetryTests.swift`；`CloudAccountRecoveryTests.swift` 使用真實 store 驗證免重新 OAuth、單一請求、取消、切換、過期與保存界線；`GoogleFirebaseAuthResponseTests.swift` 以合成傳輸驗證同一 Google 憑證重試 Firebase，不需等待真實半小時或操作正式帳號。完整入口仍為 `scripts/run-isolated-tests.py`。
 
-發布工具會依Package.resolved核對Sparkle artifact版本，優先使用.build-app，只有版本符合才退回.build。若找不到相符工具，重新執行目前版本建置，不刪改簽章基線或跳過驗證。
+發布工具依 `Package.resolved` 核對 Sparkle 版本，優先使用 `.build-app`，只有版本符合才退回 `.build`。若無相符工具，重新建置目前版本並保留原簽章基線。`verify-app.sh` 要求新 App 的 `SUAllowsPackageUpdates` 為布林值 `false`。驗收升級時以隔離 UpdateLab 分別核對舊版更新到新版，以及由新版發起後續更新。
 
 ### SFTP 書籤驗證
 

@@ -22,8 +22,14 @@ ID = 'GHSA-gcjm-h3jh-p2vc'
 COMPONENT = 'sparkle-project/Sparkle'
 DECISION = 'sparkle-app-bundle-updates'
 SCOPES = {'current-source': 217, 'released-app': 218}
-VERSION = '2.10.1'
-REVISION = 'ab7d71291238df6e0492143b120c9b696a35f603'
+VERSION = '2.11.0'
+REVISION = 'bef2743ccad93e1c04e70c44cd80252d90d2637f'
+# The last signed release predates SUAllowsPackageUpdates. Never apply this
+# identity to a source checkout, a new build or a different set of assets.
+PREVIOUS_RELEASE = ('1.11.1', '20261205125524', '166a35a9e3b75cb41abce46c0da3fd69d913b5a2',
+                    '6e740a9a76a0ce88c31e71303b37399ae4e51ee671b1348625880f7b5bbfb09e')
+PREVIOUS_SPARKLE = ('2.10.1', 'ab7d71291238df6e0492143b120c9b696a35f603')
+PACKAGE_KEY = 'SUAllowsPackageUpdates'
 REPO = 'crazy01100/myterm'
 BASE_URL = 'https://mtus.lieniapp.work'
 BUNDLE = 'tw.local.MySSHClient'
@@ -137,6 +143,21 @@ def disabled_launcher(info):
         raise ValueError('Unknown or enabled Sparkle installer launcher service')
 
 
+def asset_pin(verified):
+    """Bind the authenticated dependency to its host, independently of checkout pins."""
+    if verified['version'] == PREVIOUS_RELEASE[0]:
+        if (verified['version'], verified['build'], verified['commit'], digest(verified['hashes'])) != PREVIOUS_RELEASE:
+            raise ValueError('Previous signed release identity changed')
+        pin = PREVIOUS_SPARKLE
+    else:
+        pin = (VERSION, REVISION)
+    dependencies = [(p.get('version'), p.get('revision')) for p in verified['dependencies']
+                    if p.get('name') == 'https://github.com/'+COMPONENT]
+    if dependencies != [pin]:
+        raise ValueError('Signed Sparkle dependency changed')
+    return pin
+
+
 def source_evidence(root, policy, read=None):
     hashes = {name: sha(owned(root, name)) for name in sorted(policy['sourceSHA256'])}
     if hashes != policy['sourceSHA256']:
@@ -150,10 +171,14 @@ def source_evidence(root, policy, read=None):
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True,
                             text=True, check=True, timeout=20).stdout.strip()
     if not re.fullmatch('[a-f0-9]{40}', commit): raise ValueError('Invalid source checkout identity')
+    info = plistlib.loads(owned(root, 'Resources/Info.plist'))
+    if info.get(PACKAGE_KEY) is not False:
+        raise ValueError('Source must disable Sparkle package installation')
     proof = {'kind': 'reviewed-source', 'checkoutCommit': commit, 'sourceSHA256': hashes,
+             'sparkleRevision': REVISION, 'allowsPackageUpdates': False,
              'scopeLimit': 'standard official build path; not proof of an arbitrary built App'}
     if policy['id'] == SANDBOX_ID:
-        disabled_launcher(plistlib.loads(owned(root, 'Resources/Info.plist')))
+        disabled_launcher(info)
         tree = read(f'repos/{COMPONENT}/git/trees/{REVISION}?recursive=1')
         rows = [e for e in tree['tree'] if e['path'] in UPSTREAM_PATHS]
         if (tree.get('sha') != REVISION or tree.get('truncated') is not False
@@ -178,10 +203,7 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
     if build is not None: command += ['--build', build]
     if commit is not None: command += ['--commit', commit]
     verified = json.loads(subprocess.run(command, check=True, capture_output=True, timeout=60).stdout)
-    dependencies = [p for p in verified['dependencies'] if p.get('name') == 'https://github.com/'+COMPONENT]
-    if (len(dependencies) != 1 or dependencies[0].get('version') != VERSION
-            or dependencies[0].get('revision') != REVISION):
-        raise ValueError('Signed Sparkle dependency changed')
+    framework_version, _ = asset_pin(verified)
     archive = directory/verified['archive']
     host_evidence = {}
     with zipfile.ZipFile(archive) as z:
@@ -199,6 +221,8 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
                 raise ValueError('Invalid bundle metadata')
             return plistlib.loads(z.read(i))
         info = plist('MyTerm.app/Contents/Info.plist')
+        if framework_version == VERSION and info.get(PACKAGE_KEY) is not False:
+            raise ValueError('Signed App must disable Sparkle package installation')
         expected = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version,
                     'CFBundleVersion': verified['build'], 'SUFeedURL': BASE_URL+'/appcast.xml',
                     'SUPublicEDKey': key.decode().strip()}
@@ -212,7 +236,8 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
         if len(frameworks) != 1:
             raise ValueError('Missing unique Sparkle framework identity')
         framework = plist(frameworks[0])
-        if framework.get('CFBundleIdentifier') != 'org.sparkle-project.Sparkle' or framework.get('CFBundleShortVersionString') != VERSION:
+        if (framework.get('CFBundleIdentifier') != 'org.sparkle-project.Sparkle'
+                or framework.get('CFBundleShortVersionString') != framework_version):
             raise ValueError('Actual Sparkle framework differs')
         if policy['id'] == SANDBOX_ID:
             disabled_launcher(info)
@@ -237,9 +262,13 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
     install_key = '{http://www.andymatuschak.org/xml-namespaces/sparkle}installationType'
     if any(e.get(install_key) not in (None, 'application') for e in feed.iter()):
         raise ValueError('Package installation requested by signed feed')
+    bundle_ids = feed.findall('.//{http://www.andymatuschak.org/xml-namespaces/sparkle}bundleIdentifier')
+    if bundle_ids and (len(bundle_ids) != 1 or bundle_ids[0].text != BUNDLE):
+        raise ValueError('Signed feed identifies a different product')
     if {p.name: sha(p.read_bytes()) for p in directory.iterdir()} != verified['hashes']:
         raise ValueError('Verified asset bytes changed during inspection')
     return {'kind': 'authenticated-app-bundle', **verified, **host_evidence, 'bundleIdentifier': BUNDLE,
+            'frameworkVersion': framework_version, 'allowsPackageUpdates': info.get(PACKAGE_KEY),
             'requireSignedFeed': True, 'publicKeySHA256': policy['publicKeySHA256']}
 
 
@@ -315,7 +344,8 @@ def evaluate(report, root=ROOT, read=None, fetch=None):
             advisory = checked_advisory(root, policy, read)
             proof = (source_evidence(root, policy, read) if scope == 'current-source' else
                      released_evidence(root, policy, report.get('releaseTag'), read, fetch_once))
-            row.update(status='not-affected', version=VERSION, reason=SANDBOX_REASON if advisory_id == SANDBOX_ID else REASON,
+            observed = VERSION if scope == 'current-source' else proof['frameworkVersion']
+            row.update(status='not-affected', version=observed, reason=SANDBOX_REASON if advisory_id == SANDBOX_ID else REASON,
                        evidenceStatus='verified', policySHA256=policy_hash, advisorySHA256=advisory, evidence=proof)
         except Exception as error:
             detail = str(error) if type(error) is ValueError else type(error).__name__
@@ -365,13 +395,21 @@ def validate_envelope(report):
                 or row.get('evidenceStatus') not in ('verified','changed','unavailable')
                 or (row['status']=='not-affected') != (row['evidenceStatus']=='verified')):
             raise ValueError('Invalid Sparkle decision')
-        if row['status'] == 'not-affected' and (row.get('version') != VERSION
-                or any(not HEX.fullmatch(row.get(k, '')) for k in ('policySHA256', 'advisorySHA256'))
+        if row['status'] == 'not-affected' and (any(not HEX.fullmatch(row.get(k, '')) for k in ('policySHA256', 'advisorySHA256'))
                 or not isinstance(row.get('evidence'), dict)):
             raise ValueError('Incomplete Sparkle evidence')
-        if (row['status'] == 'not-affected' and row['scope'] == 'current-source'
-                and row['evidence'].get('checkoutCommit') != report.get('sourceReview', {}).get('checkoutCommit')):
-            raise ValueError('Source applicability belongs to another checkout')
+        if row['status'] == 'not-affected':
+            proof = row['evidence']
+            if row['scope'] == 'current-source':
+                if (row.get('version') != VERSION or proof.get('sparkleRevision') != REVISION
+                        or proof.get('allowsPackageUpdates') is not False or proof.get('kind') != 'reviewed-source'
+                        or proof.get('checkoutCommit') != report.get('sourceReview', {}).get('checkoutCommit')):
+                    raise ValueError('Source applicability belongs to another checkout')
+            elif (proof.get('kind') != 'authenticated-app-bundle' or proof.get('releaseTag') != report.get('releaseTag')
+                    or proof.get('releaseTag') != 'v'+proof['version'] or row.get('version') != asset_pin(proof)[0]
+                    or row['version'] != proof.get('frameworkVersion')
+                    or (row['version'] == VERSION and proof.get('allowsPackageUpdates') is not False)):
+                raise ValueError('Released applicability belongs to different authenticated assets')
         if row['id'] == SANDBOX_ID and row['status'] == 'not-affected':
             proof = row['evidence']
             if row['scope'] == 'current-source':
@@ -434,7 +472,10 @@ def delivery_decision(report, ctx, root, read):
             or proof.get('dependencies') != ctx.get('deliveryInventory')
             or proof.get('commit') != ctx.get('releaseCommit')
             or proof.get('version') != ctx.get('version') or proof.get('build') != ctx.get('build')
-            or any(f.get('version') != VERSION or f.get('queryComplete') is not True for _, f in rows)):
+            or proof.get('frameworkVersion') != asset_pin(proof)[0]
+            or (proof['frameworkVersion'] == VERSION and proof.get('allowsPackageUpdates') is not False)
+            or (proof['frameworkVersion'] != VERSION and ctx['stage'] != 'deploy')
+            or any(f.get('version') != proof['frameworkVersion'] or f.get('queryComplete') is not True for _, f in rows)):
         raise ValueError('Current delivery lacks independent App applicability evidence')
     return [{'findingIndex': i, 'id': ID, 'scope': 'delivery-app',
              'classification': 'verified-app-bundle-use', 'issueDisposition': 'delivery-only',
