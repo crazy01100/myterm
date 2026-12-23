@@ -143,7 +143,7 @@ def can_return(report, previous, paths, root=ROOT):
     return True
 
 
-def runtime_candidate(report, finding, expanded):
+def runtime_candidate(report, finding, expanded, aliases):
     """Apply the same evidence threshold before first filing and on later transfers."""
     runtime = {'CPython':'python', 'Node.js':'node'}.get(finding['component'])
     if runtime is None or finding.get('scope') != 'development':
@@ -157,6 +157,23 @@ def runtime_candidate(report, finding, expanded):
     rows = [r for r in receipt.get('findings', []) if identity(r) == ident]
     raw = [r for r in expanded['findings'] if identity(r) == ident]
     proofs = [p for p in receipt.get('severityEvidence', []) if p['id'] == finding['id']]
+    if runtime == 'python':
+        seen = {r['id'] for r in receipt['findings']}
+        rule = aliases.get(finding['id'])
+        if rule:
+            # A partial origin, an alternate active ID or a platform decision
+            # without its proof must never be silently transferred.
+            if (not rule['candidate'] or rule['cve'] in seen or finding['version'] != '3.12.16'
+                    or len(proofs) != 2 or {p['origin'] for p in proofs} != {
+                        'python-runtime/cpython', 'security-tools/cpython'}
+                    or len({digest({k:v for k,v in p.items() if k != 'origin'}) for p in proofs}) != 1
+                    or any(p.get('version') != finding['version'] or p.get('cve') != rule['cve']
+                           or p.get('psfSHA256') != rule['psfSHA256'] or not p.get('cnaSource')
+                           or not all(re.fullmatch('[a-f0-9]{64}',p.get(k,'')) for k in ('aliasSHA256','psfBlobSHA256'))
+                           for p in proofs)):
+                return False
+        elif any(a['cve'] == finding['id'] and (i in seen or not a['candidate']) for i,a in aliases.items()):
+            return False
     # Neither a merged severity nor a single resolved origin can stand for the others.
     if (not rows or len(rows) != len(raw) or len(rows) != len(proofs)
             or any(r.get('severity') != level or r.get('matchBasis') != 'version-only'
@@ -225,7 +242,7 @@ def build(report, root=ROOT, *, policy_out=None):
                 and finding.get('matchBasis') == 'version-only'
                 and ident not in unresolved and ident in versions
                 and finding.get('queryComplete') is True
-                and runtime_candidate(report, finding, expanded[0])):
+                and runtime_candidate(report, finding, expanded[0], policy['cpythonAliases'])):
             observations = finding.get('environmentObservations', [])
             paths = set(finding.get('dependencyPaths', []))
             if (env not in ('local', 'ci', 'deployment') or not observations or not paths or not paths <= observed
@@ -252,6 +269,10 @@ def build(report, root=ROOT, *, policy_out=None):
             effect = reviewed[ident]['releaseEffect'] if ident in reviewed else 'warn'
             row.update(disposition='candidate', releaseEffect=effect,
                        reason='版本命中；尚未建立受影響操作與正常專案用途的具體連結。不是已修補或不適用。')
+            alias = policy['cpythonAliases'].get(finding['id']) if finding['component'] == 'CPython' else None
+            if alias:
+                history = '（歷史單 #'+str(alias['historyIssue'])+'）' if 'historyIssue' in alias else ''
+                row['reason'] = alias['cve']+history+'。'+row['reason']
             if ident in migration:
                 row['originalIssue'] = migration[ident]
             elif previous:

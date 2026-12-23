@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = 'Config/Security/project-applicability.json'
 TARGETS = {
     'PSF-2025-2': ('cpython-windows-only', 'CPython', 'development'),
+    'PSF-2026-49': ('cpython-windows-only', 'CPython', 'development'),
     'GO-2026-5932': ('gh-openpgp-absent', 'golang.org/x/crypto', 'development'),
     'GHSA-f23m-r3pf-42rh': ('upload-lodash-subset', 'lodash', 'github-actions'),
     'GHSA-r5fr-rjxr-66jc': ('upload-lodash-subset', 'lodash', 'github-actions'),
@@ -69,7 +70,7 @@ def configuration(root):
                 or not HEX.fullmatch(rule.get('advisorySHA256', ''))
                 or not rule.get('origins') or len(set(rule['origins'])) != len(rule['origins'])):
             raise ValueError('Invalid project applicability rule')
-        expected = ({'python-runtime/cpython', 'security-tools/cpython'} if rule['id'] == 'PSF-2025-2'
+        expected = ({'python-runtime/cpython', 'security-tools/cpython'} if rule['decision'] == 'cpython-windows-only'
                     else {'platform/project-gh'} if rule['id'].startswith('GO-')
                     else {'python-runtime/pip-vendored', 'security-tools/pip-vendored'}
                     if rule['decision'] == 'pip-msgpack-c-absent' else None)
@@ -126,7 +127,8 @@ def python_platforms(root, rule):
             'import json,sys;print(json.dumps({"platform":sys.platform,"version":".".join(map(str,sys.version_info[:3]))}))'],
             capture_output=True, text=True, check=True, timeout=15)
         platform = json.loads(process.stdout)
-        if platform.get('platform') not in ('darwin', 'linux') or platform.get('version') != info['python']:
+        if (platform.get('platform') not in ('darwin', 'linux') or platform.get('version') != info['python']
+                or rule.get('version', info['python']) != info['python']):
             raise ValueError('Windows or unknown Python platform is not excluded')
         result.append({'origin': role+'/cpython', **platform})
     return {'interpreters': result}
@@ -314,6 +316,11 @@ def classify(report, root=ROOT, fetch=None, verifier=None):
     origins = set(report.get('observedOrigins', []))
     for rule in configuration(root):
         if not set(rule['origins']) <= origins:
+            continue
+        # A version-bound Windows decision needs a current, complete match.
+        # Its disappearance alone cannot resolve an older independent Issue.
+        if rule['decision'] == 'cpython-windows-only' and 'version' in rule and not any(
+                f.get('queryComplete') is True and covers(rule, f, environment) for f in report['findings']):
             continue
         try:
             proof = (verifier or verify)(rule, root, fetch)

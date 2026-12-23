@@ -7,7 +7,7 @@
     ".github/workflows/security-checks.yml": "db939a5ac77cb9449702a6ae53b462b6f306d8f54540141026641c0200f2579a",
     ".github/workflows/security-gate.yml": "9b3da5c24e4de224b2a749b05d2d9f1ec3dbad2fbee2cc0cafb75d6319e43643",
     "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
-    "package-lock.json": "7b93b1e707a2072bb085800719297261f5b1bd4f59ad06345027e0d59805aba9",
+    "package-lock.json": "be34b5c6b3a664cf0660244fb31747d0962125c91ef6d72b992c1afc59e04bd2",
     "package.json": "e9623707c22aebfe0d6d356fbead4fb0aa4ef0797fa64162a1d44142b6438b51",
     "scripts/firebase-command-policy.py": "826f96d9b13bbd26b97b3eb9229aab6345265a8617a8e9c111744a675184497a",
     "scripts/firebase-tools.sh": "c9f79f4ec897f8cd0ad88234f574bb3f1681efd8b755f6d8aea9b454f35dd708",
