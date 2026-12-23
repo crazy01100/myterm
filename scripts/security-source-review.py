@@ -22,6 +22,38 @@ REVIEW_STATEMENT='I approve the security policy changes and exact PR head/base. 
 def read_json(path):
     return strict_json(path.read_bytes())
 
+def codeql_mode(decision):
+    """Only the reviewed policy can select the mode. Missing is never disabled."""
+    mode = decision.get('codeQL')
+    if mode not in ('required', 'disabled'):
+        raise ValueError('Missing or unrecognized CodeQL policy')
+    return mode
+
+
+def verify_default_setup(mode, read):
+    # Maintainer credentials only. The Actions token has no Administration read.
+    remote = read(f'repos/{REPOSITORY}/code-scanning/default-setup')
+    expected = {'required': 'configured', 'disabled': 'not-configured'}
+    if mode not in expected or not isinstance(remote, dict) or remote.get('state') != expected[mode]:
+        raise ValueError('GitHub Default Setup differs from the reviewed CodeQL policy')
+
+
+def verify_no_codeql_run(commit, read):
+    """Reject contrary evidence. An empty job list is never the policy decision."""
+    if not re.fullmatch('[0-9a-f]{40}', commit or ''):
+        raise ValueError('Invalid CodeQL commit')
+    data = read(f'repos/{REPOSITORY}/actions/runs?event=dynamic&head_sha={commit}&per_page=100')
+    rows = data.get('workflow_runs') if isinstance(data, dict) else None
+    if (not isinstance(rows, list) or type(data.get('total_count')) is not int
+            or data['total_count'] != len(rows)):
+        raise ValueError('Incomplete CodeQL workflow query')
+    for row in rows:
+        if (not isinstance(row, dict) or row.get('head_sha') != commit
+                or row.get('event') != 'dynamic' or not isinstance(row.get('path'), str)
+                or not row['path'] or 'codeql' in row['path'].lower()):
+            raise ValueError('Unexpected workflow for disabled CodeQL policy')
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
                                      ensure_ascii=False).encode()).hexdigest()
@@ -265,6 +297,7 @@ def source_check(root=ROOT):
               'grantsRiskException':False,'review':'exact-head-base'}
     if any(type(decision.get(k)) is not type(v) or decision.get(k)!=v for k,v in required.items()):
         raise ValueError('Invalid project policy contract')
+    mode = codeql_mode(decision)
     def git(*args):
         return subprocess.run(['git',*args],cwd=root,capture_output=True,text=True,check=True,timeout=15).stdout.strip()
     commit=git('rev-parse','HEAD')
@@ -278,7 +311,7 @@ def source_check(root=ROOT):
                 os.environ.get('GITHUB_SHA')!=commit or dirty):
             raise ValueError('CI policy provenance requires a clean matching checkout')
     if (root/POLICY).read_bytes()!=raw:raise ValueError('Policy changed during verification')
-    return {'policyId':decision['id'],'mode':decision['mode'],'sourceVerified':True,
+    return {'policyId':decision['id'],'mode':decision['mode'],'sourceVerified':True,'codeQLMode':mode,
             'checkoutCommit':commit,'localChanges':dirty,'validationOnly':event=='pull_request',
             'publicationAuthorized':bool(ci and event in ('schedule','workflow_dispatch') and os.environ.get('GITHUB_REF')=='refs/heads/main'),
             'grantsRiskException':False,'policySHA256':hashlib.sha256(raw).hexdigest()}
@@ -296,6 +329,21 @@ def verify_pr_codeql(root, number, head):
     for identifier in analyses.values():
         release.validate_sarif(release.sarif_result(identifier, root))
     return analyses
+
+
+def reviewed_pr_analysis(root, number, head, source, evidence):
+    # Called only after inspect_pr_review has matched the exact remote policy,
+    # head and base. A pending transition cannot authorize its own mode.
+    if (source['checkoutCommit'] != head or source['localChanges']
+            or evidence.get('mode') not in ('unchanged-reviewed-base', 'maintainer-self-review', 'github-approved')):
+        raise ValueError('CodeQL policy requires the verified PR checkout and review')
+    read = lambda endpoint: gh_read(root, endpoint)
+    mode = source['codeQLMode']
+    verify_default_setup(mode, read)
+    if mode == 'disabled':
+        verify_no_codeql_run(head, read)
+        return {'codeQLStatus':'not-run-by-policy', 'analyses':{}}
+    return {'codeQLStatus':'verified', 'analyses':verify_pr_codeql(root, number, head)}
 
 
 def main():
@@ -317,12 +365,15 @@ def main():
             decision=read_json(ROOT/POLICY)['decision']
             evidence=inspect_pr_review(ROOT,decision,args.pr,args.expected_head,args.expected_base,
                                        template=args.pr_review=='template',action=args.review_action)
-            if args.pr_review=='template':print(evidence);return 0
+            if args.pr_review=='template':
+                if args.review_action != 'revoke':
+                    verify_default_setup(codeql_mode(decision), lambda path: gh_read(ROOT,path))
+                print(evidence);return 0
             result=source_check()
-            analyses=verify_pr_codeql(ROOT,args.pr,args.expected_head)
+            result.update(reviewed_pr_analysis(ROOT,args.pr,args.expected_head,result,evidence))
             if inspect_pr_review(ROOT,decision,args.pr,args.expected_head,args.expected_base)!=evidence:
                 raise ValueError('Review changed during verification')
-            result.update(prReview=evidence,analyses=analyses,mergeAuthorized=False,remainingChecks='Required CI and unresolved threads')
+            result.update(prReview=evidence,mergeAuthorized=False,remainingChecks='Required CI and unresolved threads')
         else:
             if not args.purpose or not args.task or not args.task.strip() or len(args.task)>200 or any((args.pr,args.expected_head,args.expected_base,args.review_action)):
                 p.error('Purpose and task are required; review flags cannot authorize work')

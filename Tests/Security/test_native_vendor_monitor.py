@@ -52,6 +52,40 @@ class NativeAdvisoryTests(unittest.TestCase):
         self.assertEqual(found['status'], 'needs-review')
         self.assertEqual(found['severity'], 'unknown')
 
+    def test_official_openssl_names_have_identical_version_and_origin_checks(self):
+        inventory, record = self.fixture()
+        original = n.scan_openssl(inventory, self.fetcher(record))
+        item = record['containers']['cna']['affected'][0]
+        item.update(vendor='OpenSSL Projects', product='OpenSSL Library')
+        current = n.scan_openssl(inventory, self.fetcher(record))
+        self.assertEqual(current['findings'], original['findings'])
+        self.assertEqual(current['queriedAdvisories'], 1)
+        item['defaultStatus'] = 'unknown'
+        with self.assertRaises(ValueError):
+            n.scan_openssl(inventory, self.fetcher(record))
+
+    def test_native_product_identity_must_be_unambiguous(self):
+        inventory, record = self.fixture()
+        cna = record['containers']['cna']
+        old = cna['affected'][0]
+        new = dict(old, vendor='OpenSSL Projects', product='OpenSSL Library')
+        other = dict(old, product='Unknown')
+        for rows in ([], [old, old], [old, new], [new, other], [other],
+                     [dict(old, vendor=new['vendor'])], [dict(old, product=new['product'])],
+                     [dict(new, vendor='openssl projects')], [dict(new, product='OpenSSL Library ')]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                cna['affected'] = rows
+                n.scan_openssl(inventory, self.fetcher(record))
+
+    def test_native_detail_query_failure_never_produces_a_clean_result(self):
+        inventory, record = self.fixture()
+        def offline(url):
+            if url.endswith('.json'):
+                raise TimeoutError('CNA detail unavailable')
+            return self.fetcher(record)(url)
+        with self.assertRaises(TimeoutError):
+            n.scan_openssl(inventory, offline)
+
     def test_missing_index_rejected_not_interpreted_as_zero_advisories(self):
         inventory, _ = self.fixture()
         with self.assertRaises(ValueError):

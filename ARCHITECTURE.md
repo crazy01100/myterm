@@ -268,7 +268,7 @@ SFTPBookmarkSyncCodec只接受遠端型別，以既有Vault Master Key及專案�
 
 Sparkle 的單一 package-update 公告由 `security-sparkle-applicability.py` 限定判定：目前來源綁定標準建置／封裝／簽署入口，已發布 App 則重新驗證官方五項資產、ZIP 內的產品／框架身分與 signed-feed 設定。兩個範圍不共用結論，原始命中仍保留；正式交付另核對當次簽署成品。判定條件或證據失效時，只能保守重開本機制結案的原 Issue，不能因監測失敗留下成功的不適用結論或關閉其他風險。此機制不執行安裝器，也不授予漏洞例外。
 
-PR安全流程分離技術驗證、政策等待與最終彙總。`security-ci-gate.py`以已審base規則判斷政策差異，保存技術run／attempt／head／base／測試commit及報告摘要；政策敏感PR透過無機密的`policy-approval` environment等待維護者決定。核准後只核對精確Review及仍有效的技術證據，另以GitHub artifact摘要和獨立掃描日誌交叉驗證，不重跑整套技術工作。最後保留原必要check名稱，拒絕未知、失敗、被跳過或證據漂移；政策PR的最終彙總及所有PR的合併前verify都要求四語言有效可讀分析；普通PR不把仍執行中的獨立分析當成技術失敗，main與發布仍依各自流程驗證。
+PR安全流程分離技術驗證、政策等待與最終彙總。`security-ci-gate.py`以已審base規則判斷政策差異，保存技術run／attempt／head／base／測試commit及報告摘要；政策敏感PR透過無機密的`policy-approval` environment等待維護者決定。核准後只核對精確Review及仍有效的技術證據，另以GitHub artifact摘要和獨立掃描日誌交叉驗證，不重跑整套技術工作。最終彙總保留原必要檢查，證據未知、失敗、非預期略過或變動時阻擋。受保護的 `decision.codeQL` 決定分析要求。啟用時政策 PR 彙總與所有 PR 合併前都核對四語言 SARIF，普通 PR 的分析可與技術工作並行。停用時保留政策與提交核對，明列未執行。維護者另核對 GitHub Default Setup，CI 不取得管理權限。
 
 已結案的條件式接受保留為歷史，不再做個案專屬查詢。日常入口使用通用來源政策審閱，與工具清冊、公告查詢及風險gate分開；新公告另案處理，不授予永久豁免。供應商證據有限及未驗證環境明列限制，詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
@@ -313,7 +313,7 @@ Java 入口依 macOS arm64／Linux x86_64 選擇各自固定封裝，先核對�
 新增公告仍各自綁定證據：pip 的另一筆 C 解碼器公告透過完整官方修補檔與現有純 Python 封裝核對；GitHub CLI 的 HTML Parse／Render 公告同時核對官方 binary、來源建置圖及 Go 函式名稱表（含 inline 名稱），不以模組存在或一次字串搜尋推論可達性。Undici 的自訂 TLS callback、WebSocket 與 npm 安裝流程分別核對實際入口；npm 關閉安裝腳本的判定不套用到 Actions 的實際 HTTPS 呼叫。尚未修補的 Actions HTTP／XML 風險持續保留，發布影響由獨立用途政策核對，不藉不適用分類解除。
 
 
-發布決策由`security-release-policy.py`讀取`release-decisions.json`，在完整當次掃描上產生獨立`releaseDecision`，不改findings、嚴重度或acceptedRisk；獨立Issue轉候選由另外的分流／保存流程負責。用途明分candidate／publish／deploy；精確官方資產、已審消費來源與公告變動時拒絕沿用，App版號變動本身不構成失效。公開入口與部署驗證資產簽章、來源及當次GitHub main／CodeQL；監測artifact還要對照獨立run日誌中的掃描報告摘要，避免以同包自述hash冒充完整性。此證據不代表完整供應鏈無風險；必要證據缺漏與具體交付未解風險仍阻擋。狀態明分維護子項及版本交付，正式更新驗收／清理前不結案。
+發布決策由`security-release-policy.py`讀取`release-decisions.json`，在完整當次掃描上產生獨立`releaseDecision`，不改findings、嚴重度或acceptedRisk；獨立Issue轉候選由另外的分流／保存流程負責。用途明分candidate／publish／deploy；精確官方資產、已審消費來源與公告變動時拒絕沿用，App版號變動本身不構成失效。公開入口與部署驗證資產簽章、來源及當次 GitHub main 安全關卡與受審 CodeQL 政策；監測artifact還要對照獨立run日誌中的掃描報告摘要，避免以同包自述hash冒充完整性。此證據不代表完整供應鏈無風險；必要證據缺漏與具體交付未解風險仍阻擋。狀態明分維護子項及版本交付，正式更新驗收／清理前不結案。
 
 ### 版本候選、獨立 Issue 與發布決策
 

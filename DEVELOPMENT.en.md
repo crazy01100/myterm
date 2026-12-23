@@ -180,9 +180,11 @@ Local policy bytes must match the pushed head. The template binds the exact head
 
 The security workflow separates technical validation, policy approval and final aggregation. After technical success, policy-sensitive PRs wait in the dedicated `policy-approval` environment instead of failing for a missing Review. Configure its maintainer reviewer, disabled administrator bypass, permitted self-approval and PR merge refs before use; store no secrets or variables and do not reuse production. Ordinary PRs and main need no additional policy approval, but the final check still requires technical success and trusted classification; skipped/neutral results cannot bypass it.
 
-After verifying the technical report and all four CodeQL analyses, obtain one final decision. The same explicit delegation may cover submitting the Review and approving the policy job for that exact run. GitHub calls this native control `Review deployments`; this job performs no deployment. It only verifies Review, exact head/base, technical receipt, GitHub artifact hash and the independent scan-log digest, without reinstalling npm/Java or rerunning regressions or scans. To correct a Review, rerun only failed policy/aggregation jobs, not the whole workflow. Evidence is bound to the same run, actual technical attempt and commits, and must remain within the existing monitor evidence horizon of 48 hours; this is not a risk exception. Changed commits/base or invalid evidence require the corresponding revalidation. Main and publication keep their own required checks.
+Set `decision.codeQL` in `Config/Security/source-review.json` explicitly to `disabled` or `required`. Disabled mode records `not-run-by-policy` and provides no CodeQL static analysis assurance. Required mode checks readable SARIF for Swift, Python, JavaScript/TypeScript and Actions. The maintainer checks Default Setup via the existing GitHub CLI when preparing approval, before merging and before local publication. A mismatch or failed query stops verification. Review mode changes through a policy PR and coordinate them with GitHub settings.
 
-A revoked approval invalidates an earlier green result. Before merging, check all required CI, CodeQL and unresolved discussions, then run:
+After verifying the technical report and the protected CodeQL policy, obtain one final decision. The same explicit delegation may cover submitting the Review and approving the policy job for that exact run. GitHub calls this native control `Review deployments`; this job performs no deployment. It only verifies Review, exact head/base, technical receipt, GitHub artifact hash and the independent scan-log digest, without reinstalling npm/Java or rerunning regressions or scans. To correct a Review, rerun only failed policy/aggregation jobs, not the whole workflow. Evidence is bound to the same run, actual technical attempt and commits, and must remain within the existing monitor evidence horizon of 48 hours; this is not a risk exception. Changed commits/base or invalid evidence require the corresponding revalidation. Main and publication keep their own required checks.
+
+A revoked approval invalidates an earlier green result. Before merging, check required CI, the analysis policy and unresolved discussions. Run the following verification.
 
 ```sh
 ./scripts/project-python.sh scripts/security-source-review.py \
@@ -190,7 +192,7 @@ A revoked approval invalidates an earlier green result. Before merging, check al
   --expected-head <verified-head-SHA> --expected-base <verified-base-SHA>
 ```
 
-This rereads the PR, protected source trees and Reviews, then Reviews again. Success means the sources and exact approval currently match; `mergeAuthorized=false` explicitly does not attest that all CI passed. Recheck required remote checks/discussions and use normal `gh pr merge --match-head-commit <verified-head-SHA>`, never an admin bypass. Stop and reassess if head or base changes. Introducing the verifier itself requires separate review of the implementation and exact baseline; its own successful return cannot replace maintainer consent. Completed checks do not automatically turn red on revocation, so do not skip this standard pre-merge check. See [security maintenance](SECURITY_MAINTENANCE.en.md#generic-security-source-review) for rules and limitations.
+This reads the PR, protected trees and Reviews, checks GitHub Default Setup and the required analysis evidence, then reads Reviews again. Success means the sources and exact approval currently match; `mergeAuthorized=false` explicitly does not attest that all CI passed. Recheck required remote checks/discussions and use normal `gh pr merge --match-head-commit <verified-head-SHA>`, never an admin bypass. Stop and reassess if head or base changes. Introducing the verifier itself requires separate review of the implementation and exact baseline; its own successful return cannot replace maintainer consent. Completed checks do not automatically turn red on revocation, so do not skip this standard pre-merge check. See [security maintenance](SECURITY_MAINTENANCE.en.md#generic-security-source-review) for rules and limitations.
 
 
 
@@ -325,7 +327,7 @@ The five production assets are:
 
 The Draft requires human confirmation before publication. Candidate apps, packaged ZIPs, and assets downloaded again from GitHub undergo the same resource checks. Publishing the GitHub Release triggers `.github/workflows/deploy-update-site.yml`, which checks the downloaded ZIP again before Cloudflare deployment. Production acceptance still requires updating an existing app through Sparkle and completing manual checks; directly replacing `/Applications/MyTerm.app` is not a substitute.
 
-Before publication, use the single entry to download the Draft again, verify signatures, and check the current scan/CI/CodeQL/monitor receipt plus the independent execution-log digest. It validates only by default; add `--publish` only with explicit release authorization:
+Before publication, use the single entry to download the Draft again, verify signatures, and check the current scan, CI, CodeQL policy and monitor receipt plus the independent execution-log digest. It validates only by default; add `--publish` only with explicit release authorization:
 
 ```sh
 ./scripts/publish-release.sh --version X.Y.Z --build <build>

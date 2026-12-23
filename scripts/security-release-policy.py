@@ -5,6 +5,7 @@ The audit calls this only on its freshly collected in-process report. Decisions
 bind reviewed consumers and official bytes, not an App version or elapsed days.
 A caller-provided JSON receipt is never authority to release.
 """
+import base64
 import datetime as dt
 import hashlib
 import importlib.util
@@ -86,7 +87,9 @@ def verify_sources(root, data):
                        if p.suffix in ('.yml', '.yaml'))
     if workflows != data['workflows'] or not set(workflows) <= set(files):
         raise ValueError('Release workflow set changed')
-    required = {'scripts/release.sh', 'scripts/prepare-release-build.sh', 'scripts/publish-release.sh',
+    required = {'Config/Security/source-review.json', 'scripts/security-source-review.py',
+                'scripts/security-release-policy.py', 'scripts/security-ci-gate.py',
+                'scripts/release.sh', 'scripts/prepare-release-build.sh', 'scripts/publish-release.sh',
                 'scripts/verify-signed-release.py', 'scripts/prepare-pages-deployment.sh',
                 'scripts/verify-public-update-site.sh', 'Config/Security/action-bundles.json',
                 'Config/Security/node-tools.json', 'package-lock.json', 'package.json',
@@ -392,6 +395,42 @@ def validate_sarif(value):
             raise ValueError('CodeQL has findings or incomplete execution')
 
 
+def release_analysis(commit, root, reader, sarif_reader):
+    """Check the mode at the exact commit whose main gate just succeeded."""
+    source = load('security-source-review')
+    prefix = 'repos/'+REPOSITORY
+    raw = owned(root, source.POLICY).read_bytes()
+    remote = reader(f'{prefix}/contents/{source.POLICY}?ref={commit}')
+    if (not isinstance(remote, dict) or remote.get('type') != 'file'
+            or remote.get('path') != source.POLICY or remote.get('encoding') != 'base64'
+            or not isinstance(remote.get('content'), str)
+            or base64.b64decode(remote['content'].replace('\n', ''), validate=True) != raw):
+        raise ValueError('Analysis policy differs from the protected main commit')
+    mode = source.codeql_mode(source.strict_json(raw)['decision'])
+    # Only the maintainer can read GitHub's admin-only Default Setup endpoint.
+    # The deployment workflow uses the protected commit plus Actions evidence.
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        if (os.environ.get('GITHUB_REPOSITORY') != REPOSITORY
+                or os.environ.get('GITHUB_SHA') != commit
+                or os.environ.get('GITHUB_EVENT_NAME') not in ('release','workflow_dispatch')):
+            raise ValueError('Untrusted deployment analysis context')
+    else:
+        source.verify_default_setup(mode, reader)
+    if mode == 'disabled':
+        source.verify_no_codeql_run(commit, reader)
+        return {'codeQLStatus':'not-run-by-policy', 'codeqlRun':None, 'analyses':{}}
+    dynamic = reader(prefix+'/actions/runs?branch=main&event=dynamic&head_sha='+commit+'&per_page=100')['workflow_runs']
+    codeql = [r for r in dynamic if r.get('path', '').split('@')[0] == 'dynamic/github-code-scanning/codeql']
+    if not codeql: raise ValueError('Missing main CodeQL workflow')
+    codeql_run = latest_run(codeql)
+    require_success(codeql_run, commit, 'dynamic/github-code-scanning/codeql', 'dynamic')
+    analyses = reader(prefix+'/code-scanning/analyses?ref=refs%2Fheads%2Fmain&per_page=100')
+    analyzed = require_analyses(analyses, commit)
+    for identifier in analyzed.values():
+        validate_sarif(sarif_reader(identifier))
+    return {'codeQLStatus':'verified', 'codeqlRun':codeql_run['id'], 'analyses':analyzed}
+
+
 def remote_readiness(commit, *, root=ROOT, reader=None, downloader=None, sarif_reader=None):
     """GET-only control-plane checks; upload-artifact output is not sole authority."""
     reader = reader or (lambda endpoint: load('security-source-review').gh_read(root, endpoint))
@@ -405,17 +444,7 @@ def remote_readiness(commit, *, root=ROOT, reader=None, downloader=None, sarif_r
     if not runs: raise ValueError('Missing main security gate')
     run = latest_run(runs)
     require_success(run, commit, '.github/workflows/security-gate.yml', 'push')
-    dynamic = reader(prefix+'/actions/runs?branch=main&event=dynamic&head_sha='+commit+'&per_page=100')['workflow_runs']
-    codeql = [r for r in dynamic if r.get('path', '').split('@')[0] == 'dynamic/github-code-scanning/codeql']
-    if not codeql: raise ValueError('Missing main CodeQL workflow')
-    codeql_run = latest_run(codeql)
-    require_success(codeql_run, commit, 'dynamic/github-code-scanning/codeql', 'dynamic')
-    analyses = reader(prefix+'/code-scanning/analyses?ref=refs%2Fheads%2Fmain&per_page=100')
-    analyzed = require_analyses(analyses, commit)
-    # Main analyses must be readable. The control-plane error field alone has
-    # previously failed to identify a GitHub result-processing failure.
-    for identifier in analyzed.values():
-        validate_sarif(sarif_reader(identifier))
+    analysis = release_analysis(commit, root, reader, sarif_reader)
     retained = {}
     def retained_bytes(identifier):
         if identifier not in retained:
@@ -434,6 +463,6 @@ def remote_readiness(commit, *, root=ROOT, reader=None, downloader=None, sarif_r
         if info.file_size > 8*1024*1024: raise ValueError('Oversized monitor report')
         if hashlib.sha256(z.read(info)).hexdigest() != expected:
             raise ValueError('Retained report differs from independent execution log')
-    return {'gateRun': run['id'], 'codeqlRun': codeql_run['id'], 'analyses': analyzed, 'monitorRun': health['runId'],
+    return {'gateRun': run['id'], **analysis, 'monitorRun': health['runId'],
             'monitorAttempt': health['runAttempt'], 'monitorArtifact': health['artifactId'],
             'reportSHA256': expected, 'commit': commit}

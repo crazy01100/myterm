@@ -43,6 +43,31 @@ class ProjectPolicyTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.check()
   (self.root/s.POLICY).write_text((ROOT/s.POLICY).read_text())
   with patch.object(s.subprocess,'run',side_effect=subprocess.CalledProcessError(1,'git')),self.assertRaises(subprocess.CalledProcessError):s.source_check(self.root)
+ def test_codeql_policy_must_be_explicit_and_typed(self):
+  for value in (None,False,0,{},'optional','DISABLED',''):
+   with self.subTest(value=value),self.assertRaises(ValueError):
+    s.codeql_mode({'codeQL':value})
+  del self.policy['decision']['codeQL']
+  (self.root/s.POLICY).write_text(json.dumps(self.policy))
+  with self.assertRaises(ValueError):self.check()
+ def test_pr_mode_must_match_live_setting_and_validated_checkout(self):
+  head='a'*40
+  src={'checkoutCommit':head,'localChanges':False,'codeQLMode':'disabled'}
+  approved={'mode':'maintainer-self-review'}
+  def check(source=src,evidence=approved):return s.reviewed_pr_analysis(self.root,274,head,source,evidence)
+  for remote in (None,{}, {'state':'configured'}, {'state':'unknown'}):
+   with patch.object(s,'gh_read',return_value=remote),self.assertRaises(ValueError):check()
+  with patch.object(s,'gh_read',side_effect=TimeoutError),self.assertRaises(TimeoutError):check()
+  with patch.object(s,'gh_read',return_value={'state':'not-configured'}),self.assertRaises(ValueError):
+   check({**src,'codeQLMode':'required'})
+  with patch.object(s,'gh_read') as read:
+   for args in [({},),({**src,'localChanges':True},),({**src,'checkoutCommit':'b'*40},),(src,{})]:
+    with self.assertRaises((ValueError,KeyError)):check(*args)
+   read.assert_not_called()
+  with patch.object(s,'gh_read',side_effect=[{'state':'not-configured'}, {'total_count':0,'workflow_runs':[]}]):
+   self.assertEqual(check(),{'codeQLStatus':'not-run-by-policy','analyses':{}})
+  with patch.object(s,'gh_read',side_effect=[{'state':'configured'},[]]),self.assertRaises(ValueError):
+   check({**src,'codeQLMode':'required'})
  def trees(self,changes):
   base=[{'path':s.POLICY,'sha':'1'*40,'mode':'100644'},{'path':'scripts/security-audit.py','sha':'2'*40,'mode':'100644'}]
   head=copy.deepcopy(base);changes(head)

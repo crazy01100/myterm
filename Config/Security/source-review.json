@@ -7,6 +7,7 @@
     "operatingSystemMonitoring": false,
     "grantsRiskException": false,
     "review": "exact-head-base",
+    "codeQL": "disabled",
     "migration": {
       "fromPolicy": "Config/Security/conditional-acceptances.json",
       "previousPolicySHA256": "63be8b70e5c36b64c01145202cbd221cc8e3f5298b522d15137457058b91377b",
