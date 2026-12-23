@@ -805,6 +805,11 @@ def write_summary(report, monitor, *, merge_gate=False):
     lines = ['## '+title, '', '掃描成功不等於沒有漏洞；正式版風險與目前來源分別記錄。', '']
     if 'riskTriage' in report:
         counts=report['riskTriage']['counts']
+        urgent=[row for row in report['riskTriage']['rows'] if row.get('priority')=='urgent']
+        if urgent:
+            lines.append('優先待審 '+str(len(urgent))+' 項，須按原交付條件核對。')
+            for row in urgent:
+                lines.append('- '+html.escape(row['identity'][0])+' / '+row['releaseEffect'])
         lines += [f"候選待審 {counts['candidates']} 項；獨立 Issue 追蹤 {counts['individual']} 項。原始命中未刪除，候選不代表已修補或不適用。", '']
     if merge_gate:
         lines += ['合併保留既有 App、根 npm、Python 驗簽與 Actions 本體門檻；擴充工具風險仍告警，查詢／覆蓋失敗仍阻擋。此結果不授權發布或部署。', '']

@@ -157,6 +157,8 @@ def runtime_candidate(report, finding, expanded, aliases):
     rows = [r for r in receipt.get('findings', []) if identity(r) == ident]
     raw = [r for r in expanded['findings'] if identity(r) == ident]
     proofs = [p for p in receipt.get('severityEvidence', []) if p['id'] == finding['id']]
+    if any(p.get('notificationOnly') for p in proofs):
+        return False
     if runtime == 'python':
         seen = {r['id'] for r in receipt['findings']}
         rule = aliases.get(finding['id'])
@@ -198,6 +200,109 @@ def runtime_candidate(report, finding, expanded, aliases):
         return False
     return (all(r.get('queryComplete') is True for r in rows)
             and sorted(p for r in rows for p in r['dependencyPaths']) == sorted(p['origin'] for p in proofs))
+
+
+def observation_digest(report, finding):
+    """Scope an assessment to one exact set of consumers and observed versions."""
+    matches = [(c['collector'], f) for c in report['collectionEvidence']['collectors']
+               for f in c['findings'] if identity(f)==identity(finding)]
+    runtime = report.get('runtimeAdvisories',{}).get({'CPython':'python','Node.js':'node'}.get(finding['component']),{})
+    proof = [p for p in runtime.get('severityEvidence',[]) if p['id']==finding['id']]
+    return digest({'environment': report['observedEnvironment'],'runtimeProof':sorted(proof,key=digest),
+                   'release': report.get('releaseTag') if finding['scope']=='released-app' else None,
+                   'finding': finding, 'sources': sorted(matches, key=digest)})
+
+
+def confirmed_use(report, finding, root, context, assessments):
+    # An issuer's "affected" field describes package versions only. The reviewed
+    # project assessment must describe normal use, prerequisites and consequences.
+    if (not complete(report) or report.get('stalePreviousScan')
+            or report.get('publicationMode')=='additive' or finding.get('queryComplete') is False
+            or report.get('vendorNotices',{}).get('checksComplete') is not True
+            or finding.get('matchBasis')=='unresolved-version'):
+        return None
+    assessment = context.current_confirmation(finding, root, assessments=assessments)
+    if not assessment:
+        return None
+    rows = [c for c in report['collectionEvidence']['collectors']
+            if any(identity(f)==identity(finding) for f in c['findings'])]
+    if (not rows or any(c['status']!='complete' for c in rows)
+            or any(f.get('matchBasis')=='unresolved-version' or f.get('queryComplete') is False
+                   for c in rows for f in c['findings'] if identity(f)==identity(finding))):
+        return None
+    if assessment['observationSHA256'] != observation_digest(report, finding):
+        return None
+    return assessment
+
+
+def publication_decisions(report, rows, root, policy):
+    """Determine notification independently of release and merge treatment."""
+    spec=importlib.util.spec_from_file_location('risk_context',Path(__file__).with_name('security-risk-context.py'))
+    context=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(context)
+    retained = {identity(f) for f in policy['retainIndividual']}
+    path=root/'Config/Security/impact-assessments.json'
+    assessments={}
+    if path.exists():
+        document=json.loads(path.read_bytes())
+        if path.is_symlink() or document['schemaVersion']!=1:
+            raise ValueError('Invalid project assessments')
+        for entry in document['assessments']:
+            if entry['status']=='affected':
+                assessments.setdefault(identity(entry),[]).append(entry)
+    for row in rows:
+        finding=report['findings'][row['findingIndex']]
+        known=assessments.get(identity(finding),[])
+        proof=confirmed_use(report, finding, root, context, known) if known else None
+        if proof:
+            row.pop('originalIssue',None)
+            row.update(issueAction='confirmed', disposition='individual', releaseEffect='block',
+                       confirmation=proof, reason=proof['reason'])
+            continue
+        if known:
+            row.update(disposition='individual',releaseEffect='block',
+                       reason='先前已確認的用途證據已變更，須重新核對。')
+            row.pop('originalIssue',None)
+        if identity(finding) in retained and not known:
+            row['issueAction']='retain'
+            continue
+        # Legacy disposition describes the gate. Only issueAction authorizes
+        # writes. Review-only observations are covered by the same receipt.
+        candidate=row['disposition']=='candidate'
+        row['issueAction']='candidate' if candidate else 'review'
+        level=finding['severity']
+        urgent=(not candidate or level in ('critical','high','unknown'))
+        if not candidate:
+            row.setdefault('reason','尚缺受影響功能、輸入條件或實際交付證據，須核對用途。')
+        if finding['component']=='CPython':
+            rt=report.get('runtimeAdvisories',{}).get('python',{})
+            proofs=[p for p in rt.get('severityEvidence',[]) if p['id']==finding['id']]
+            origins={o['origin'] for o in finding.get('environmentObservations',[])}
+            if (len(proofs)==2 and origins=={p['origin'] for p in proofs}
+                    =={'python-runtime/cpython','security-tools/cpython'}
+                    and all(p.get('notificationOnly') and not p.get('lookupFailed')
+                            and p.get('severity')==level and p.get('version')==finding['version']
+                            and p.get('fixedVersion')==finding.get('fixedVersion') for p in proofs)
+                    and len({digest({k:v for k,v in p.items() if k!='origin'}) for p in proofs})==1):
+                p=proofs[0]
+                row['officialRating']={'id':p['cve'],'severity':p['rating']['baseSeverity'],
+                                       'score':p['rating']['baseScore'],'sourceSeverity':p['rawSeverity']}
+                # A verified rating allows transfer for review only. No release
+                # exception, including for an explicitly reported score of zero.
+                prev=report.get('priorIssueBindings',{}).get(row['key'])
+                if level=='info' and row['releaseEffect']=='existing-policy':
+                    row['reason']='官方評分 NONE，仍須核對兩個環境實際使用的功能。'
+                if (prev and not prev.get('manualClosure') and level in ('moderate','low','info')
+                        and row['releaseEffect']=='existing-policy' and not finding.get('acceptedRisk')
+                        and finding.get('matchBasis')=='version-only' and finding.get('queryComplete') is True
+                        and rt.get('status')=='complete' and can_return(report,prev,origins,root)
+                        and origins==set(finding['dependencyPaths'])
+                        and all(o['environment']==report['observedEnvironment'] and o['versions']==[finding['version']]
+                                for o in finding['environmentObservations'])
+                        and {(s['origin'],s['version']) for s in rt['sources']}=={(o,finding['version']) for o in origins}):
+                    row['originalIssue']=prev['number']
+        row['priority']='urgent' if urgent else 'normal'
+        row['nextCheck']='核對公告前提、實際用途與修補版本' if urgent else '追蹤版本及用途變動'
 
 
 def build(report, root=ROOT, *, policy_out=None):
@@ -254,7 +359,7 @@ def build(report, root=ROOT, *, policy_out=None):
             if versions[ident] != {v.strip() for v in finding['version'].split(',')}:
                 raise ValueError('Candidate omits a collected version')
             previous=links.get(row['key'])
-            if previous and (ident in migration or not can_return(report,previous,paths,root)
+            if previous and (previous.get('manualClosure') or ident in migration or not can_return(report,previous,paths,root)
                              or finding.get('acceptedRisk') or finding.get('severity') in ('critical','unknown')):
                 rows.append(row)
                 continue
@@ -278,11 +383,12 @@ def build(report, root=ROOT, *, policy_out=None):
             elif previous:
                 row['originalIssue'] = previous['number']
         rows.append(row)
+    publication_decisions(report,rows,root,policy)
     return {'schemaVersion': 1, 'policySHA256': digest(policy), 'findingDigest': digest(report['findings']),
             'rawFindingDigest': digest(report.get('rawFindings', report['findings'])),
             'checksComplete': bool(eligible), 'grantsRiskException': False, 'rows': rows,
-            'counts': {'observed': len(rows), 'candidates': sum(r['disposition'] == 'candidate' for r in rows),
-                       'individual': sum(r['disposition'] == 'individual' for r in rows),
+            'counts': {'observed': len(rows), 'candidates': sum(r['issueAction'] in ('candidate','review') for r in rows),
+                       'individual': sum(r['issueAction'] in ('confirmed','retain') for r in rows),
                        'concreteBlocks': sum(r['releaseEffect'] == 'block' for r in rows)}}
 
 
@@ -342,7 +448,8 @@ def candidate_payload(report):
         raise ValueError('Candidate receipt finding identity differs')
     rows=[]
     for r in value['rows']:
-        if r['disposition']!='candidate':continue
+        # Reports retained before the split carry disposition only.
+        if r.get('issueAction',r['disposition']) not in ('review','candidate'):continue
         f=report['findings'][r['findingIndex']]
         if r['key']!=key(f):raise ValueError('Candidate receipt key differs')
         rows.append({**{k:v for k,v in r.items() if k!='findingIndex'},'finding':f})

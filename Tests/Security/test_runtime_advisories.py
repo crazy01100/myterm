@@ -201,6 +201,32 @@ class RuntimeAdvisoryTests(unittest.TestCase):
             return alias
         return row, alias, psf, record, calls, read, dict(rule=rule, version='3.12.16', query=query)
 
+    def test_new_psf_branch_uses_issuer_score_without_legacy_transfer(self):
+        for severity,score,expected in [('MEDIUM',6.3,'moderate'),('NONE',0,'info')]:
+            row,alias,psf,record,calls,gh,args=self.alias_fixture()
+            data=record['containers']['cna']
+            data['affected'][0]['versions']=[dict(version='0',lessThan='3.14.12',status='affected',versionType='python'),
+                dict(version='3.15.0',lessThan='3.15.4',status='affected',versionType='python')]
+            metric=data['metrics'][0]['cvssV4_0']
+            metric.update(baseScore=score,baseSeverity=severity)
+            if not score:
+                metric['vectorString']=metric['vectorString'].replace('VI:L','VI:N')
+                alias['severity'][0]['score']=metric['vectorString']
+            row['affected'][0]['versions']=['v3.15.3']
+            level,evidence=m.python_rating(row,gh,{},version='3.15.3',query=args['query'])
+            self.assertEqual(level,expected)
+            self.assertEqual(evidence['fixedVersion'],'3.15.4')
+            result=m.finding(row['id'],'CPython',dict(origin='security-tools/cpython',version='3.15.3'),
+                             dict(environment='ci'),'https://osv.dev/vulnerability/'+row['id'],level,basis='version-only')
+            self.assertEqual(result['severity'],expected)
+            self.assertEqual(evidence['rating']['baseSeverity'],severity)
+            self.assertTrue(evidence['notificationOnly'])
+            self.assertIsNone(evidence['rawSeverity'])
+            data['affected'][0]['versions'].pop()
+            level,evidence=m.python_rating(row,gh,{},version='3.15.3',query=args['query'])
+            self.assertTrue(evidence['lookupFailed'])
+            self.assertEqual(level,'unknown')
+
     def test_psf_alias_reuses_evidence_and_keeps_original_observation(self):
         row, alias, psf, record, calls, gh, args = self.alias_fixture()
         original = copy.deepcopy(row)

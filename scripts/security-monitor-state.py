@@ -28,6 +28,13 @@ def binding_digest(bindings):
                 or sorted(set(b['origins']))!=b['origins']
                 or type(b.get('protected')) is not bool):
             raise ValueError('Ambiguous or incomplete Issue binding')
+        if 'manualClosure' in b:
+            record=b['manualClosure']
+            if (not isinstance(record,dict) or not re.fullmatch('[0-9a-f]{64}',record.get('previousSnapshot',''))
+                    or record['previousSnapshot']==b['snapshot']
+                    or any(type(record.get(k)) is not int or record[k]<=0 for k in ('actorId','eventId'))
+                    or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',record.get('closedAt',''))):
+                raise ValueError('Invalid manual completion evidence')
         numbers.add(b['number'])
     return hashlib.sha256(json.dumps(bindings,sort_keys=True).encode()).hexdigest()
 

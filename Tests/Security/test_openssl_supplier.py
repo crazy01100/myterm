@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
+from test_security_issues import publish_confirmed
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -142,7 +143,7 @@ class SupplierTests(unittest.TestCase):
         original = report(False); original.update(self.report())
         original.update(observedOrigins=sorted(s.ORIGINS), toolchainCoverage={'checksComplete': True},
                         originCoverage={o: {'closureEligible': False} for o in s.ORIGINS})
-        sync.synchronize(original, api, True, ENV)
+        publish_confirmed(sync,original, api, True, ENV)
         fixed = copy.deepcopy(original); self.classify(fixed)
         self.assertEqual(sync.synchronize(fixed, api, True, ENV)[0]['action'], 'resolve')
         self.assertEqual(api.issues[0]['state'], 'closed')
@@ -159,7 +160,7 @@ class SupplierTests(unittest.TestCase):
                 original['findings'][0]['environmentObservations'].append(
                     {'environment': 'local', 'origin': 'python-runtime/openssl', 'versions': ['3.5.5']})
                 original['rawFindings'] = copy.deepcopy(original['findings'])
-            sync.synchronize(original, api, True, ENV)
+            publish_confirmed(sync,original, api, True, ENV)
             fixed = report(False); fixed.update(self.report()); self.classify(fixed)
             fixed.update(observedOrigins=sorted(s.ORIGINS), toolchainCoverage={'checksComplete': True},
                          originCoverage={o: {'closureEligible': False} for o in s.ORIGINS})

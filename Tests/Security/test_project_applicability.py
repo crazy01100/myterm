@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
+from test_security_issues import publish_confirmed
 from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -205,7 +206,7 @@ class ApplicabilityTests(unittest.TestCase):
         with self.assertRaises(ValueError): s.configuration(self.root)
 
     def test_close_not_applicable_then_same_scan_is_noop_and_drift_reopens_same_issue(self):
-        api=FakeGitHub();original=self.report();issues.synchronize(original,api,True,ENV)
+        api=FakeGitHub();original=self.report();publish_confirmed(issues,original,api,True,ENV)
         current=self.report();self.classify(current)
         result=issues.synchronize(current,api,True,ENV)
         self.assertEqual(result[0]['action'],'close-not-applicable')
@@ -214,20 +215,20 @@ class ApplicabilityTests(unittest.TestCase):
         self.assertIn('不是套件已修補',api.issues[0]['body'])
         self.assertEqual(issues.synchronize(current,api,True,ENV),[])
         self.assertEqual(len(api.comments),1)
-        issues.synchronize(original,api,True,ENV)
+        publish_confirmed(issues,original,api,True,ENV)
         self.assertEqual(len(api.issues),1);self.assertEqual(api.issues[0]['state'],'open')
         self.assertNotIn('applicabilityResolution',issues.fmt.parse_issue(api.issues[0]))
-        self.assertEqual(issues.synchronize(original,api,True,ENV),[])
+        self.assertEqual(publish_confirmed(issues,original,api,True,ENV),[])
 
     def test_historical_version_closes_only_when_current_origin_proven(self):
-        api=FakeGitHub();issues.synchronize(self.report(),api,True,ENV)
+        api=FakeGitHub();publish_confirmed(issues,self.report(),api,True,ENV)
         current=self.report([]);self.classify(current)
         issues.synchronize(current,api,True,ENV)
         self.assertEqual(api.issues[0]['state'],'closed')
         self.assertTrue(s.owned_resolution(issues.fmt.parse_issue(api.issues[0])))
 
-    def test_partial_scan_never_closes_but_confirmed_risk_can_reopen(self):
-        api=FakeGitHub();original=self.report();issues.synchronize(original,api,True,ENV)
+    def test_partial_scan_cannot_close_or_reopen_without_confirmation(self):
+        api=FakeGitHub();original=self.report();publish_confirmed(issues,original,api,True,ENV)
         partial=self.report();self.classify(partial)
         partial.update(scanStatus='failed',errors=['source failed'],publicationMode='additive',
                        sourceReview={'sourceVerified':True,'grantsRiskException':False,'policySHA256':'a'*64})
@@ -237,12 +238,14 @@ class ApplicabilityTests(unittest.TestCase):
         partial=copy.deepcopy(original);partial.update(scanStatus='failed',errors=['proof failed'],publicationMode='additive',
                        sourceReview={'sourceVerified':True,'grantsRiskException':False,'policySHA256':'a'*64})
         issues.synchronize(partial,api,True,ENV)
-        self.assertEqual(len(api.issues),1);self.assertEqual(api.issues[0]['state'],'open')
+        self.assertEqual(len(api.issues),1);self.assertEqual(api.issues[0]['state'],'closed')
+        publish_confirmed(issues,original,api,True,ENV)
+        self.assertEqual(api.issues[0]['state'],'open')
 
     def test_other_manual_not_planned_record_is_not_reopened(self):
-        api=FakeGitHub();original=self.report();issues.synchronize(original,api,True,ENV)
+        api=FakeGitHub();original=self.report();publish_confirmed(issues,original,api,True,ENV)
         api.issues[0].update(state='closed',state_reason='not_planned')
-        issues.synchronize(original,api,True,ENV)
+        publish_confirmed(issues,original,api,True,ENV)
         self.assertEqual(api.issues[0]['state'],'closed')
 
     def test_resolution_links_only_verified_repository_commit_and_run(self):

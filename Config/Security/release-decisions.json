@@ -187,6 +187,9 @@
     }
   ],
   "sourceFiles": {
+    "scripts/sync-security-issues.py": "31bb3886311e23fc6616985ad2ca09ffdb8e68a51a0e2b1eaa133935b27cd46d",
+    "Config/Security/impact-assessments.json": "e7ca551ac3efe52f74a2fdde46dab0b5a990a8aeb5584caac677da23edfceccf",
+    "scripts/security-risk-context.py": "27a91a7b7c52713f34b45c9d30c7b60fbf426073452b3746ef13e5a7748cf645",
     "Config/Security/source-review.json": "7bb2eed7e70fef1a34356abfd84d5cdb17cc91523387194bcdeadaa53c0da6de",
     "scripts/security-native-advisories.py": "36bb779cb41e8ea745d100bb2e235b48e061df00ac469d3d988c253a75c850bf",
     ".github/workflows/deploy-update-site.yml": "d72f62b78c694f54f55e74b4ebf5f57c5271339be5821513acc582d96627b180",
@@ -210,7 +213,7 @@
     "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9",
     "scripts/publish-release.sh": "bdd82f34ad3ae3b9aa66d3e16bbb4a811720640088620ba7ea9878f581d9553d",
     "scripts/release.sh": "89b7ae6f3146635156c4db418b661aaf144785cd24dc53dabcc1cab9d0d66c6d",
-    "scripts/security-audit.py": "a85e1a957e61311df5c02f13a060c6fd98dc2ff8f5e1506eb6fee0fe57203c82",
+    "scripts/security-audit.py": "ba538bdd8f7ac16a2a3cc5bd4108926bd701854e3fa34e98afd2dba622581f02",
     "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
     "scripts/update-lab-key.py": "1465b13e70e8e5532218a394178fd946b9a252f4301b62dfede1ef41c7277334",
     "scripts/verify-app.sh": "bf6501e8a95fd06141db23a06a73e6d0a7e50456dad7ba9543feca90a4a43b3e",
@@ -219,9 +222,9 @@
     "scripts/verify-public-update-site.sh": "99c8cc90e985b63dd4610fabdb47fff2476c96267ed7309eb144779e4f642d4e",
     "scripts/verify-release-assets.sh": "4571aacc5bcc79e1fc9ef9a35668a8f34073c8d8ad4d81f15f3ec9e21bfb581a",
     "scripts/verify-signed-release.py": "7c59ebf8dac63a65c62eb4012c2f7f735bdc9374a22f9c0fefda48960b37fc27",
-    "scripts/security-runtime-advisories.py": "36b6d4774b7a081c28e8df1bd7e1b8fcc48caae01667b27a95ff85a454bc4e77",
-    "scripts/security-risk-triage.py": "6788597e0033b9de801acacabafc4d3625081508cb9edc1a8f8377a5b9880d0a",
-    "scripts/security-monitor-state.py": "ee0ed9119c38e6b8948b2d186a55caae5916171c5027e1bc037ba8065a3c931b",
+    "scripts/security-runtime-advisories.py": "a3ee004aa68a07678733a0ec4d1662018b54bdc69a6eb8e7f0eaad1878432f6b",
+    "scripts/security-risk-triage.py": "74262388f4d1eaf888c6fca7a6ceff66dd45f2637cd8becf67e2e63eac5fa23e",
+    "scripts/security-monitor-state.py": "60e90b063ce0cc3e376a55467d8eb162f6d66e90f8f8ad3967955d0c5c4bfa7e",
     "Config/Security/risk-triage.json": "8033b8867dd4e1330d11b184812fb52cd68772508cfc978c90419e835be7b957",
     "scripts/security-source-review.py": "2f7b09f0289aa64f0a16bb695af65a134671da9e7601ff2aada021e146fc290b",
     "scripts/security-release-policy.py": "de78192d620b0fe89dd00c567ced66f12f02674c5daf04578777ad08894d149a",
@@ -238,7 +241,7 @@
     "scripts/security-monitor-receipt.py": "933ad32f791b150419650d235f78c33527a789e616cdc487f4f91fa1d35fef91",
     "scripts/security-python-maintenance.py": "8a79222409a300f363a6356f76b523875b0dbb5b034b51adbb25524503e9a5c7",
     "scripts/setup-project-python.py": "d4b0463e22d8a7839d7649101003b4a3a05a8d7f43f0a7e00d32f78a5552b2a7",
-    "scripts/sync-security-monitor-status.py": "c007dd1d2646f82ea15484aebf68331849f1f63340aaad862a338fc47d631a53"
+    "scripts/sync-security-monitor-status.py": "5f9298e74171e07fc79b8890c3b133fb3339a13cf01cba8fcdcefc2e361304a0"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",
