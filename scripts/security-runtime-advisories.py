@@ -156,17 +156,21 @@ def normalize_severity(value):
     return name if name in ('critical', 'high', 'moderate', 'low') else 'unknown'
 
 
-def psf_record(identifier, path, gh):
-    """Read only the fixed CVE List path derived from the observed ID."""
-    asset = gh('repos/'+CVE_REPO+'/contents/'+path)
+def github_json(repo, path, gh):
+    asset = gh('repos/'+repo+'/contents/'+path)
     if (asset.get('type') != 'file' or asset.get('path') != path or asset.get('encoding') != 'base64'
             or not 0 < asset['size'] <= 1024*1024 or len(asset['content']) > 2*1024*1024):
-        raise ValueError('Invalid CVE List asset')
+        raise ValueError('Invalid advisory asset')
     raw = base64.b64decode(''.join(asset['content'].split()), validate=True)
     if (len(raw) != asset['size'] or
             hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest() != asset['sha']):
-        raise ValueError('CVE List blob mismatch')
-    record = json.loads(raw)
+        raise ValueError('Advisory blob mismatch')
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+
+
+def psf_record(identifier, path, gh, version=None):
+    """Read only the fixed CVE List path derived from the observed ID."""
+    record, sha = github_json(CVE_REPO, path, gh)
     meta = record['cveMetadata']
     cna = record['containers']['cna']
     provider = cna['providerMetadata']
@@ -177,7 +181,14 @@ def psf_record(identifier, path, gh):
             or not cna['affected'] or not all(p.get('vendor') == 'Python Software Foundation'
                 and p.get('product') == 'CPython' for p in cna['affected'])):
         raise ValueError('Unverified PSF record')
-    return cna.get('metrics', []), hashlib.sha256(raw).hexdigest()
+    if version is not None:
+        # Only the reviewed 3.12 range is supported. Never use another branch's fix.
+        ranges = [v for p in cna['affected'] for v in p['versions']
+                  if v['version'] == '0' or v['version'].startswith('3.12.')]
+        if (len(cna['affected']) != 1 or version != '3.12.16'
+                or ranges != [dict(version='0', lessThan='3.12.17', status='affected', versionType='python')]):
+            raise ValueError('Unreviewed CPython affected range')
+    return cna.get('metrics', []), sha
 
 
 def psf_rating(metrics, vectors):
@@ -205,11 +216,65 @@ def psf_rating(metrics, vectors):
     return {k:data[k] for k in ('version','vectorString','baseScore','baseSeverity')}
 
 
-def python_rating(row, gh, cache):
+def reviewed_alias(row, rule, version, gh, query):
+    ident, cve = row['id'], rule['cve']
+    match = re.fullmatch(r'CVE-([0-9]{4})-([0-9]{4,19})', cve)
+    if (not match or not re.fullmatch(r'PSF-[0-9]{4}-[0-9]+', ident)
+            or [a for a in row['aliases'] if a.startswith('CVE-')] != [cve]):
+        raise ValueError('Ambiguous PSF alias')
+    path = 'advisories/python/'+ident+'.json'
+    psf, raw_sha = github_json('psf/advisory-database', path, gh)
+    affected, = row['affected']
+    published = dt.datetime.fromisoformat(psf['published'])
+    if (psf['id'] != ident or psf['aliases'] != [cve] or psf.get('withdrawn') or row.get('withdrawn')
+            or not published.tzinfo or published > dt.datetime.now(dt.timezone.utc)
+            or psf['published'] != row['published'] or psf['details'] != row['details']
+            or psf['affected'] != [{'ranges':affected['ranges']}]
+            or 'v'+version not in affected['versions']
+            or affected['database_specific']['source'] != 'https://github.com/psf/advisory-database/blob/main/'+path
+            or digest({k:psf[k] for k in ('id','published','aliases','details','affected')}) != rule['psfSHA256']):
+        raise ValueError('PSF origin or scope changed')
+    alias = query('https://api.osv.dev/v1/vulns/'+cve, None)
+    db = alias['database_specific']
+    path = f'cves/{match[1]}/{match[2][:-3]}xxx/{cve}.json'
+    source = 'https://github.com/'+CVE_REPO+'/tree/main/'+path
+    if (alias['id'] != cve or alias.get('withdrawn') or alias['published'] != psf['published']
+            or [a for a in alias['aliases'] if a.startswith(('PSF-', 'CVE-'))] != [ident]
+            or db.get('cna_assigner') != 'PSF' or db.get('osv_generated_from') != source
+            or len(alias['affected']) != 1 or len(alias['affected'][0]['ranges']) != 1
+            or alias['affected'][0]['ranges'][0].get('type') != 'GIT'
+            or alias['affected'][0]['ranges'][0].get('repo') != 'https://github.com/python/cpython'):
+        raise ValueError('CVE alias or source changed')
+    metrics, sha = psf_record(cve, path, gh, version)
+    rating = psf_rating(metrics, alias['severity'])
+    if not rating:
+        raise ValueError('Unverified PSF rating')
+    level = normalize_severity(rating['baseSeverity'])
+    for record in (psf, row, alias):
+        stated = record.get('database_specific', {}).get('severity')
+        if ((stated is not None and normalize_severity(stated) != level)
+                or record.get('severity', alias['severity']) != alias['severity']):
+            raise ValueError('Conflicting PSF severity')
+    return dict(cve=cve, version=version, psfSHA256=rule['psfSHA256'], psfBlobSHA256=raw_sha,
+                aliasSHA256=digest(alias), cnaSource=source, cnaSHA256=sha, rating=rating)
+
+
+def python_rating(row, gh, cache, *, rule=None, version=None, query=None):
     db = row.get('database_specific', {})
     level = db.get('severity')
     evidence = {'source':'OSV', 'rawSeverity':level, 'advisorySHA256':digest(row)}
     severity = normalize_severity(level)
+    if rule is not None:
+        key = (evidence['advisorySHA256'], version)
+        if key not in cache:
+            try:
+                cache[key] = reviewed_alias(row, rule, version, gh, query)
+            except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired):
+                cache[key] = None
+        if cache[key] is None:
+            return severity, dict(evidence, lookupFailed=True)
+        evidence.update(cache[key])
+        return normalize_severity(evidence['rating']['baseSeverity']), evidence
     match = re.fullmatch(r'CVE-([0-9]{4})-([0-9]{4,19})', row['id'])
     missing = level is None or (isinstance(level, str) and level.strip().lower() in ('', 'unknown'))
     if not missing or not match or db.get('cna_assigner') != 'PSF':
@@ -269,6 +334,7 @@ def scan_node(inventory,gh,download=get_bytes):
 
 
 def scan_python(inventory,gh,query):
+    aliases=json.loads((ROOT/'Config/Security/risk-triage.json').read_bytes())['cpythonAliases']
     item,origins=runtime_origins(inventory,'python','python');cache={};findings=[];mapping=[]
     cna_cache={};evidence=[]
     for origin in origins:
@@ -288,14 +354,14 @@ def scan_python(inventory,gh,query):
             if not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',identifier) or identifier in seen:
                 raise ValueError('Invalid or duplicate CPython advisory')
             seen.add(identifier)
-            if row.get('withdrawn'):
+            if row.get('withdrawn') and identifier not in aliases:
                 stamp=dt.datetime.fromisoformat(row['withdrawn'])
                 if stamp.tzinfo is None or stamp>dt.datetime.now(dt.timezone.utc): raise ValueError('Invalid withdrawal')
                 continue
             if not any(r.get('type')=='GIT' and r.get('repo')=='https://github.com/python/cpython'
                        for a in row.get('affected',[]) for r in a.get('ranges',[])):
                 raise ValueError('Commit finding does not identify CPython')
-            severity, proof=python_rating(row,gh,cna_cache)
+            severity, proof=python_rating(row,gh,cna_cache,rule=aliases.get(identifier),version=version,query=query)
             evidence.append(dict(proof,id=identifier,origin=origin['origin'],severity=severity))
             result=finding(identifier,'CPython',origin,inventory,'https://osv.dev/vulnerability/'+identifier,
                            severity,basis='version-only')

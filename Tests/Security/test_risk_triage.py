@@ -175,6 +175,43 @@ class CandidateTests(unittest.TestCase):
                 self.assertEqual(row['disposition'],'individual')
                 if fault=='impact':self.assertEqual(row['releaseEffect'],'block')
 
+    def alias_report(self, ident):
+        self.runtime_report(None)
+        rt = self.r['runtimeAdvisories']['python']
+        rule = self.policy['cpythonAliases'][ident]
+        for proof in rt['severityEvidence']:
+            proof.update(id=ident, cve=rule['cve'], version='3.12.16', severity='low',
+                         cnaSource='https://github.com/CVEProject/cvelistV5/tree/main/cves/2026/'
+                                   +rule['cve'].split('-')[-1][:-3]+'xxx/'+rule['cve']+'.json',
+                         cnaSHA256='b'*64, aliasSHA256='c'*64, psfBlobSHA256='d'*64,
+                         psfSHA256=rule['psfSHA256'], rating={'baseSeverity':'LOW'})
+        for f in rt['findings']:
+            f.update(id=ident, severity='low', url='https://osv.dev/vulnerability/'+ident)
+        self.r['findings'] = a.merge_findings(rt['findings'])
+        self.rebuild()
+        self.r['collectionEvidence']['collectors'][-1]['findings'] = [a.risk_projection(f) for f in rt['findings']]
+        return t.build(self.r,self.root)['rows'][0]
+
+    def test_psf_alias_does_not_downgrade_http_or_absorb_missing_platform_proof(self):
+        http = self.alias_report('PSF-2026-47')
+        self.assertEqual((http['disposition'], http['releaseEffect']), ('individual', 'block'))
+        self.assertEqual(self.alias_report('PSF-2026-49')['disposition'], 'individual')
+        for i in (48,50,51,53,55):
+            row = self.alias_report('PSF-2026-'+str(i))
+            self.assertEqual(row['disposition'], 'candidate')
+            if i == 53:
+                self.assertIn('CVE-2026-124249', row['reason'])
+                self.assertIn('#267', row['reason'])
+            rt = self.r['runtimeAdvisories']['python']
+            rt['severityEvidence'][0]['aliasSHA256'] = 'f'*64
+            self.assertEqual(t.build(self.r,self.root)['rows'][0]['disposition'], 'individual')
+
+    def test_psf_alias_concurrent_ids_do_not_transfer_twice(self):
+        self.alias_report('PSF-2026-53')
+        rt = self.r['runtimeAdvisories']['python']
+        rt['findings'].append(dict(rt['findings'][0], id='CVE-2026-124249'))
+        self.assertEqual(t.build(self.r,self.root)['rows'][0]['disposition'], 'individual')
+
     def test_runtime_reclassification_preserves_full_transfer_and_reopen_protocol(self):
         self.policy['preannouncements']=[]
         (self.root/t.CONFIG).write_text(json.dumps(self.policy))

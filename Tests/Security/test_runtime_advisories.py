@@ -174,6 +174,71 @@ class RuntimeAdvisoryTests(unittest.TestCase):
             self.assertIsNone(proof['rawSeverity'])
             self.assertEqual(proof['cnaSHA256'],hashlib.sha256(json.dumps(record).encode()).hexdigest())
 
+    def alias_fixture(self):
+        alias, record, gh, calls = self.psf_fixture()
+        record['containers']['cna']['affected'][0]['versions'] = [
+            dict(version='0', lessThan='3.12.17', status='affected', versionType='python')]
+        ident = 'PSF-2099-2'
+        alias.update(aliases=[ident], published='2025-01-01T00:00:00Z')
+        psf = dict(self.python_advisory(), id=ident, aliases=[alias['id']],
+                   details='Fixture', published=alias['published'])
+        rule = dict(cve=alias['id'], psfSHA256=m.digest(psf), candidate=True)
+        path = 'advisories/python/'+ident+'.json'
+        row = copy.deepcopy(psf)
+        row['affected'][0].update(versions=['v3.12.16'], database_specific={
+            'source':'https://github.com/psf/advisory-database/blob/main/'+path})
+        def read(endpoint):
+            if not endpoint.startswith('repos/psf/'):
+                return gh(endpoint)
+            self.assertEqual(endpoint, 'repos/psf/advisory-database/contents/'+path)
+            raw = json.dumps(psf).encode()
+            return dict(type='file', path=path, encoding='base64', size=len(raw),
+                        content=base64.b64encode(raw).decode(),
+                        sha=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest())
+        def query(url, payload):
+            self.assertEqual(url, 'https://api.osv.dev/v1/vulns/CVE-2099-98765')
+            self.assertIsNone(payload)
+            return alias
+        return row, alias, psf, record, calls, read, dict(rule=rule, version='3.12.16', query=query)
+
+    def test_psf_alias_reuses_evidence_and_keeps_original_observation(self):
+        row, alias, psf, record, calls, gh, args = self.alias_fixture()
+        original = copy.deepcopy(row)
+        cache = {}
+        for _ in range(2):
+            severity, proof = m.python_rating(row, gh, cache, **args)
+            self.assertEqual((severity, proof['cve'], proof['rawSeverity']), ('moderate', alias['id'], None))
+            self.assertEqual(proof['advisorySHA256'], m.digest(original))
+            self.assertEqual(proof['aliasSHA256'], m.digest(alias))
+        self.assertEqual(row, original)
+        self.assertEqual(len(calls), 1)
+        row['aliases'].append('CVE-2099-1234')
+        self.assertTrue(m.python_rating(row, gh, cache, **args)[1]['lookupFailed'])
+
+    def test_psf_alias_drift_never_borrows_a_lower_rating(self):
+        for fault in ('multiple','reverse','source','issuer','record','vector','versions','version',
+                      'withdrawn','published','cna','changed','offline','level','forward'):
+            row, alias, psf, record, calls, gh, args = self.alias_fixture()
+            if fault == 'multiple': row['aliases'].append('CVE-2099-2222')
+            if fault == 'reverse': alias['aliases'] = ['PSF-2099-1']
+            if fault == 'source': row['affected'][0]['database_specific']['source'] += 'x'
+            if fault == 'issuer': alias['database_specific']['cna_assigner'] = 'other'
+            if fault == 'record': alias['id'] = 'CVE-2099-7777'
+            if fault == 'vector': alias['severity'][0]['score'] += 'x'
+            if fault == 'versions': row['affected'][0]['versions'] = []
+            if fault == 'version': args['version'] = '3.12.17'
+            if fault == 'withdrawn': psf['withdrawn'] = '2025-01-02T00:00:00Z'
+            if fault == 'published': alias.pop('published')
+            if fault == 'cna': record['containers']['cna']['affected'][0]['versions'][0]['lessThan'] = '3.12.15'
+            if fault == 'changed': psf['details'] = row['details'] = 'changed'
+            if fault == 'offline': args['query'] = lambda *_: (_ for _ in ()).throw(OSError('offline'))
+            if fault == 'level': row['database_specific'] = {'severity':'high'}
+            if fault == 'forward': row['aliases'] = []
+            with self.subTest(fault=fault):
+                level, proof = m.python_rating(row, gh, {}, **args)
+                self.assertEqual(level, 'high' if fault == 'level' else 'unknown')
+                self.assertTrue(proof['lookupFailed'])
+
     def test_no_lookup_for_known_level_or_untrusted_link_or_identity(self):
         for field,value,want in [('severity',' High ','high'),('severity','invalid','unknown'),
                 ('osv_generated_from','https://example.invalid/advisory','unknown'),('cna_assigner','other','unknown')]:

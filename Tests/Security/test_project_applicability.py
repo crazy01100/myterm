@@ -157,6 +157,30 @@ class ApplicabilityTests(unittest.TestCase):
             f = {**self.finding, **change}; r = self.report([f]); self.classify(r)
             self.assertEqual(r['findings'], [f]); self.assertFalse(r['projectApplicabilityReviews'])
 
+    def test_windows_tarfile_requires_its_own_advisory_and_live_match(self):
+        rule = next(r for r in self.policy['rules'] if r['id'] == 'PSF-2026-49')
+        record = dict(self.advisory, id=rule['id'], details='Windows tarfile', aliases=['CVE-2026-107784'])
+        rule['advisorySHA256'] = s.advisory_digest(record, 'psf')
+        self.write_policy()
+        hit = dict(self.finding, id=rule['id'], version='3.12.16',
+                   environmentObservations=[dict(o, versions=['3.12.16']) for o in self.finding['environmentObservations']])
+        def fetch(r, _):
+            return record if r['id'] == rule['id'] else self.advisory
+        with patch.object(s, 'python_platforms', return_value=self.platforms):
+            report = self.report([hit])
+            s.classify(report, self.root, fetch)
+            self.assertEqual(report['errors'], [])
+            self.assertEqual(report['findings'], [])
+            self.assertEqual(s.previous_decision(report, hit)['advisorySHA256'], rule['advisorySHA256'])
+            s.revalidate(report, self.root, fetch)
+            with self.assertRaises(ValueError):
+                s.revalidate(report, self.root, lambda *_: self.advisory)
+            for rows in ([], [dict(hit, queryComplete=False)], [dict(hit, version='3.12.15')]):
+                missing = self.report(rows)
+                s.classify(missing, self.root, fetch)
+                self.assertIsNone(s.previous_decision(missing, hit))
+                self.assertEqual(missing['findings'], rows)
+
     def test_coverage_proof_exists_without_current_version_match(self):
         r = self.report([]); self.classify(r)
         self.assertEqual(len(r['projectApplicabilityProofs']),1)

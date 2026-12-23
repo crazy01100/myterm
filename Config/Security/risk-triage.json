@@ -120,7 +120,22 @@
       "scope": "development"
     }
   ],
-  "projectRisks": [],
+  "projectRisks": [
+    {
+      "id": "PSF-2026-47",
+      "component": "CPython",
+      "scope": "development",
+      "status": "suspected-applicable",
+      "reason": "公告查詢及工具下載經 urllib 使用 http.client 回應解析。維持獨立追蹤，待兩個受管環境均採用已驗證的修補版本後再評估。"
+    },
+    {
+      "id": "CVE-2026-103995",
+      "component": "CPython",
+      "scope": "development",
+      "status": "suspected-applicable",
+      "reason": "公告查詢及工具下載經 urllib 使用 http.client 回應解析。維持獨立追蹤，待兩個受管環境均採用已驗證的修補版本後再評估。"
+    }
+  ],
   "preannouncements": [],
   "noticeTransitions": [
     {
@@ -135,5 +150,43 @@
       "reviewedContentSHA256": "78c9c9f1a84d0be694ae620e44dfd4f3852a775d44ca8af7dd903342caa2f1fc",
       "reviewPR": 263
     }
-  ]
+  ],
+  "cpythonAliases": {
+    "PSF-2026-47": {
+      "cve": "CVE-2026-103995",
+      "candidate": false,
+      "psfSHA256": "6db5f7b85f5ee15871c357e09b836906daba136b7c815651b095045aec91b339"
+    },
+    "PSF-2026-48": {
+      "cve": "CVE-2026-116566",
+      "candidate": true,
+      "psfSHA256": "5ba867c8a0207dbece5f5154702a3ae5cd3e58af57b59336fff4ed89f1090ff3"
+    },
+    "PSF-2026-49": {
+      "cve": "CVE-2026-107784",
+      "candidate": false,
+      "psfSHA256": "8af006fb8c0269c31359a9a769f1c585e6c35c4495821a55170d14d5134a1963"
+    },
+    "PSF-2026-50": {
+      "cve": "CVE-2026-115559",
+      "candidate": true,
+      "psfSHA256": "0849f8aae2d982bdef5829aad582d2038ae66bc92e6fa430cddb3c4ca4be7b57"
+    },
+    "PSF-2026-51": {
+      "cve": "CVE-2026-115791",
+      "candidate": true,
+      "psfSHA256": "e90385ec29678542384bcecb18115f9c201a14aa2db11a0a617d2cd25dc898af"
+    },
+    "PSF-2026-53": {
+      "cve": "CVE-2026-124249",
+      "candidate": true,
+      "psfSHA256": "4e822572bcee6d9e94b37b876da788a44b07560bce99713ea13bd8c32ee54cc8",
+      "historyIssue": 267
+    },
+    "PSF-2026-55": {
+      "cve": "CVE-2026-16052",
+      "candidate": true,
+      "psfSHA256": "82d0cabd0c5e7e78435f9eeaa172e8d546bbde54769e0c8715ee8e97214129d4"
+    }
+  }
 }

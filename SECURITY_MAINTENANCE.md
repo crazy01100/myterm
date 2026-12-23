@@ -120,7 +120,7 @@ Firebase CLI 固定為 `16.0.1`。執行 `npm ci --ignore-scripts` 後，以專�
 
 `compression 1.8.2`與`proxy-addr 2.0.8`以父套件原相容範圍更新鎖檔，沒有新增覆寫。`firebase-http-dependencies.test.cjs`涵蓋gzip／deflate／Brotli回應中止後資源釋放、真實superstatic壓縮／非壓縮回應，以及Firebase與MCP使用的Express 4／5代理信任子網和loopback HTTP正反例。兩項只屬開發工具；Hosting入口限制不代替相依修補。
 
-`@modelcontextprotocol/sdk 1.32.2`、`hono 4.13.19`及`@hono/node-server 2.1.10`沿父套件相容範圍鎖定，不新增覆寫。SDK 1.x仍在官方bug／security維護期，本輪不遷移至2.x。Firebase MCP使用SDK Server，具備stdio及可選HTTP/SSE模式；專案wrapper拒絕mcp及experimental:mcp，正常允許用途不啟動這些入口。Firebase未設定實驗taskStore，未使用SDK HTTP/OAuth client、bearer middleware或Hono serveStatic；OneMcpServer使用Firebase自身apiv2.Client。這些來源判斷不涵蓋直接繞過wrapper或其他獨立MCP應用。
+`@modelcontextprotocol/sdk 1.32.2`、`hono 4.13.28`及`@hono/node-server 2.1.10`沿父套件相容範圍鎖定，不新增覆寫。SDK 1.x仍在官方bug／security維護期，本輪不遷移至2.x。Firebase MCP使用SDK Server，具備stdio及可選HTTP/SSE模式；專案wrapper拒絕mcp及experimental:mcp，正常允許用途不啟動這些入口。Firebase未設定實驗taskStore，未使用SDK HTTP/OAuth client、bearer middleware或Hono serveStatic；OneMcpServer使用Firebase自身apiv2.Client。這些來源判斷不涵蓋直接繞過wrapper或其他獨立MCP應用。
 
 SDK更新修正tasks的session綁定及HTTP/OAuth跨來源redirect政策；不設定`redirectPolicy: 'follow'`恢復舊行為。GHSA-46jr-4wx8-v453與GHSA-rvq5-wwqv-78pq的新保護選項預設關閉：未來若允許HTTP MCP，須另外限制工具輸入元素（`maxToolInputElements`）與request body；採用SDK bearer驗證時須同時設定`expectedResource`及由verifier回傳`AuthInfo.resource`。不得把單純升級宣稱為所有HTTP用法已受保護。先前OAuth issuer／expectedIssuer與舊憑證界線亦維持。
 
@@ -180,6 +180,8 @@ OpenSSL 官方 CNA 的廠商與產品只接受唯一的 `OpenSSL`／`OpenSSL` �
 執行環境核心另由`security-runtime-advisories.py`查核：Node.js按同一官方提交的逐檔公告清單及Git blob核對，不依賴可能落後的彙整index；CPython以當次解譯器身分與版本對應官方release commit，再查OSV的commit公告。原始查詢與環境origin獨立保存，未知版本／格式、缺檔或分頁不完整均阻擋。此對應不證明下游廠商補丁、原生庫或無CVE新聞已涵蓋，也不單獨授予自動結案資格。
 
 CPython 與 Node.js 核心公告首次分流及原單轉存都要求同一環境的每條命中路徑僅符合版本條件，且有一致可信的低度或中度等級。Node.js 須明確命中受影響範圍且未命中修補範圍。CPython 的 OSV 回應缺少文字等級時，按 CVE 編號推導固定的 CVEProject/cvelistV5 路徑，確認 OSV 來源、PSF 身分、已發布狀態、產品、單一通用 CVSS 評分與向量。等級不明、衝突、高度或重大風險仍獨立審閱。必要查詢失敗會保留命中並阻擋驗證。符合這些條件後仍要通過共用候選檢查，保留原始資料及既有發布規則。
+
+若原始編號為已審的 PSF 公告，僅按 `risk-triage.json` 明列的對應核對 PSF 官方內容、唯一 CVE、雙向別名、CPython 版本範圍、發布狀態及相符的評分向量。兩個受管來源的證據須一致。衝突、缺漏或必要查詢失敗時阻擋轉存。實際經過 http.client 的回應解析風險維持獨立追蹤。Windows 限定的 tarfile 公告另驗平台。CookieJar 的 PSF 編號保留原 CVE 歷史連結，同時命中兩個編號時須獨立審閱。候選須先保存及讀回才可關閉原單。
 
 `toolchain-inventory.json` 列出專案實際用途：App 相依、根 npm、獨立 npm、Node、專案 Python／pip／CA／驗簽套件、部署工具、Actions、Firestore 與 Rules 使用的 Java，以及專案 GitHub CLI。舊 platform collector 僅保留 gh。OS 更新與整個 runner 映像不查詢、不通知、不建立 Issue、不阻擋；系統名稱／架構只供選擇封裝與相容性診斷。未使用的 gcloud、Pillow、Termius 不為監測而安裝。僅可載入或由監測自己 import 的內附庫，先列用途未確認候選；SQLite 兩筆保留於 candidateFindings，不冒稱已修復，也不充當全專案阻擋。
 
@@ -293,7 +295,7 @@ OpenSSL 官方 CNA 的嚴重度文字會先去除前後空白並統一大小寫�
 
 ### 精確平台／封裝不適用的結案
 
-`security-project-applicability.py` 處理明列的已審範圍：CPython 的 Windows 限定 mimetypes 公告、固定官方 GitHub CLI 未編入的 OpenPGP 公告、upload-artifact 精確 lodash 子集不含受影響實作的兩則公告，以及下述精確 C／HTML 函式子集。`Config/Security/project-applicability.json` 綁定官方公告內容、資產與受審來源圖；`Config/Security/applicability/` 保存必要的公開來源證據。這不涵蓋只有輸入受限、未找到呼叫或背景行為未明的其他版本命中。
+`security-project-applicability.py` 處理明列的已審範圍：CPython 的 Windows 限定 mimetypes 與 tarfile 公告（後者須有兩個受管來源的當次完整命中及相同版本，公告消失不構成結案依據）、固定官方 GitHub CLI 未編入的 OpenPGP 公告、upload-artifact 精確 lodash 子集不含受影響實作的兩則公告，以及下述精確 C／HTML 函式子集。`Config/Security/project-applicability.json` 綁定官方公告內容、資產與受審來源圖；`Config/Security/applicability/` 保存必要的公開來源證據。這不涵蓋只有輸入受限、未找到呼叫或背景行為未明的其他版本命中。
 
 lodash 的 GHSA-f23m-r3pf-42rh 子集核對包含 `unset`、`omit`、`pullAt` 及共用的 `_basePullAt`／`_baseUnset`；`pullAt` 透過這兩層實作到達公告涉及的刪除路徑。只有固定官方 Action 的完整受審模組圖均未包含上述實作時才適用，不能擴及 lodash-es、lodash-amd 或獨立套件。官方公告的受影響函式、版本或說明改變時，須重新審閱後才能更新綁定；既有封裝或證據漂移仍停止沿用結論。
 
