@@ -98,7 +98,7 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 ### Sparkle 更新用途的精確判定
 
-`GHSA-gcjm-h3jh-p2vc` 的判定僅適用於已審閱的 MyTerm 官方 `.app` 更新途徑。來源固定 Sparkle 2.11.0 的版本與提交，綁定標準建置、ZIP、簽章與驗簽入口及正式產品公鑰。來源和新成品都必須明確將 `SUAllowsPackageUpdates` 設為布林值 `false`。已發布的 MyTerm 1.11.1 內附 2.10.1，僅接受原版本、Build、提交及五項資產雜湊完全相符的舊版證據。每次獨立驗證 feed 與 ZIP 簽章、解壓前驗證設定、實際框架、產品身分及僅安裝 App 的條件。原始命中保留。自架、其他產品、Beta 或未知版本不得沿用此判定。
+`GHSA-gcjm-h3jh-p2vc` 的判定僅適用於已審閱的 MyTerm 官方 `.app` 更新途徑。來源固定 Sparkle 2.11.1 的版本與提交，綁定標準建置、ZIP、簽章與驗簽入口及正式產品公鑰。來源和新成品都必須明確將 `SUAllowsPackageUpdates` 設為布林值 `false`。已發布的 MyTerm 1.11.1 內附 2.10.1，僅接受原版本、Build、提交及五項資產雜湊完全相符的舊版證據。每次獨立驗證 feed 與 ZIP 簽章、解壓前驗證設定、實際框架、產品身分及僅安裝 App 的條件。原始命中保留。自架、其他產品、Beta 或未知版本不得沿用此判定。
 
 `Config/Security/applicability/sparkle-package-update.json` 與 `security-sparkle-applicability.py` 保存此限定契約。正式發布／部署另驗當次已簽署交付，不借用目前來源或舊版的判定。來源、資產、公告或保護條件變動會撤銷舊結論並觸發警示。只有確認影響才重開原單。證據或公告寫入失敗時停止一般寫入，不能關單或產生成功收據。保留原始告警、嚴重度、歷史及 main 寫入限制。
 

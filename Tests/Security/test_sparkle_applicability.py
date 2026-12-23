@@ -278,6 +278,23 @@ class SparkleTests(unittest.TestCase):
         r['findings'] = extra.copy(); self.classify(r)
         self.assertEqual(r['findings'], extra)
 
+    def test_patch_does_not_extend_prior_use_decisions_to_delta_advisory(self):
+        # The last published host and a previous source pin remain distinct.
+        old_pin = ('2.11.0', 'bef2743ccad93e1c04e70c44cd80252d90d2637f')
+        self.assertNotEqual((m.VERSION, m.REVISION), old_pin)
+        self.assertNotEqual(m.PREVIOUS_SPARKLE, old_pin)
+        self.pin = old_pin
+        self.make_assets()
+        self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+        r = self.report()
+        delta = [{**self.finding(scope), 'id': 'GHSA-gp69-q8j4-86h7', 'version': version}
+                 for scope, version in [('current-source', old_pin[0]),
+                                        ('released-app', m.PREVIOUS_SPARKLE[0])]]
+        r['findings'] = copy.deepcopy(delta)
+        self.classify(r)
+        self.assertEqual(r['findings'], delta)
+        self.assertFalse(any(m.target(f) for f in delta))
+
     def test_scope_tag_and_proof_substitution_cannot_close(self):
         r = self.report(); self.classify(r)
         for f in [{**self.finding('released-app'), 'releaseTag': 'v1.0.0'},
