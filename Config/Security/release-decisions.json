@@ -213,7 +213,7 @@
     "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9",
     "scripts/publish-release.sh": "bdd82f34ad3ae3b9aa66d3e16bbb4a811720640088620ba7ea9878f581d9553d",
     "scripts/release.sh": "89b7ae6f3146635156c4db418b661aaf144785cd24dc53dabcc1cab9d0d66c6d",
-    "scripts/security-audit.py": "ba538bdd8f7ac16a2a3cc5bd4108926bd701854e3fa34e98afd2dba622581f02",
+    "scripts/security-audit.py": "4dace46d32a6c0cb944356fc2f41c0ca847ed11da1c993cd402853989c7392fb",
     "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
     "scripts/update-lab-key.py": "1465b13e70e8e5532218a394178fd946b9a252f4301b62dfede1ef41c7277334",
     "scripts/verify-app.sh": "bf6501e8a95fd06141db23a06a73e6d0a7e50456dad7ba9543feca90a4a43b3e",
@@ -227,7 +227,7 @@
     "scripts/security-monitor-state.py": "60e90b063ce0cc3e376a55467d8eb162f6d66e90f8f8ad3967955d0c5c4bfa7e",
     "Config/Security/risk-triage.json": "8033b8867dd4e1330d11b184812fb52cd68772508cfc978c90419e835be7b957",
     "scripts/security-source-review.py": "2f7b09f0289aa64f0a16bb695af65a134671da9e7601ff2aada021e146fc290b",
-    "scripts/security-release-policy.py": "de78192d620b0fe89dd00c567ced66f12f02674c5daf04578777ad08894d149a",
+    "scripts/security-release-policy.py": "1140c7b6f10b21d4b4500e464f80cd87208400ce646c3f425d5a66d0016a5b30",
     "scripts/security-ci-gate.py": "ef48672869ef4b901b9d7a51fc512fbff9159a30815a392046288650e6100be2",
     "scripts/security-sparkle-applicability.py": "aceaef1950214b6473f015f2853548c1df31bf94c75302d6e09045a573c66c78",
     "Config/Security/applicability/sparkle-package-update.json": "738907cd213f00ad0bb0e5e4cf4f74def5e0b9952d81715a08768e930c12e0c8",
@@ -241,12 +241,55 @@
     "scripts/security-monitor-receipt.py": "933ad32f791b150419650d235f78c33527a789e616cdc487f4f91fa1d35fef91",
     "scripts/security-python-maintenance.py": "8a79222409a300f363a6356f76b523875b0dbb5b034b51adbb25524503e9a5c7",
     "scripts/setup-project-python.py": "d4b0463e22d8a7839d7649101003b4a3a05a8d7f43f0a7e00d32f78a5552b2a7",
-    "scripts/sync-security-monitor-status.py": "5f9298e74171e07fc79b8890c3b133fb3339a13cf01cba8fcdcefc2e361304a0"
+    "scripts/sync-security-monitor-status.py": "5f9298e74171e07fc79b8890c3b133fb3339a13cf01cba8fcdcefc2e361304a0",
+    "scripts/security-release-tool-use.py": "bc86038f835dca5d8dc1613eedc5dffd13fa38514fe3b63874b69adaf3b31975",
+    "scripts/python-toolchain.py": "da3b2ce8453b0a3b2ebf826702f60976d9fbc8a29c42110671043c1425417ca2",
+    "scripts/python-verifier-wheels.py": "d3bee14506ce1d1daa234f12777bdf19855401b46c038fe1dbefafdde81e32df",
+    "scripts/setup-security-tools.sh": "224d79f9cbc599f9230fd39a711d1b8027b21ff292acc7926c43a21761e45959",
+    "Config/Security/python-tools.json": "35aeb3f74f0a8b839bb36f64ad1f86ebdd3545e9e4ffd3d8d74cdd789ac495b9",
+    "Config/Security/verifier-wheels.json": "be1d95e4004f752a14181a56492d0e3d705780eb7d24fde98ed45b9ae41eca52",
+    "Tests/Security/requirements.txt": "e68a6b31c172e75b7e89404ff40b0dda4f811baf7465f91ec9f634ccc90d308d"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",
     ".github/workflows/security-checks.yml",
     ".github/workflows/security-gate.yml",
     ".github/workflows/security-monitor-health.yml"
+  ],
+  "reviewedToolUses": [
+    {
+      "component": "CPython",
+      "collector": "python",
+      "version": "3.15.3",
+      "origins": [
+        "python-runtime/cpython",
+        "security-tools/cpython"
+      ],
+      "consumersSHA256": "2c2d3ea30dfcdfe58818d9f8dbb69f0740ac9b92cbc2d31fa719dc347f27c3a7",
+      "stdlibSHA256": {
+        "ssl.py": [
+          "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",
+          "52c1bcf21c99e466b18452551bfc0c2d8bc592dbe3559dfec5041d147d228e95"
+        ],
+        "urllib/request.py": [
+          "f22a2c1373ed9232e2feab802acbe48fb6beddd18aa64c708a6e36cadd3a2050"
+        ],
+        "http/client.py": [
+          "a7cbea0d057eb87747c590e88cbf8a24e2e35ca3bc26b99b69f21c91a0f1c857"
+        ]
+      },
+      "absentSymbols": [
+        "get_server_certificate"
+      ],
+      "operations": [
+        {
+          "advisory": "PSF-2026-56",
+          "proof": "operation-absent",
+          "symbol": "get_server_certificate",
+          "evidenceSHA256": "815064c5e98f6f94b11b081eb26a250fe8f6140268b14e93490eaaa18a018a26",
+          "reason": "The reviewed scripts and both verified wheel sets do not use the certificate retrieval API. TLS uses a validating context. Keep monitoring all versions and recheck every release stage."
+        }
+      ]
+    }
   ]
 }

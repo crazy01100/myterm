@@ -478,6 +478,8 @@ GitHub CLI 與 Java 的官方封裝下載只對 curl 原有暫時錯誤額外重
 
 監測新增範圍的修補另列待辦，合併 workflow 明確使用 `security-audit.py --merge-gate`，保留既有 collector 的風險門檻與全部必要查詢／覆蓋檢查。未指定用途的安全掃描保留原完整門檻；正式發布與部署使用長期用途分類及當次證據，不能以合併成功或Issue數量代替發布就緒。用途、證據與限制見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
+安全報告的 `toolUsePreview` 供核對當輪受管工具。候選、公開與部署各自從已核對的原始碼、公告及實際安裝檔重算 `reviewedToolUses`。若出現 unverified，請先核對所列原因及每條來源。不可沿用另一台機器的結果或手動改寫報告。
+
 OpenSSL 供應商修補證據保存在 `.build/openssl-supplier/`，僅供唯讀封裝核對；不從此目錄安裝或載入函式庫。Linux 驗證使用 runner 既有 `dpkg-query`／`dpkg-deb`／`dpkg`；若缺少工具或精確來源不符，保持待審，不能臨時安裝或以版本字串放行。更新官方封裝指紋時須先核對官方 checksum、內含兩份函式庫與逐 CVE 修補紀錄；資料更新走一般 PR，真正判定／信任變更仍在最終精確 PR 審閱。macOS 沿既有隔離封裝核對，CI 結果不代證本機。
 
 完整安全CI／監測／部署準備以 `MYTERM_CI_OPENSSL=required` 選用專案隔離的官方 OpenSSL。`project-openssl-runtime.py setup` 在兩個venv準備前驗證固定deb並只將兩份受審函式庫寫入 `.build/openssl-runtime/lib`；不執行deb維護腳本。`project-python.sh`／`security-python.sh` 共用 `python-openssl-env.sh`，先核對固定checksum、拒絕符號連結／額外檔案／自訂loader或provider，再設定此Python子程序樹的載入路徑。bootstrap的初次封裝下載使用既有curl；啟動後的CA／工具核對會再次確認實際映射。隔離來源不符時停止，不回退系統函式庫。獨立健康檢查維持原stdlib流程，沒有隔離工具準備前置；不修改runner全域環境、Mac或正式App。

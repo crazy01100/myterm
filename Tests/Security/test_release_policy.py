@@ -502,7 +502,9 @@ class ReleaseGateTests(unittest.TestCase):
         _, _, report, ctx = fixtures()
         before = copy.deepcopy(report['findings'])
         helper = module('security-release-policy')
-        decision = {'nonBlockingFindings': [{'findingIndex': i} for i in range(8)], 'unreviewedNotices': []}
+        decision = {'nonBlockingFindings': [
+            {'findingIndex': i, 'id': f['id'], 'scope': f['scope']}
+            for i, f in enumerate(report['findings'])], 'unreviewedNotices': []}
         # Patch only the external evidence boundaries; exercise the real gate.
         with patch.object(a, 'baseline_findings', return_value=[]), \
              patch.object(a.importlib.util, 'module_from_spec', return_value=helper), \

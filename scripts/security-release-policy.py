@@ -97,6 +97,12 @@ def verify_sources(root, data):
                 'scripts/node-toolchain.py', 'scripts/security-audit.py', 'scripts/project-node.sh'}
     if not required <= set(files):
         raise ValueError('Missing reviewed release consumers')
+    if data.get('reviewedToolUses') and not {
+            'scripts/security-release-tool-use.py', 'scripts/setup-security-tools.sh',
+            'scripts/python-toolchain.py', 'scripts/python-verifier-wheels.py',
+            'Config/Security/python-tools.json', 'Config/Security/verifier-wheels.json',
+            'Tests/Security/requirements.txt'} <= set(files):
+        raise ValueError('Missing reviewed tool evidence sources')
     for name, expected in files.items():
         if not re.fullmatch('[a-f0-9]{64}', expected) or hashlib.sha256(owned(root, name).read_bytes()).hexdigest() != expected:
             raise ValueError('Reviewed release use changed: '+name)
@@ -221,6 +227,14 @@ def active_preannouncement_ids(root):
     return {row['id'] for row in load('security-risk-triage').configuration(root)['preannouncements']}
 
 
+def tool_use(report, data, triage, root=ROOT):
+    """Only freshly inspected release consumers can support a tool-use decision."""
+    profiles = data.get('reviewedToolUses', [])
+    if not profiles or not triage:
+        return []
+    return load('security-release-tool-use').evaluate(report, triage, profiles, root, load)
+
+
 def classify(report, ctx, *, root=ROOT, reader=None):
     """Return a separate decision; never mutate report/findings/acceptedRisk."""
     reader = reader or (lambda path: load('security-source-review').gh_read(root, path))
@@ -256,6 +270,20 @@ def classify(report, ctx, *, root=ROOT, reader=None):
                           'scope': row['identity'][2], 'classification': 'candidate-monitoring',
                           'issueDisposition': 'aggregate-candidate', 'reason': row['reason']}
                          for row in triage['rows'] if row['disposition'] == 'candidate' and row['releaseEffect'] == 'warn')
+    # A monitor/CI summary, severity, or previous stage cannot authorize use.
+    checks = tool_use(report, data, triage, root)
+    for check in checks:
+        if check['status'] != 'verified':
+            continue
+        expected = 'ci' if ctx['stage'] == 'deploy' else 'local'
+        if (ctx['observedEnvironment'] != expected or report.get('trackingVersion')
+                or report['sourceReview'].get('validationOnly') or report.get('priorIssueBindings')):
+            raise ValueError('Release evidence must belong to this stage')
+        current = load('security-source-review').source_check(root)
+        if current != report['sourceReview'] or ctx['releaseCommit'] != ctx['checkoutCommit'] and ctx['stage'] != 'deploy':
+            raise ValueError('Tool evidence belongs to another checkout')
+        decisions.append({**check, 'classification': 'verified-tool-use',
+                          'stage': ctx['stage'], 'issueDisposition': 'aggregate-candidate'})
     rules = {(r['id'], r['scope']): r for r in data['rules']}
     for index, finding in enumerate(report['findings']):
         rule = rules.get((finding.get('id'), finding.get('scope')))
@@ -313,7 +341,7 @@ def classify(report, ctx, *, root=ROOT, reader=None):
     if report['vendorNotices'].get('requiresNoticeReview') and not report['vendorNotices'].get('changes'):
         raise ValueError('Notice baseline requires review')
     return {'schemaVersion': 1, 'context': ctx, 'sourceDigest': source_digest,
-            'nonBlockingFindings': decisions, 'reviewedNotices': notices,
+            'nonBlockingFindings': decisions, 'reviewedToolUses': checks, 'reviewedNotices': notices,
             'unreviewedNotices': unresolved_notices, 'preannouncements': preannouncements,
             'grantsRiskException': False,
             'authorizesRelease': False, 'preservesFindings': True}
