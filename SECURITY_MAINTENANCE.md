@@ -49,7 +49,13 @@ Issue 內文只保留公告連結、元件、受影響範圍、目前版本、�
 
 支援狀態的保留決策與漏洞例外分開處理，可依個案採用重新評估條件而非反覆期限展延。它不改變安全掃描、Issue 追蹤及發布 gate，也不自動接受未來漏洞；一般已命中漏洞的期限例外仍遵守 `Config/Security/exceptions.json` 的原有接受及最長 31 天規則；Issue #43 的條件式個案依下述官方撤回決策退役，json-ptr 的保留決策不構成該漏洞接受。
 
-Python 工具最低 3.12，CI 使用 3.12，管理腳本統一由 `scripts/project-python.sh` 選擇執行環境。版本門檻本身不會追蹤未來EoL；每次相依維護仍須查核生命週期。詳見 [工具環境](DEVELOPMENT.md#python-runtime)。
+一般入口至少需要受支援的 Python 3.12，受管 Apple Silicon 與指定版本的 CI 工具固定為標準 CPython 3.15.3。詳見 [Python 工具環境](DEVELOPMENT.md#python-工具環境)。
+
+### Python 維護提醒
+
+現有每 12 小時監測採用兩個受管環境一致的實測分支。切換版本及每季第一週，維護者需重新核對[官方支援狀態](https://devguide.python.org/versions/)與[分支時程](https://peps.python.org/pep-0790/)，進入僅安全維護後每月複核。透過政策審閱更新 `Config/Security/python-runtime.json` 的 `maintenance`，記錄分支、PEP、最後例行修正日、安全維護結束月份、核對日期與決定（`maintain`、`evaluate`、`planned` 或 `deferred`）。可選填 `nextReview` 提前複核。監測在本機比對已審日期，不自動接受上游時程變更。
+
+#183 的工具維護區會在距最後例行修正 180 天時提醒盤點，90 天時要求提出升級方案。另提醒進入僅安全維護、安全支援結束前 12 個月、6 個月及結束當月。每輪呈現當下最迫切的階段，出現新行動、期限變更或逾期與缺漏時留言，相同狀態不重複通知。安全公告仍應即時評估。提醒本身不授予例外、不阻擋發布，也不自動更新套件。必要查核不完整或讀回失敗仍使監測失敗。
 
 ### 已評估保留：json-ptr 3.1.1
 

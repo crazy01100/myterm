@@ -251,6 +251,8 @@ Firebase development tools use the lockfile and npm archive integrity verificati
 
 `scripts/project-python.sh` selects Python for administration, tests, and release scripts from an explicit supported executable, the project environment, or PATH. It rejects versions below 3.12 without replacing system Python. `setup-security-tools.sh` uses the same selection to recreate an isolated verification venv; this tooling is not packaged in the App.
 
+The security collector checks the two observed CPython origins against the managed runtime. `security-python-maintenance.py` uses the scan timestamp in Taipei and reviewed schedule metadata in `Config/Security/python-runtime.json`. It produces a maintenance reminder separate from vulnerability triage. The existing aggregate writer reads back the saved state. `maintenanceDigest` binds that reminder to the notification and monitoring receipt. Evidence predating reminders remains readable. The health verifier checks the stored projection without requiring the managed Python environments.
+
 `scripts/project-node.sh` selects Node 24 LTS and provides the npm entry point; Firebase subprocesses and npm audits use that environment without changing global Node or the App runtime.
 
 ## Sync service availability messaging

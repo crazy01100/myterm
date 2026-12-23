@@ -32,7 +32,7 @@ jobs:
           node-version: '24.24.0'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12.16'
+          python-version: '3.15.3'
       - name: Prepare verified OpenSSL for project Python
         run: '"$pythonLocation/bin/python3" -I -S -B scripts/project-openssl-runtime.py setup'
       - name: Select verification profile from exact source changes
@@ -100,7 +100,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12.16'
+          python-version: '3.15.3'
       - name: Prepare pinned metadata CLI only
         run: ./scripts/project-python.sh -I -B scripts/project-gh-runtime.py setup
       - name: Verify exact approval and retained technical evidence
@@ -124,7 +124,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12.16'
+          python-version: '3.15.3'
       - name: Prepare pinned metadata CLI only
         run: ./scripts/project-python.sh -I -B scripts/project-gh-runtime.py setup
       - name: Require successful technical and policy results

@@ -19,6 +19,7 @@ def load(name):
 
 
 monitor_state = load('security-monitor-state')
+maintenance = load('security-python-maintenance')
 triage = load('security-risk-triage')
 fmt = load('security-issue-format')
 MARKER = monitor_state.ISSUE_MARKER
@@ -41,6 +42,13 @@ def notice_url(row):
         raise ValueError('Unexpected JDK notice path')
     if source=='firestore-releases' and parts.path!='/firestore/docs/release-notes':
         raise ValueError('Unexpected Firestore notice path')
+
+
+def checked_maintenance(report, root):
+    item = maintenance.from_report(report, root)
+    if item != report.get('pythonMaintenance'):
+        raise ValueError('Python maintenance evidence changed')
+    return item
 
 
 def snapshot(report,root=ROOT,*,projection=None):
@@ -70,6 +78,8 @@ def snapshot(report,root=ROOT,*,projection=None):
             'baselineReviews':baselines,
             'operationalErrorCount':len(report.get('errors',[])),
             'checksComplete':report.get('scanStatus')=='complete' and report.get('toolchainCoverage',{}).get('checksComplete') is True}
+    if 'pythonMaintenance' in report:
+        result['pythonMaintenance'] = checked_maintenance(report, root)
     if 'riskTriage' in report:
         _, rows = projection if projection is not None else triage.publication(report,root)
         result['candidateDigest']=triage.digest(rows)
@@ -90,6 +100,8 @@ def render(state):
     for row in state.get('baselineReviews',[]):
         url={**load('security-vendor-notices').SOURCES,**load('security-supplier-notices').NOTICE_SOURCES}[row['id']][0]
         body+='\n- **公告來源待審閱**：['+safe(row['id'])+']('+url+')，本次觀測 '+str(row['observedItems'])+' 筆；初始審閱或歷史連續性尚未完成。\n'
+    if state.get('pythonMaintenance'):
+        body += maintenance.section(state['pythonMaintenance'])
     if state['notices']:
         body+='\n## 官方公告待確認\n'
         for row in state['notices'][:50]:body+='- ['+safe(row['title'])+']('+row['url']+')\n'
@@ -149,7 +161,8 @@ def delta(old,state):
         keys=set(s.get('candidateKeys',[]))
         return {r['key']:r for r in s.get('candidates',[]) if r['key'] in keys}
     before,after=active(old),active(state)
-    lines=[]
+    reminder = maintenance.change(old.get('pythonMaintenance'), state.get('pythonMaintenance'))
+    lines = [reminder] if reminder else []
     for key in sorted(before.keys() | after.keys()):
         prior,row=before.get(key),after.get(key)
         def content(item):
@@ -182,6 +195,8 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
              (i.get('body') or '').startswith(MARKER)]
     if len(managed)>1:raise ValueError('Duplicate monitor review Issues')
     issue=managed[0] if managed else None
+    if 'pythonMaintenance' in state and (not issue or issue['number'] != triage.AGGREGATE_ISSUE):
+        raise ValueError('Original monitor aggregate required for Python maintenance')
     if state.get('candidates'):
         numbers={r['number'] for r in rules['reviewedTransfers']}
         numbers.update(b['number'] for b in report.get('priorIssueBindings',{}).values())
@@ -190,6 +205,15 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
             raise ValueError('Reviewed transfers require the original monitor aggregate')
     if issue:
         old=monitor_state.read_state(issue['body'])
+        past = list(old.get('pythonMaintenanceHistory', []))
+        previous = old.get('pythonMaintenance')
+        if previous:
+            if 'pythonMaintenance' not in state or not state['checksComplete']:
+                state['pythonMaintenance'] = previous
+            elif previous['branch'] != state['pythonMaintenance']['branch'] and previous not in past:
+                past.append(previous)
+        if past:
+            state['pythonMaintenanceHistory'] = past
         history=list(old.get('reviewedNotices',[]))
         if 'reviewedNodeNotice' in old:
             legacy=old['reviewedNodeNotice']
@@ -247,8 +271,14 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
             for g in old.get('gaps',[]):gaps.setdefault((g['collector'],g['source']),g)
             state['gaps']=[gaps[k] for k in sorted(gaps)]
         if {k:v for k,v in old.items() if k!='checkedAt'}=={k:v for k,v in state.items() if k!='checkedAt'}:
+            if apply and 'pythonMaintenance' in report:
+                stored = api.request(f"issues/{issue['number']}")
+                if (stored.get('number') != issue['number'] or stored.get('state') != 'open'
+                        or stored.get('user',{}).get('login') != 'github-actions[bot]'
+                        or stored.get('body') != render(old) or 'pull_request' in stored):
+                    raise ValueError('Unchanged maintenance readback differs')
             return {'action':'unchanged','number':issue['number']}
-    resolved=state['checksComplete'] and not state['gaps'] and not state['notices'] and not state['baselineReviews'] and not state['operationalErrorCount'] and not state.get('candidates')
+    resolved=state['checksComplete'] and not state['gaps'] and not state['notices'] and not state['baselineReviews'] and not state['operationalErrorCount'] and not state.get('candidates') and not state.get('pythonMaintenance')
     if not issue and resolved:return {'action':'none'}
     change={'title':'安全監測：候選風險、官方公告與檢查狀態' if 'candidates' in state else '安全監測：覆蓋範圍與官方公告待確認','body':render(state)}
     if issue and resolved:change.update(state='closed',state_reason='completed')
@@ -288,9 +318,14 @@ if __name__=='__main__':
         raise ValueError('Monitor publication source policy differs from scan')
     if actual['checkoutCommit']!=report.get('sourceReview',{}).get('checkoutCommit'):
         raise ValueError('Monitor publication checkout differs from scan')
+    # Persist only current projections. Older reports remain readable by restore/health.
+    if args.apply and report.get('scanStatus') == 'complete':
+        checked_maintenance(report, ROOT)
     projection=triage.publication(report)
     result=synchronize(report,issue_tools.GitHub(repo),apply=args.apply,projection=projection)
     result['applied']=args.apply
+    if args.apply and 'pythonMaintenance' in report and report.get('scanStatus')=='complete':
+        result['maintenanceDigest']=monitor_state.maintenance_digest(report)
     if report.get('trackingVersion')==1 and args.apply:
         result.update(runId=int(os.environ['GITHUB_RUN_ID']),runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
     result['reportSHA256']=hashlib.sha256(args.report.read_bytes()).hexdigest()

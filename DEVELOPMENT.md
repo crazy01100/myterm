@@ -415,7 +415,9 @@ build/dev/MyTerm Dev.app/Contents/MacOS/MySSHClient
 <a id="python-runtime"></a>
 ## Python 工具環境
 
-CI 的安全檢查、監測與部署準備固定使用 Python 3.12.16，兩個受管 venv 必須記錄實際基底與 OpenSSL；升級 Python 不等於更新它動態連結的 OpenSSL。本機 Mac 使用另外核對的 Astral 20261026／Python 3.12.16 封裝；本機與 CI 各自驗證，不互相代證。
+CI 的安全檢查、監測與部署準備固定使用 Python 3.15.3，兩個受管 venv 必須記錄實際基底與 OpenSSL；升級 Python 不等於更新它動態連結的 OpenSSL。本機 Mac 使用另外核對的 Astral 20261215／Python 3.15.3 封裝；本機與 CI 各自驗證，不互相代證。
+
+Apple Silicon 首次設定時先準備下方說明的隔離 Python 基底，再用該解譯器建立兩個環境。一般入口最低要求仍為穩定版 Python 3.12。受管 Mac 與三份指定版本的 CI 工作流程使用 CPython 3.15.3。健康檢查維持獨立，只用標準函式庫。
 
 專案管理、測試與發布腳本使用仍受上游支援的 Python 3.12 或更新穩定版，統一入口為 `./scripts/project-python.sh`。它依序使用明確指定的 `MYTERM_PYTHON`、專案 `.build/python-runtime/bin/python3`、專案 `.build/python-base/bin/python3`，或 PATH 中可用的受支援版本；不接受低於 3.12 的版本，也不修改系統 Python。
 
@@ -426,7 +428,7 @@ CI 的安全檢查、監測與部署準備固定使用 Python 3.12.16，兩個�
 ./scripts/project-python.sh scripts/python-toolchain.py inventory
 ```
 
-需要指定初始解譯器時，只在 setup 命令設定 `MYTERM_SECURITY_PYTHON_BOOTSTRAP=/path/to/python3.12`。setup 先驗證固定官方 wheels，再以離線安裝更新兩個專案 venv 的 pip／certifi，最後安裝固定驗簽相依；不更換全域／共用 Python。ensurepip 種子即使仍舊，每次新建後也須先完成可信 bootstrap。日常 setup 原地更新；明確清空重建可先執行 `./scripts/project-python.sh scripts/python-toolchain.py setup --rebuild`，再執行 setup-security-tools.sh 安裝驗簽需求，且應確保環境未被其他程序使用。
+需要指定初始解譯器時，只在 setup 命令設定 `MYTERM_SECURITY_PYTHON_BOOTSTRAP=/path/to/python3.15`。setup 先驗證固定官方 wheels，再以離線安裝更新兩個專案 venv 的 pip／certifi，最後安裝固定驗簽相依；不更換全域／共用 Python。ensurepip 種子即使仍舊，每次新建後也須先完成可信 bootstrap。日常 setup 原地更新；明確清空重建可先執行 `./scripts/project-python.sh scripts/python-toolchain.py setup --rebuild`，再執行 setup-security-tools.sh 安裝驗簽需求，且應確保環境未被其他程序使用。
 
 離線管理命令仍可用一般 launcher。安全網路入口要求兩個受管工具環境，檢查實際 pip、內附／獨立 certifi 與 CA 摘要，失敗須修復而非跳過。SSL 信任只在專案安全入口使用已核對 CA，不修改系統信任；自訂企業 CA 需另評估。最低 Python 版本不代替官方支援期限查核。詳細範圍見[安全維護指南](SECURITY_MAINTENANCE.md#python-安裝工具與憑證信任)，App 使用者不需 Python。
 
@@ -454,7 +456,7 @@ CI 的安全檢查、監測與部署準備固定使用 Python 3.12.16，兩個�
 
 ### Apple Silicon 的隔離基底與 Java
 
-受管Python環境使用`Config/Security/python-runtime.json`固定的Astral CPython基底；首次建立前執行`./scripts/project-python.sh scripts/setup-project-python.py`，再以`MYTERM_SECURITY_PYTHON_BOOTSTRAP="$PWD/.build/python-base/bin/python3.12" ./scripts/setup-security-tools.sh`建立兩個venv。既有環境重建前先確認沒有使用中程序並保存回復資料，不能原地覆蓋共用或系統Python。驗簽相依由固定官方wheel下載、核對hash後離線安裝，pip不自行連線解析套件。
+受管Python環境使用`Config/Security/python-runtime.json`固定的Astral CPython基底；首次建立前執行`./scripts/project-python.sh scripts/setup-project-python.py`，再以`MYTERM_SECURITY_PYTHON_BOOTSTRAP="$PWD/.build/python-base/bin/python3.15" ./scripts/setup-security-tools.sh`建立兩個venv。既有環境重建前先確認沒有使用中程序並保存回復資料，不能原地覆蓋共用或系統Python。驗簽相依由固定官方wheel下載、核對hash後離線安裝，pip不自行連線解析套件。
 
 Firestore Rules測試的Java另由`Config/Security/java-runtime.json`固定官方Temurin封裝。執行`./scripts/project-python.sh scripts/project-java-runtime.py setup`準備`.build/temurin-<version>/`；這不改Homebrew或全域Java。`scripts/project-java.sh`及Firebase入口核對完整檔案清單／hash與信任資料後才使用，內容漂移會停止，不自行修復或換版。直接版本檢查為`./scripts/project-java.sh -version`。setup僅可把完全符合官方來源的既有runtime移轉成`java-trust.json`指定的信任清單；未知修改仍拒絕覆蓋。
 
@@ -482,7 +484,9 @@ OpenSSL 供應商修補證據保存在 `.build/openssl-supplier/`，僅供唯讀
 
 平台／子集不適用驗證只讀取現有受管工具及受審來源證據，不安裝 Go 或執行被分析 bundle。維護 `project-applicability.json`／`Config/Security/applicability/` 時，先核對實際官方資產與公告，不能以套件名稱、版本或缺少字串代證受影響程式不存在。`Tests/Security/test_project_applicability.py` 使用合成 metadata、inert archive 及記憶體 Issue API，驗證平台／來源漂移拒絕、歷史 origin、部分失敗、結案去重與同筆重新開啟。真正適用性／結案政策修改依最終精確 PR 審閱；普通公告游標仍不另設 revision。
 
-受管 macOS Python 基底已固定為 Astral 20261026／CPython 3.12.16；官方 asset digest、SHA256SUMS、下載內容與 OpenSSL 門檻均須核對。升級基底時先確認兩個環境未被程序使用，保留可復原副本，再由新基底重新建立 venv；pip、獨立及內附 certifi 的固定版本／驗證維持各自政策。
+受管 macOS Python 基底已固定為 Astral 20261215／CPython 3.15.3；官方 asset digest、SHA256SUMS、下載內容與 OpenSSL 門檻均須核對。升級基底時先確認兩個環境未被程序使用，保留可復原副本，再由新基底重新建立 venv；pip、獨立及內附 certifi 的固定版本／驗證維持各自政策。
+
+基底安裝器會核對精確封裝、原生 arm64 架構、標準 CPython 組態和實際安裝路徑。下載快取以版本及 SHA-256 區分。切換前先停止使用這些環境的程序，將基底、兩個環境、下載快取、wheel、安裝清單及相符設定一併備份至本機私有位置。使用選定基底，在最終路徑重建兩個環境，核對盤點、CA、OpenSSL 及驗簽結果。回復時將相符程式碼與整組備份還原至原絕對路徑，禁止移地執行或混用不同版本。回到受影響版本時重新評估風險。
 
 `Config/Security/usage-applicability.json` 與 `applicability/project-usage.json` 保存限定專案入口的適用性證據。變更 workflow、消費腳本、官方工具或公告後須重新核對，不能只更新雜湊讓檢查通過；新增／未知入口不沿用原結論。`test_usage_applicability.py` 使用惰性封裝、合成 metadata 與記憶體 Issue API 驗證漂移拒絕、跨來源版本、結案去重及重開；不執行新增漏洞輸入。真正判定變更集中最終精確 PR 審閱，不增加逐筆 revision。
 

@@ -3,9 +3,9 @@
   "kind": "reviewed-project-entry-paths",
   "reviewedCommit": "148dc15158496a3450ca7ee5c46b8ea6c3b0d7b4",
   "workflows": {
-    ".github/workflows/deploy-update-site.yml": "8e4052feab29e99505c63536f0e00023fafd198bbe5b602970a8fe76a9d36c7c",
-    ".github/workflows/security-checks.yml": "db939a5ac77cb9449702a6ae53b462b6f306d8f54540141026641c0200f2579a",
-    ".github/workflows/security-gate.yml": "9b3da5c24e4de224b2a749b05d2d9f1ec3dbad2fbee2cc0cafb75d6319e43643",
+    ".github/workflows/deploy-update-site.yml": "d72f62b78c694f54f55e74b4ebf5f57c5271339be5821513acc582d96627b180",
+    ".github/workflows/security-checks.yml": "90ed0d2f97dd5176b5a7ae77b4b045da847bd364236c81170f0be94822c0c7aa",
+    ".github/workflows/security-gate.yml": "8204a45f5f2cb8529cce7246df81232a30175bd73d4d705cd9c8b94dd008b8c9",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5"
   },
   "actions": [
@@ -453,7 +453,7 @@
         "scripts/python-toolchain.py": "da3b2ce8453b0a3b2ebf826702f60976d9fbc8a29c42110671043c1425417ca2",
         "scripts/python-verifier-wheels.py": "d3bee14506ce1d1daa234f12777bdf19855401b46c038fe1dbefafdde81e32df",
         "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
-        "scripts/project-python.sh": "4319351e7374d957f1f13fc85d5d9af89cbf5615102c03809566a73435a77b9c"
+        "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9"
       },
       "advisoryConditions": [
         {

@@ -1,15 +1,23 @@
 {
   "schemaVersion": 1,
   "vendor": "Astral python-build-standalone",
-  "pythonVersion": "3.12.16",
-  "release": "20261026",
+  "pythonVersion": "3.15.3",
+  "release": "20261215",
   "platform": "aarch64-apple-darwin",
-  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz",
-  "sha256": "353d5f1b4fd2715e7053f12f068435d5bbad16b91e057006b5d01e0925709a7e",
-  "size": 25035343,
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+  "sha256": "84b278fa787bc1df60ca98b94e717170ac663718e63e0babaa5777d152578646",
+  "size": 25304445,
   "opensslMinimums": {
     "3.5": 9,
     "3.6": 5,
     "4.0": 3
+  },
+  "maintenance": {
+    "branch": "3.15",
+    "pep": "0790",
+    "lastRegular": "2028-10-03",
+    "securityThrough": "2031-10",
+    "reviewedOn": "2026-12-23",
+    "decision": "maintain"
   }
 }

@@ -537,6 +537,12 @@ def scan_toolchain(report):
         except Exception as error:
             report['runtimeAdvisories'][runtime]={'status':'failed'}
             report['errors'].append(runtime+' runtime advisory query unavailable: '+type(error).__name__)
+    # Keep calendar reminders separate from findings, notices and release decisions.
+    if report['runtimeAdvisories']['python'].get('status') == 'complete':
+        try:
+            report['pythonMaintenance'] = load('security-python-maintenance').from_report(report, ROOT)
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            report['errors'].append('Managed Python identity unavailable: '+type(error).__name__)
     try:
         receipt,findings=provider_module.firestore_notices(observed,inventory_module.configuration(ROOT),
                                                            repository_advisories('firebase/firebase-tools'))
@@ -887,6 +893,7 @@ def main():
             report['riskTriage']=risk_triage().build(report,ROOT)
     fingerprint=lambda r:json.dumps({**{k:r.get(k) for k in ['findings','rawFindings','riskTriage','applicabilityReviews','supplierFixReviews','projectApplicabilityProofs','projectApplicabilityReviews','errors','upstreamReleases','releaseTag','stalePreviousScan','toolchainCoverage','packageMonitoring','observedEnvironment','observedOrigins']},
         'sparkleOutcomes':r.get('sparkleApplicability',{}).get('outcomes',[]),
+        'pythonMaintenance':r.get('pythonMaintenance'),
         'noticeChanges':r.get('vendorNotices',{}).get('changes',[]),
         'javaRemediations':r.get('supplierNotices',{}).get('remediations',[])},sort_keys=True)
     changed=previous is None or fingerprint(previous)!=fingerprint(report)
