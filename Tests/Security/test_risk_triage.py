@@ -11,7 +11,7 @@ import unittest
 import zlib
 from unittest.mock import patch
 
-from test_security_issues import ENV
+from test_security_issues import ENV, confirm_fixture
 from test_monitor_integration import ReadbackGitHub
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -101,6 +101,17 @@ class CandidateTests(unittest.TestCase):
         self.policy['projectRisks']=[{**{k:self.r['findings'][0][k] for k in ('id','component','scope')},
                                      'status':'unresolved-critical','reason':'Verified signing consumer accepts affected input'}]
         (self.root/t.CONFIG).write_text(json.dumps(self.policy));self.rebuild()
+        confirm_fixture(self.root,self.r,self.r['findings'][0])
+
+    def bind_legacy(self,key):
+        # Existing bot-owned issue from before positive-use classification.
+        finding=self.r['findings'][0]
+        title,body=s.fmt.render(key,finding,self.r)
+        issue=self.api.request('issues','POST',{'title':title,'body':body})
+        out={}
+        s.record_binding(self.r,issue,out,t,self.policy,s.binding_index(self.r,t,self.policy))
+        return out
+
     def test_raw_observation_retained_and_not_accepted_or_inapplicable(self):
         before=copy.deepcopy(self.r);rows=t.candidates(self.r,self.root)
         self.assertEqual(len(rows),1);self.assertEqual(self.r,before)
@@ -219,9 +230,8 @@ class CandidateTests(unittest.TestCase):
         key=self.runtime_report(None)['key']
         self.api.issues=[{'number':183,'state':'open','title':'monitor',
                           'body':m.render(m.snapshot(self.r,self.root)),'user':{'login':s.BOT}}]
-        out={}
-        changes=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out)
-        self.assertEqual(changes[0]['action'],'create')
+        self.assertEqual(self.issues(),[])
+        out=self.bind_legacy(key)
         self.r['priorIssueBindings']=out
         original=self.api.issues[1]
         self.assertEqual(self.runtime_report()['originalIssue'],original['number'])
@@ -236,6 +246,8 @@ class CandidateTests(unittest.TestCase):
         self.r['priorIssueBindings']=after
         self.assertEqual(self.runtime_report('high')['disposition'],'individual')
         self.save();self.issues()
+        self.assertEqual(original['state'],'closed')
+        self.promote();self.save();self.issues()
         self.assertEqual(original['state'],'open')
         self.assertEqual(original['number'],out[key]['number'])
         self.assertEqual(len(self.api.issues),2)
@@ -627,11 +639,10 @@ class CandidateTests(unittest.TestCase):
         self.api.request=numbered
         self.r['collectionEvidence']['collectors'][1]['findings']=[copy.deepcopy(f)]
         self.r['riskTriage']=t.build(self.r,self.root)
-        self.assertEqual(self.r['riskTriage']['counts']['individual'],1)
+        self.assertEqual(self.r['riskTriage']['counts']['individual'],0)
         self.save()
-        out={}
-        result=s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out)
-        self.assertEqual(result[0]['action'],'create')
+        self.assertEqual(self.issues(),[])
+        out=self.bind_legacy(self.key)
         self.original=self.api.issues[1]
         self.assertEqual(out[self.key]['number'],self.original['number'])
         self.assertEqual(out[self.key]['origins'],['project-npm','tool'])
@@ -685,12 +696,165 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.issues()[0]['action'],'needs-review')
         self.assertEqual(self.original['state'],'open')
 
+    def test_notification_only_runtime_alias_keeps_gate_and_requires_both_paths(self):
+        self.r.update(trackingVersion=1,priorIssueBindings={},gateEvaluation={'purpose':'monitor'})
+        key=self.runtime_report('medium')['key']
+        rt=self.r['runtimeAdvisories']['python']
+        f=self.r['findings'][0]
+        for p in rt['severityEvidence']:
+            p.update(version=f['version'], cve='CVE-2099-12345', rawSeverity=None,
+                     notificationOnly=True, rating={'baseScore':6.1,'baseSeverity':'MEDIUM'},
+                     fixedVersion=f.get('fixedVersion'),source='OSV')
+        self.r['riskTriage']=t.build(self.r,self.root)
+        self.api.issues=[dict(number=183,state='open',title='monitor',body=m.render(m.snapshot(self.r,self.root)),
+                             user={'login':s.BOT})]
+        self.r['priorIssueBindings']=self.bind_legacy(key)
+        self.r['riskTriage']=t.build(self.r,self.root)
+        row=self.r['riskTriage']['rows'][0]
+        self.assertEqual((row['issueAction'],row['priority'],row['releaseEffect']),('review','urgent','existing-policy'))
+        self.assertEqual(row['originalIssue'],self.api.issues[1]['number'])
+        self.assertTrue(a.blocking(self.r))
+        with self.assertRaises(ValueError):self.issues()
+        self.save()
+        self.assertIn('待審，未解除發布限制', self.api.issues[0]['body'])
+        self.assertEqual(self.issues()[0]['action'],'transfer-candidate')
+        self.assertEqual(self.api.issues[1]['state_reason'],'not_planned')
+        for field,value in [('lookupFailed',True),('severity','low'),('version','1.0.0'),('origin','other')]:
+            with patch.dict(rt['severityEvidence'][1],{field:value}):
+                changed=t.build(self.r,self.root)['rows'][0]
+                self.assertNotIn('originalIssue',changed)
+                self.assertNotEqual(changed['issueAction'],'confirmed')
+                self.assertNotEqual(changed['releaseEffect'],'warn')
+
+    def test_new_confirmed_impact_retries_failed_reopen_on_same_record(self):
+        self.seed();self.save();self.issues()
+        self.promote();self.save()
+        self.api.fail_patch=True
+        with self.assertRaises(RuntimeError):self.issues()
+        count=len(self.api.comments)
+        self.assertEqual(self.api.issues[0]['state'],'closed')
+        self.api.fail_patch=False
+        self.issues()
+        self.assertEqual(len(self.api.comments),count)
+        self.assertEqual(self.api.issues[0]['state'],'open')
+        self.assertEqual(len(self.api.issues),2)
+
+    def manual_history(self):
+        self.general_case()
+        review=load('security-source-review')
+        owner=review.MAINTAINER
+        meta={'full_name':review.REPOSITORY,'private':True,'default_branch':'main','owner':owner}
+        when=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        marker=(when-dt.timedelta(minutes=3)).isoformat()
+        self.r['checkedAt']=when.isoformat()
+        issue=self.original
+        n=issue['number']
+        finding=s.fmt.parse_issue(issue)['finding']
+        issue['title'],issue['body']=s.fmt.render(self.key,finding,{'checkedAt':marker})
+        self.r['priorIssueBindings'][self.key].update(snapshot=s.issue_fingerprint(issue),protected=True)
+        closed=(when-dt.timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        issue.update(state='closed',state_reason='completed',closed_by=owner,closed_at=closed,
+                     repository_url='https://api.github.com/repos/'+review.REPOSITORY)
+        event=dict(event='closed',id=99,actor=owner,created_at=closed)
+        self.r['findings']=[]
+        self.rebuild()
+        request=self.api.request
+        pages=self.api.pages
+        self.api.request=lambda path,*a,**kw: meta if not path else request(path,*a,**kw)
+        self.api.pages=lambda path: [event] if path==f'issues/{n}/events' else pages(path)
+        return event,meta
+
+    def test_operator_completed_without_losing_previous_identity(self):
+        event,meta=self.manual_history()
+        previous=self.r['priorIssueBindings'][self.key]['snapshot']
+        for _ in range(2):
+            out={}
+            self.assertEqual(s.synchronize(self.r,self.api,True,ENV,root=self.root,bindings_out=out),[])
+            binding=out[self.key]
+            self.assertEqual(binding['manualClosure']['previousSnapshot'],previous)
+            self.assertEqual(binding['manualClosure']['eventId'],event['id'])
+            self.assertEqual(binding['snapshot'],s.issue_fingerprint(self.original))
+            self.assertTrue(binding['protected'])
+            self.assertEqual(self.original['state'],'closed')
+            m.monitor_state.binding_digest(out)
+            self.r['priorIssueBindings']=out
+            self.rebuild()
+        # Mere recurrence is urgent. Only a new verified assessment may reopen.
+        self.r['findings']=[s.fmt.parse_issue(self.original)['finding']]
+        self.rebuild();self.save();self.issues()
+        self.assertEqual(self.original['state'],'closed')
+        self.promote();self.save();self.issues()
+        self.assertEqual(self.original['state'],'open')
+        self.assertEqual(len(self.api.issues),2)
+
+    def test_operator_completion_rejects_forgery_and_out_of_order_event(self):
+        event,meta=self.manual_history()
+        for obj,field,value in [(self.original,'state_reason','not_planned'),(self.original,'title','other'),
+                                (self.original,'body',self.original['body']+'changed'),
+                                (self.original,'closed_by',{'id':1,'login':'other'}),(event,'actor',{}),
+                                (event,'event','reopened'),(event,'created_at','2099-01-01T00:00:00Z'),
+                                (meta,'full_name','other/repo'),(self.r,'stalePreviousScan',True)]:
+            with self.subTest(field=field),patch.dict(obj,{field:value}):
+                with self.assertRaises(ValueError):self.issues()
+        self.assertEqual(self.original['state'],'closed')
+
+    def test_every_collector_needs_current_use_even_with_affected_version(self):
+        for scope,collector in [('current-source','app-source'),('released-app','released-app'),
+                                ('github-actions','actions-repository'),('development','npm-project'),
+                                ('verification-tool','python-verifier')]:
+            f=self.r['findings'][0]
+            f.update(scope=scope,severity='critical',status='affected')
+            self.rebuild()
+            collectors=self.r['collectionEvidence']['collectors']
+            next(x for x in collectors if x['collector']==collector)['findings']=[copy.deepcopy(f)]
+            self.r['riskTriage']=t.build(self.r,self.root)
+            self.api=ReadbackGitHub()
+            self.save()
+            self.assertEqual(self.issues(),[])
+            row=self.r['riskTriage']['rows'][0]
+            self.assertEqual((row['issueAction'],row['priority'],row['releaseEffect']),('review','urgent','existing-policy'))
+            self.assertIn('優先待審',self.api.issues[0]['body'])
+            self.assertEqual(len(self.api.issues),1)
+            confirm_fixture(self.root,self.r,f)
+            self.assertEqual(self.r['riskTriage']['rows'][0]['issueAction'],'confirmed')
+            self.assertEqual(self.issues()[0]['action'],'create')
+            self.assertEqual(self.issues(),[])
+            self.assertEqual(len(self.api.issues),2)
+            (self.root/'Config/Security/impact-assessments.json').unlink()
+
+    def test_confirmation_loses_authority_on_consumer_or_finding_change(self):
+        f=self.r['findings'][0]
+        confirm_fixture(self.root,self.r,f)
+        for field,new in [('version','9.1.1'),('fixedVersion','9.2.0'),('severity','unknown')]:
+            modified=copy.deepcopy(self.r)
+            modified['findings'][0][field]=new
+            if field=='version':
+                modified['findings'][0]['environmentObservations'][0]['versions']=[new]
+                modified['collectionEvidence']['collectors'][-1]['findings']=[modified['findings'][0]]
+            row=t.build(modified,self.root)['rows'][0]
+            self.assertEqual((row['issueAction'],row['releaseEffect']),('review','block'))
+        (self.root/'scripts/consumer.py').write_text('changed')
+        with self.assertRaises(ValueError):self.issues()
+        self.rebuild()
+        self.assertEqual(self.r['riskTriage']['rows'][0]['issueAction'],'review')
+        self.assertEqual(self.r['riskTriage']['rows'][0]['releaseEffect'],'block')
+        self.save();self.assertEqual(self.issues(),[])
+
+    def test_unsigned_or_missing_publication_proof_cannot_open(self):
+        self.r['riskTriage']['rows'][0]['issueAction']='confirmed'
+        with self.assertRaises(ValueError):self.issues()
+        del self.r['riskTriage']
+        self.assertEqual(self.issues(),[])
+        self.assertEqual(self.api.issues,[])
+
     def test_ambiguous_origin_never_depends_on_last_result(self):
         self.general_case()
         rows=self.r['collectionEvidence']['collectors'][-1]['findings']
         rows.append(dict(rows[0],matchBasis='unresolved-version'))
         for _ in range(2):
-            self.assertEqual(t.build(self.r,self.root)['counts']['candidates'],0)
+            row=t.build(self.r,self.root)['rows'][0]
+            self.assertEqual((row['issueAction'],row['releaseEffect']),('review','existing-policy'))
+            self.assertNotIn('originalIssue',row)
             rows.reverse()
 
     def test_different_scope_and_untrusted_issue_cannot_borrow_binding(self):

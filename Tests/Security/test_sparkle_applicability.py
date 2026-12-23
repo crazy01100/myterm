@@ -278,6 +278,23 @@ class SparkleTests(unittest.TestCase):
         r['findings'] = extra.copy(); self.classify(r)
         self.assertEqual(r['findings'], extra)
 
+    def test_patch_does_not_extend_prior_use_decisions_to_delta_advisory(self):
+        # The last published host and a previous source pin remain distinct.
+        old_pin = ('2.11.0', 'bef2743ccad93e1c04e70c44cd80252d90d2637f')
+        self.assertNotEqual((m.VERSION, m.REVISION), old_pin)
+        self.assertNotEqual(m.PREVIOUS_SPARKLE, old_pin)
+        self.pin = old_pin
+        self.make_assets()
+        self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+        r = self.report()
+        delta = [{**self.finding(scope), 'id': 'GHSA-gp69-q8j4-86h7', 'version': version}
+                 for scope, version in [('current-source', old_pin[0]),
+                                        ('released-app', m.PREVIOUS_SPARKLE[0])]]
+        r['findings'] = copy.deepcopy(delta)
+        self.classify(r)
+        self.assertEqual(r['findings'], delta)
+        self.assertFalse(any(m.target(f) for f in delta))
+
     def test_scope_tag_and_proof_substitution_cannot_close(self):
         r = self.report(); self.classify(r)
         for f in [{**self.finding('released-app'), 'releaseTag': 'v1.0.0'},
@@ -292,7 +309,7 @@ class SparkleTests(unittest.TestCase):
         bad = copy.deepcopy(r); del bad['sparkleApplicability']
         with self.assertRaises(ValueError): s.validate_report(bad)
 
-    def test_close_once_then_reopen_original_after_drift(self):
+    def test_close_once_then_warn_without_reopening_after_drift(self):
         r = self.report(); self.classify(r); api = self.api()
         actions = s.synchronize(r, api, True, ENV)
         self.assertEqual([a['action'] for a in actions], ['close-not-applicable']*2)
@@ -301,11 +318,11 @@ class SparkleTests(unittest.TestCase):
         current = self.evaluate(r)
         changes = s.reopen_sparkle(r, current, api, apply=True, environ=ENV)
         self.assertEqual([a['number'] for a in changes], [217])
-        self.assertEqual([i['state'] for i in api.issues], ['open', 'closed'])
-        self.assertEqual(s.reopen_sparkle(r, current, api, apply=True, environ=ENV), [])
+        self.assertEqual([i['state'] for i in api.issues], ['closed', 'closed'])
+        self.assertEqual(s.reopen_sparkle(r, current, api, apply=True, environ=ENV), changes)
         self.assertEqual(len(api.issues), 2)
 
-    def test_failure_reopens_but_never_creates_or_closes_other_issue(self):
+    def test_failure_warns_but_never_creates_or_closes_other_issue(self):
         r = self.report(); self.classify(r); api = self.api(); s.synchronize(r, api, True, ENV)
         api.issues.append({'number': 999, 'state': 'open', 'title': 'other', 'body': 'untouched'})
         current = copy.deepcopy(r['sparkleApplicability'])
@@ -323,12 +340,14 @@ class SparkleTests(unittest.TestCase):
         api.issues[0]['user']['login'] = 'human'; api.issues[1]['body'] = 'unrecognized'
         self.assertEqual(s.reopen_sparkle(r, current, api, apply=True, environ=ENV), [])
 
-    def test_write_failure_remains_failure_and_retry_deduplicates(self):
+    def test_unconfirmed_drift_never_writes_or_repeats_comment(self):
         r = self.report(); self.classify(r); api = self.api(); s.synchronize(r, api, True, ENV)
         current = copy.deepcopy(r['sparkleApplicability'])
         current['outcomes'][0].update(status='needs-review', reason='unavailable')
         api.fail_patch = True
-        with self.assertRaises(RuntimeError): s.reopen_sparkle(r, current, api, apply=True, environ=ENV)
+        changes=s.reopen_sparkle(r, current, api, apply=True, environ=ENV)
+        self.assertEqual(changes[0]['action'], 'review-applicability')
+        self.assertEqual(api.issues[0]['state'], 'closed')
         count = len(api.comments); api.fail_patch = False
         s.reopen_sparkle(r, current, api, apply=True, environ=ENV)
         self.assertEqual(len(api.comments), count)
@@ -352,7 +371,7 @@ class SparkleTests(unittest.TestCase):
         for field, value in [('build', 'other'), ('releaseCommit', 'b'*40), ('assetHashes', {}), ('sparkleDeliveryEvidence', {})]:
             with self.assertRaises(ValueError): m.delivery_decision(r, {**ctx, field: value}, self.root, self.read)
 
-    def test_notice_failure_cli_only_reopens_and_cannot_report_success(self):
+    def test_notice_failure_cli_warns_and_cannot_report_success(self):
         r = self.report(); self.classify(r); api = self.api(); s.synchronize(r, api, True, ENV)
         (self.root/'scripts/build-app.sh').write_text('changed')
         partial = self.report(); self.classify(partial)
@@ -362,11 +381,11 @@ class SparkleTests(unittest.TestCase):
              patch.object(s, 'GitHub', return_value=api), patch.dict(os.environ, ENV), \
              patch('sys.argv', ['sync', '--report', str(path), '--apply', '--reopen-sparkle-only']):
             with self.assertRaisesRegex(ValueError, 'Notice publication failed'): s.main()
-        self.assertEqual([i['state'] for i in api.issues], ['open', 'closed'])
+        self.assertEqual([i['state'] for i in api.issues], ['closed', 'closed'])
         result = json.loads(path.with_name('security-issues-result.json').read_text())
         self.assertFalse(result['complete']); self.assertEqual(result['changes'][0]['number'], 217)
 
-    def test_missing_evidence_reopens_after_successful_scan_before_other_writes(self):
+    def test_missing_evidence_requests_review_before_other_writes(self):
         r = self.report(); self.classify(r); api = self.api(); s.synchronize(r, api, True, ENV)
         current = copy.deepcopy(r['sparkleApplicability'])
         current['outcomes'][1].update(status='needs-review', evidenceStatus='unavailable', reason='offline')
@@ -417,7 +436,7 @@ class SparkleTests(unittest.TestCase):
                                'state': 'open', 'user': {'login': s.BOT}})
         return report, api, entry
 
-    def test_independent_sandbox_source_release_and_reopen(self):
+    def test_independent_sandbox_source_release_and_review(self):
         report, api, host = self.sandbox_fixture()
         self.classify(report)
         s.validate_report(report)
@@ -433,8 +452,8 @@ class SparkleTests(unittest.TestCase):
         (self.root/'scripts/code-signing-common.sh').write_text('different signing path')
         current = self.evaluate(report)
         changes = s.reopen_sparkle(report, current, api, apply=True, environ=ENV)
-        self.assertEqual([r['number'] for r in changes], [242])
-        self.assertEqual([i['state'] for i in api.issues], ['closed','closed','open','open'])
+        self.assertEqual([r['number'] for r in changes], [242,243])
+        self.assertEqual([i['state'] for i in api.issues], ['closed']*4)
 
     def test_sandbox_launcher_plist_and_advisory_drift(self):
         report, _, _ = self.sandbox_fixture()

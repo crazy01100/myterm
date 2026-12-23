@@ -22,8 +22,8 @@ ID = 'GHSA-gcjm-h3jh-p2vc'
 COMPONENT = 'sparkle-project/Sparkle'
 DECISION = 'sparkle-app-bundle-updates'
 SCOPES = {'current-source': 217, 'released-app': 218}
-VERSION = '2.11.0'
-REVISION = 'bef2743ccad93e1c04e70c44cd80252d90d2637f'
+VERSION = '2.11.1'
+REVISION = '7653e0fd5fedeac1951de8059ca891396f8b808c'
 # The last signed release predates SUAllowsPackageUpdates. Never apply this
 # identity to a source checkout, a new build or a different set of assets.
 PREVIOUS_RELEASE = ('1.11.1', '20261205125524', '166a35a9e3b75cb41abce46c0da3fd69d913b5a2',

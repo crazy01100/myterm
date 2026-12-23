@@ -13,7 +13,7 @@ SNAPSHOT = re.compile(r'<!-- myterm-security-snapshot:([A-Za-z0-9_=+-]+) -->')
 FIELDS = ['id','component','scope','version','severity','status','url','fixedVersion','patches',
           'conditionalAcceptance','releaseTag','acceptedRisk','exceptionExpiresAt','exceptionExpired','dependencyPaths','impact','environmentObservations']
 SCOPES = {'current-source':'目前來源','released-app':'已發布 App','development':'開發工具','verification-tool':'驗簽工具','github-actions':'GitHub Actions'}
-LEVELS = {'critical':'嚴重風險','high':'高風險','moderate':'中風險','medium':'中風險','low':'低風險','unknown':'待確認'}
+LEVELS = {'critical':'嚴重風險','high':'高風險','moderate':'中風險','medium':'中風險','low':'低風險','info':'資訊','unknown':'待確認'}
 IMPACTS = {'affected':'已確認受影響','not-affected':'已確認不受影響','needs-review':'待確認'}
 
 

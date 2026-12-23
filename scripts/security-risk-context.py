@@ -78,7 +78,7 @@ def impact(finding, root=ROOT, historical=False):
         relative = Path(name)
         if relative.is_absolute() or '..' in relative.parts or not re.fullmatch('[a-f0-9]{64}', expected):
             raise ValueError('Invalid assessment input')
-        if name not in ['package-lock.json','package.json','firebase.json'] and not name.startswith(('scripts/','Sources/','Config/Security/','node_modules/')):
+        if name not in ['package-lock.json','package.json','firebase.json','Package.swift','Package.resolved'] and not name.startswith(('scripts/','Sources/','Config/Security/','node_modules/','.github/workflows/','Tools/Deployment/','Tests/Security/','Vendor/')):
             raise ValueError('Assessment input is outside the source boundary')
         source = root/relative
         if not source.resolve().is_relative_to(root.resolve()): raise ValueError('Assessment input escapes source root')
@@ -90,6 +90,24 @@ def impact(finding, root=ROOT, historical=False):
     result = {k: row[k] for k in ['status', 'reason', 'usage', 'reviewedCommit', 'reviewedAt', 'evidence']}
     result['historical'] = historical
     return result
+
+
+def current_confirmation(finding, root=ROOT, *, assessments=()):
+    # Only a current, version-controlled assessment can confirm project impact.
+    # Historical snapshots and package severity are never proof of use.
+    rows=[r for r in assessments if all(r.get(k)==finding.get(k) for k in ('id','component','scope'))
+          and sorted(r['versions'])==sorted(v.strip() for v in finding['version'].split(','))]
+    if not rows:
+        return None
+    row,=rows
+    assessed=impact(finding,root,historical=False)
+    if assessed['status']!='affected':
+        return None
+    if (not all(isinstance(row.get(k),str) and row[k].strip() for k in ('usage','conditions','reason','reviewedAt'))
+            or not row.get('evidence') or not re.fullmatch('[a-f0-9]{64}',row.get('observationSHA256',''))):
+        return None
+    return {**assessed,'reason':row['conditions']+'。'+row['reason'],
+            'observationSHA256':row['observationSHA256']}
 
 
 def enrich(finding, fetch, affected, root=ROOT, historical=False, cache=None):

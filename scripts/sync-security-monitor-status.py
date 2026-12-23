@@ -117,9 +117,10 @@ def render(state):
     if state.get('candidates'):
         active=set(state.get('candidateKeys',[]))
         rows=state['candidates']
-        body+='\n## 工具候選監測（保留原始命中，尚未確認適用）\n'
-        for current,heading in [(True,'本輪候選'),(False,'歷史紀錄')]:
-            group=[r for r in rows if (r['key'] in active)==current]
+        body+='\n## 候選監測（保留原始命中，尚未確認適用）\n'
+        for current,urgent,heading in [(True,True,'優先待審'),(True,False,'本輪候選'),(False,False,'歷史紀錄')]:
+            group=[r for r in rows if (r['key'] in active)==current
+                   and (not current or (r.get('priority')=='urgent')==urgent)]
             if not group:continue
             body+=f"\n### {heading}（{len(group)}）\n"
             if not current:body+='本輪未列為候選，請依完整報告與原單判斷處置。\n'
@@ -127,7 +128,17 @@ def render(state):
                 f=row['finding']
                 ref=(' · 原 Issue #'+str(row['originalIssue'])) if row.get('originalIssue') else ''
                 body+=f"- [{safe(f['id'])}]({f['url']}) {safe(f['component'])} {safe(f['version'])} · {safe(f['scope'])} · {safe(f['severity'])}{ref}\n"
-                body+='  '+safe(row['reason'])+'\n'
+                effect={'warn':'提醒','block':'阻擋','existing-policy':'沿用原安全門檻'}.get(row.get('releaseEffect'),'待核對')
+                if row.get('issueAction')=='review' and row.get('releaseEffect')=='existing-policy':
+                    effect='待審，未解除發布限制'
+                detail=safe(row['reason'])
+                if current:
+                    rating=row.get('officialRating')
+                    if rating:
+                        detail+=f" · {safe(rating['id'])} {safe(rating['severity'])} {rating['score']}"
+                    if f.get('fixedVersion'):detail+=' · 修補線 '+safe(f['fixedVersion'])
+                    detail+=' · '+effect+' · '+safe(row.get('nextCheck','追蹤用途'))
+                body+='  '+detail+'\n'
         body+='\n完整觀測、歷史版本與來源環境保存在本頁狀態及監測報告；新適用證據出現時重開原 Issue。\n'
     return monitor_state.issue_body(state, body)
 
@@ -167,13 +178,15 @@ def delta(old,state):
         prior,row=before.get(key),after.get(key)
         def content(item):
             if item is None:return None
-            return (item.get('originalIssue'),item['finding'],item['reason'],item.get('releaseEffect'))
+            return tuple(item.get(k) for k in ('originalIssue','finding','reason','releaseEffect','priority','officialRating','issueAction'))
         if content(prior)==content(row):continue
         ref=row or prior
         label=('離開候選，請核對原單' if not row else '轉入候選' if row.get('originalIssue') and not (prior or {}).get('originalIssue')
                else '新增候選' if not prior else '觀測變更')
         f=ref['finding']
         issue=' #'+str(ref['originalIssue']) if ref.get('originalIssue') else ''
+        if row and row.get('priority')=='urgent':
+            label='優先待審 · '+label
         lines.append(f"{label}{issue} · {f['id']} · {f['scope']} · {f['severity']}")
     for field,label in [('notices','待審公告'),('baselineReviews','公告來源'),('gaps','覆蓋缺口'),('operationalErrorCount','檢查錯誤')]:
         if old.get(field)!=state.get(field):
@@ -291,6 +304,7 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
             if (changes or resolved) and not any(c.get('user',{}).get('login')=='github-actions[bot]' and marker in c.get('body','') for c in comments):
                 text=('覆蓋與公告待確認事項已處理完成。' if resolved else
                       f"監測紀錄更新：{len(state.get('candidateKeys',[]))} 筆候選、{len(state['notices'])} 則公告、{len(state['baselineReviews'])} 個公告來源及 {len(state['gaps'])} 項覆蓋待確認。")
+                changes.sort(key=lambda text:(not text.startswith('優先待審'), '轉入候選' not in text and '新增候選' not in text))
                 summary='\n'.join('- '+fmt.safe(line)[:240] for line in changes[:12])
                 if len(changes)>12:summary+='\n其餘變更見彙總頁。'
                 api.request(f"issues/{issue['number']}/comments",'POST',{'body':marker+'\n'+text+'\n'+summary})

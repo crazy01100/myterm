@@ -482,16 +482,16 @@ OpenSSL 供應商修補證據保存在 `.build/openssl-supplier/`，僅供唯讀
 
 完整安全CI／監測／部署準備以 `MYTERM_CI_OPENSSL=required` 選用專案隔離的官方 OpenSSL。`project-openssl-runtime.py setup` 在兩個venv準備前驗證固定deb並只將兩份受審函式庫寫入 `.build/openssl-runtime/lib`；不執行deb維護腳本。`project-python.sh`／`security-python.sh` 共用 `python-openssl-env.sh`，先核對固定checksum、拒絕符號連結／額外檔案／自訂loader或provider，再設定此Python子程序樹的載入路徑。bootstrap的初次封裝下載使用既有curl；啟動後的CA／工具核對會再次確認實際映射。隔離來源不符時停止，不回退系統函式庫。獨立健康檢查維持原stdlib流程，沒有隔離工具準備前置；不修改runner全域環境、Mac或正式App。
 
-平台／子集不適用驗證只讀取現有受管工具及受審來源證據，不安裝 Go 或執行被分析 bundle。維護 `project-applicability.json`／`Config/Security/applicability/` 時，先核對實際官方資產與公告，不能以套件名稱、版本或缺少字串代證受影響程式不存在。`Tests/Security/test_project_applicability.py` 使用合成 metadata、inert archive 及記憶體 Issue API，驗證平台／來源漂移拒絕、歷史 origin、部分失敗、結案去重與同筆重新開啟。真正適用性／結案政策修改依最終精確 PR 審閱；普通公告游標仍不另設 revision。
+平台／子集不適用驗證只讀取現有受管工具及受審來源證據，不安裝 Go 或執行被分析 bundle。維護 `project-applicability.json`／`Config/Security/applicability/` 時，先核對實際官方資產與公告，不能以套件名稱、版本或缺少字串代證受影響程式不存在。`Tests/Security/test_project_applicability.py` 使用合成 metadata、inert archive 及記憶體 Issue API，驗證平台／來源漂移拒絕、歷史 origin、部分失敗、結案去重與確認影響後同筆重新開啟。真正適用性／結案政策修改依最終精確 PR 審閱；普通公告游標仍不另設 revision。
 
 受管 macOS Python 基底已固定為 Astral 20261215／CPython 3.15.3；官方 asset digest、SHA256SUMS、下載內容與 OpenSSL 門檻均須核對。升級基底時先確認兩個環境未被程序使用，保留可復原副本，再由新基底重新建立 venv；pip、獨立及內附 certifi 的固定版本／驗證維持各自政策。
 
 基底安裝器會核對精確封裝、原生 arm64 架構、標準 CPython 組態和實際安裝路徑。下載快取以版本及 SHA-256 區分。切換前先停止使用這些環境的程序，將基底、兩個環境、下載快取、wheel、安裝清單及相符設定一併備份至本機私有位置。使用選定基底，在最終路徑重建兩個環境，核對盤點、CA、OpenSSL 及驗簽結果。回復時將相符程式碼與整組備份還原至原絕對路徑，禁止移地執行或混用不同版本。回到受影響版本時重新評估風險。
 
-`Config/Security/usage-applicability.json` 與 `applicability/project-usage.json` 保存限定專案入口的適用性證據。變更 workflow、消費腳本、官方工具或公告後須重新核對，不能只更新雜湊讓檢查通過；新增／未知入口不沿用原結論。`test_usage_applicability.py` 使用惰性封裝、合成 metadata 與記憶體 Issue API 驗證漂移拒絕、跨來源版本、結案去重及重開；不執行新增漏洞輸入。真正判定變更集中最終精確 PR 審閱，不增加逐筆 revision。
+`Config/Security/usage-applicability.json` 與 `applicability/project-usage.json` 保存限定專案入口的適用性證據。變更 workflow、消費腳本、官方工具或公告後須重新核對，不能只更新雜湊讓檢查通過；新增／未知入口不沿用原結論。`test_usage_applicability.py` 使用惰性封裝、合成 metadata 與記憶體 Issue API 驗證漂移拒絕、跨來源版本、結案去重及確認影響後重開；不執行新增漏洞輸入。真正判定變更集中最終精確 PR 審閱，不增加逐筆 revision。
 
 安全報告的工具版本候選由既有彙總待審清單保存，與獨立修補Issue及發布阻擋分開。原始命中不刪除；具體交付風險與必要來源／簽章／CI／收據失敗仍阻擋。已核對的預告只在來源與內容未變時保留待細節通知。轉候選不是套件已修補或期限例外，詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
 picomatch 的用途與生命週期回歸使用 `./scripts/security-python.sh -m unittest discover -s Tests/Security -p test_picomatch_applicability.py -v`，只處理惰性封裝、合成 metadata 與記憶體 Issue API，不執行 glob 或漏洞輸入。實際核對唯讀使用專案 npm 快取中符合鎖檔完整性的官方封裝與已安裝來源；缺少快取或來源漂移須先恢復標準固定安裝／核對，不能將缺證據改成略過。完整固定回歸與 CI 仍依當次授權。
 
-官方撤回生命週期同樣以合成資料驗證：已審撤回只保存明確審閱，不在健康驗證之前自動關閉 #220；重新公告／撤回取消／證據失效重開原單。其他公告、原始風險及必要門檻不受此單筆處理影響。
+官方撤回生命週期同樣以合成資料驗證：已審撤回只保存明確審閱，不在健康驗證之前自動關閉 #220；重新公告／撤回取消／證據失效時警示並恢復安全檢查，確認影響才重開原單。其他公告、原始風險及必要門檻不受此單筆處理影響。

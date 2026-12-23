@@ -167,7 +167,7 @@ class PicomatchTests(unittest.TestCase):
         self.assertIsNone(m.previous_withdrawal(report, {**original, 'dependencyPaths': [*m.VERSIONS, unknown]}))
         self.assertIsNone(m.previous_withdrawal({**report, 'projectApplicabilityProofs': []}, original))
 
-    def test_withdrawal_records_evidence_without_closing_then_reopens_original(self):
+    def test_withdrawal_records_evidence_then_drift_requires_review(self):
         r,f=self.withdrawn_report();api=self.api({**r,'rawFindings':[f]})
         changes=s.synchronize(r,api,True,ENV)
         self.assertEqual(changes[0]['action'],'record-withdrawal')
@@ -182,9 +182,9 @@ class PicomatchTests(unittest.TestCase):
         self.advisory['withdrawn_at']=None
         changes,changed=s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
         self.assertTrue(changed);self.assertEqual(changes[0]['number'],220)
-        self.assertEqual(api.issues[0]['state'],'open');self.assertEqual(len(api.issues),1)
-        self.assertNotIn('withdrawalReview',s.fmt.parse_issue(api.issues[0]))
-        self.assertEqual(s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)[0],[])
+        self.assertEqual(api.issues[0]['state'],'closed');self.assertEqual(len(api.issues),1)
+        self.assertIn('withdrawalReview',s.fmt.parse_issue(api.issues[0]))
+        self.assertEqual(s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)[0],changes)
 
     def test_withdrawal_content_time_identity_and_source_drift_rejected(self):
         r,_=self.withdrawn_report();original=copy.deepcopy(self.advisory)
@@ -198,7 +198,7 @@ class PicomatchTests(unittest.TestCase):
         self.write('node_modules/node-gyp/index.js',b'changed source')
         with self.assertRaises(ValueError):p.revalidate(r,self.root)
 
-    def test_withdrawal_query_failure_reopens_closed_owned_record(self):
+    def test_withdrawal_query_failure_requires_review_of_closed_owned_record(self):
         r,f=self.withdrawn_report();api=self.api({**r,'rawFindings':[f]});s.synchronize(r,api,True,ENV)
         api.issues[0].update(state='closed',state_reason='not_planned')
         with patch.object(p,'fetch_advisory',side_effect=TimeoutError):
@@ -230,14 +230,16 @@ class PicomatchTests(unittest.TestCase):
         self.rule['advisorySHA256']=p.advisory_digest(self.advisory,'ghsa')
         with self.assertRaisesRegex(ValueError,'conditions changed'):p.verify(self.rule,self.root)
 
-    def test_withdrawal_reopen_write_failure_is_not_success_and_comment_deduplicates(self):
+    def test_withdrawal_drift_reports_review_without_reopening_or_duplicate_comments(self):
         r,f=self.withdrawn_report();api=self.api({**r,'rawFindings':[f]});s.synchronize(r,api,True,ENV)
         api.issues[0].update(state='closed',state_reason='not_planned');self.advisory['withdrawn_at']=None
         api.fail_patch=True
-        with self.assertRaises(RuntimeError):s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
+        changes,changed=s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
+        self.assertTrue(changed);self.assertEqual(changes[0]['action'],'review-applicability')
+        self.assertEqual(api.issues[0]['state'],'closed')
         count=len(api.comments);api.fail_patch=False
         s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
-        self.assertEqual(len(api.comments),count);self.assertEqual(api.issues[0]['state'],'open')
+        self.assertEqual(len(api.comments),count);self.assertEqual(api.issues[0]['state'],'closed')
 
     def test_exact_official_sources_preserve_raw_and_validate_partition(self):
         r=self.report();self.assertEqual(r['errors'],[]);self.assertEqual(r['findings'],[])
@@ -318,16 +320,16 @@ class PicomatchTests(unittest.TestCase):
         r['rawFindings']=[]
         with self.assertRaises(ValueError):s.validate_report(r)
 
-    def test_close_once_and_reopen_owned_original_after_source_drift(self):
+    def test_close_once_and_request_review_after_source_drift(self):
         r=self.report();api=self.api(r)
         self.assertEqual(s.synchronize(r,api,True,ENV)[0]['action'],'close-not-applicable')
         self.assertEqual(s.synchronize(r,api,True,ENV),[])
         self.write('node_modules/node-gyp/index.js',b'changed')
         changes,changed=s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
-        self.assertTrue(changed);self.assertEqual(changes[0]['number'],220);self.assertEqual(api.issues[0]['state'],'open')
-        self.assertEqual(s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)[0],[])
+        self.assertTrue(changed);self.assertEqual(changes[0]['number'],220);self.assertEqual(api.issues[0]['state'],'closed')
+        self.assertEqual(s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)[0],changes)
 
-    def test_failed_scan_still_reopens_but_cannot_close_other_issue(self):
+    def test_failed_scan_warns_but_cannot_close_other_issue(self):
         r=self.report();api=self.api(r);s.synchronize(r,api,True,ENV)
         self.write('node_modules/node-gyp/index.js',b'changed');partial=self.report();self.assertTrue(partial['errors'])
         api.issues.append({'number':999,'body':'unrelated','state':'open'})
@@ -341,10 +343,12 @@ class PicomatchTests(unittest.TestCase):
         api.issues[0]['user']['login']='human'
         self.assertEqual(s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)[0],[])
 
-    def test_write_failure_remains_incomplete_and_deduplicates_comment(self):
+    def test_drift_reports_review_without_patching_or_duplicating_comments(self):
         r=self.report();api=self.api(r);s.synchronize(r,api,True,ENV);self.write('node_modules/node-gyp/index.js',b'changed')
         api.fail_patch=True
-        with self.assertRaises(RuntimeError):s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
+        changes,changed=s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
+        self.assertTrue(changed);self.assertEqual(changes[0]['action'],'review-applicability')
+        self.assertEqual(api.issues[0]['state'],'closed')
         count=len(api.comments);api.fail_patch=False
         s.check_picomatch_for_publication(r,api,apply=True,environ=ENV,root=self.root)
         self.assertEqual(len(api.comments),count)
@@ -361,7 +365,7 @@ class PicomatchTests(unittest.TestCase):
         self.data=old;self.save_evidence()
         with self.assertRaises(ValueError):m.verify(self.root,{**self.rule,'originVersions':{'other':['4.0.7']}})
 
-    def test_notice_failure_cli_only_reopens_and_records_incomplete_receipt(self):
+    def test_notice_failure_cli_warns_and_records_incomplete_receipt(self):
         r=self.report();api=self.api(r);s.synchronize(r,api,True,ENV)
         self.write('node_modules/node-gyp/index.js',b'changed');partial=self.report()
         current,changed=m.publication_state(partial,self.root)
@@ -377,7 +381,7 @@ class PicomatchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Notice publication failed'):s.main()
         result=json.loads(path.with_name('security-issues-result.json').read_text())
         self.assertFalse(result['complete']);self.assertEqual(result['changes'][0]['number'],220)
-        self.assertEqual(api.issues[0]['state'],'open')
+        self.assertEqual(api.issues[0]['state'],'closed')
 
 
 if __name__=='__main__':unittest.main()

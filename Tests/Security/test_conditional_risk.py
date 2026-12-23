@@ -410,21 +410,21 @@ class IssueLifecycleTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('issue_fixtures',ROOT/'Tests/Security/test_security_issues.py')
         fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
         api=fixture.FakeGitHub();report=fixture.report()
-        s.synchronize(report,api,True,fixture.ENV)
+        fixture.publish_confirmed(s,report,api,True,fixture.ENV)
         api.issues[0].update(state='closed',state_reason='not_planned')
         old=dict(api.issues[0])
-        actions=s.synchronize(report,api,True,fixture.ENV)
+        actions=fixture.publish_confirmed(s,report,api,True,fixture.ENV)
         self.assertEqual(actions[0]['action'],'create');self.assertEqual(len(api.issues),2)
         self.assertEqual(api.issues[0],old)
-        self.assertEqual(s.synchronize(report,api,True,fixture.ENV),[])
+        self.assertEqual(fixture.publish_confirmed(s,report,api,True,fixture.ENV),[])
 
     def test_repeated_reviews_update_summary_without_comments(self):
         spec=importlib.util.spec_from_file_location('issue_fixtures',ROOT/'Tests/Security/test_security_issues.py')
         fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
         api=fixture.FakeGitHub();report=fixture.report();finding={**p.IDENTITY,'severity':'high','status':'affected','url':'https://github.com/advisories/'+p.IDENTITY['id'],
             'acceptedRisk':True,'conditionalAcceptance':{'decisionId':'issue-43','revision':1,'state':'active','status':'matched','accepted':True,'scope':'fixture','checkedAt':'2026-10-15T00:00:00Z'}}
-        report['findings']=[finding];s.synchronize(report,api,True,fixture.ENV)
-        finding['conditionalAcceptance']['checkedAt']='2026-10-15T01:00:00Z';s.synchronize(report,api,True,fixture.ENV)
+        report['findings']=[finding];fixture.publish_confirmed(s,report,api,True,fixture.ENV)
+        finding['conditionalAcceptance']['checkedAt']='2026-10-15T01:00:00Z';fixture.publish_confirmed(s,report,api,True,fixture.ENV)
         self.assertEqual(api.comments,[]);self.assertEqual(api.issues[0]['state'],'open');self.assertIn('09:00:00',api.issues[0]['body'])
 
 class EntryOrderTests(unittest.TestCase):

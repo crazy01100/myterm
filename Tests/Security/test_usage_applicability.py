@@ -6,6 +6,7 @@ import json
 import tarfile
 import tempfile
 import unittest
+from test_security_issues import publish_confirmed
 from pathlib import Path
 from unittest.mock import patch
 
@@ -125,11 +126,11 @@ class UsageTests(unittest.TestCase):
                'ruleSHA256':'a'*64,'evidence':{}}
         current=copy.deepcopy(original);current.update(findings=[],projectApplicabilityProofs=[proof],
                          projectApplicabilityReviews=[{'finding':finding,'proof':proof}])
-        api=FakeGitHub();issues.synchronize(original,api,True,ENV)
+        api=FakeGitHub();publish_confirmed(issues,original,api,True,ENV)
         self.assertEqual(issues.synchronize(current,api,True,ENV)[0]['action'],'close-not-applicable')
         self.assertTrue(project.owned_resolution(issues.fmt.parse_issue(api.issues[0])))
         self.assertEqual(issues.synchronize(current,api,True,ENV),[])
-        issues.synchronize(original,api,True,ENV)
+        publish_confirmed(issues,original,api,True,ENV)
         self.assertEqual(len(api.issues),1);self.assertEqual(api.issues[0]['state'],'open')
 
     def test_pip_and_npm_verification_failures_are_not_converted_into_exclusions(self):

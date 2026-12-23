@@ -150,11 +150,7 @@ class GitHub:
 
 
 def reopen_owned_applicability(report, current, api, helper, *, apply=False, environ=None, allow_public=False):
-    """Conservative reopen only, even when unrelated scans cannot complete.
-
-    Never closes/creates an Issue or turns a failed scan into a successful one.
-    Only the exact records previously closed by the approved helper are eligible.
-    """
+    """Signal drift without changing Issue state. Only synchronize can reopen."""
     helper.validate_envelope(report)
     source=report.get('sourceReview',{});env=os.environ if environ is None else environ
     stamp=dt.datetime.fromisoformat(report['checkedAt'])
@@ -184,21 +180,11 @@ def reopen_owned_applicability(report, current, api, helper, *, apply=False, env
         if not helper.owned_resolution(old,number):continue
         f=old['finding'];key=digest([f[k] for k in ['id','component','scope']])
         if key!=marker[1]:raise ValueError('Previous applicability Issue identity differs')
-        f['impact']={'status':'needs-review','reason':row['reason']}
-        title,body=render(key,f,{'checkedAt':old['checkedAt']},resolutions=old['resolutions'])
-        prior=old.get('withdrawalReview') or old['applicabilityResolution']
-        comment_marker='<!-- myterm-'+getattr(helper,'TRACKING_NAME','sparkle')+'-reopen:'+digest([number,prior['proofSHA256'],row['reason']])+' -->'
-        comment=comment_marker+'\n公告／用途審閱的證據已失效或無法完成核對，重新開啟原 Issue 待審。原始命中／嚴重度保留；這不表示已證明可利用，也不授予例外。\n\n'+row['reason']
-        change={'title':title,'body':body,'state':'open'}
+        # A lost proof is urgent, not affirmative evidence of project use.
+        # The gate and the independent health workflow still fail on drift.
+        changes.append({'action':'review-applicability','number':number,'reason':row['reason']})
         if apply:
-            comments=api.pages(f'issues/{number}/comments')
-            if not any(c.get('user',{}).get('login')==BOT and comment_marker in c.get('body','') for c in comments):
-                api.request(f'issues/{number}/comments','POST',{'body':comment+verification_links(report,env)})
-            api.request(f'issues/{number}','PATCH',change)
-            stored=api.request(f'issues/{number}')
-            if any(stored.get(k)!=v for k,v in change.items()) or stored.get('user',{}).get('login')!=BOT:
-                raise ValueError('Applicability reopen readback differs')
-        changes.append({'action':'reopen-applicability','number':number,'reason':row['reason']})
+            print(f'::warning::Applicability needs review for Issue #{number}; keep required checks.')
     return changes
 
 
@@ -272,6 +258,41 @@ def record_binding(report, issue, links, triage, policy, index):
                 'environment':env,'origins':sorted(origins),'protected':protected}
 
 
+def manual_completion(report, api, repo, issue, key, binding, prior):
+    """Reconcile state only. Never infer applicability or a repair from closure."""
+    review=load('security-source-review')
+    number=binding['number']
+    current=api.request(f'issues/{number}')
+    actor=current.get('closed_by')
+    if (repo.get('full_name')!=review.REPOSITORY or repo.get('default_branch')!='main'
+            or not review.is_maintainer(actor) or current.get('number')!=number
+            or current.get('repository_url')!='https://api.github.com/repos/'+review.REPOSITORY
+            or current.get('user',{}).get('login')!=BOT or 'pull_request' in current
+            or current.get('state')!='closed' or current.get('state_reason')!='completed'
+            or current.get('closed_at')!=issue.get('closed_at')
+            or issue_fingerprint(current)!=issue_fingerprint(issue)
+            or issue_fingerprint(dict(current,state='open'))!=binding['snapshot']
+            or digest([prior['finding'][k] for k in ('id','component','scope')])!=key):
+        raise ValueError('Unverified manual completion')
+    # The pinned owner has repository administration by definition. For any
+    # future organization repository require an explicit maintainer role.
+    if not review.is_maintainer(repo.get('owner')):
+        role=api.request('collaborators/'+actor['login']+'/permission')
+        if not review.is_maintainer(role.get('user')) or role.get('role_name') not in ('maintain','admin'):
+            raise ValueError('Manual completion requires a maintainer')
+    events=[e for e in api.pages(f'issues/{number}/events') if e.get('event') in ('closed','reopened')]
+    event=events[-1] if events else {}
+    closed=dt.datetime.fromisoformat(current['closed_at'])
+    if (event.get('event')!='closed' or not review.is_maintainer(event.get('actor'))
+            or type(event.get('id')) is not int or event['id']<=0
+            or event.get('created_at')!=current['closed_at']
+            or not dt.datetime.fromisoformat(prior['checkedAt'])<=closed<=dt.datetime.fromisoformat(report['checkedAt'])):
+        raise ValueError('Manual close event differs from verified Issue')
+    return {**binding,'snapshot':issue_fingerprint(current),
+            'manualClosure':{'previousSnapshot':binding['snapshot'],'closedAt':current['closed_at'],
+                             'eventId':event['id'],'actorId':actor['id']}}
+
+
 def human_intervention(issue, api, comments):
     if (issue.get('locked') or issue.get('assignees') or issue.get('labels') or issue.get('milestone')
             or any(c.get('user',{}).get('login')!=BOT for c in comments)):
@@ -299,6 +320,11 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
     if additive and refresh_format:raise ValueError('Partial scans cannot rewrite historical formatting')
     selected={**report,'findings':[f for f in report['findings'] if not additive or f.get('queryComplete') is True]}
     desired = risks(selected)
+    # Never infer permission to create/reopen from absence in the aggregate.
+    confirmed = {r['key']:r['confirmation'] for r in report.get('riskTriage',{}).get('rows',[])
+                 if r.get('issueAction')=='confirmed' and not additive}
+    for key, evidence in confirmed.items():
+        desired[key]['impact']=evidence
     excluded_keys={digest([row['finding'][k] for k in ['id','component','scope']])
                    for row in report.get('applicabilityReviews',[])}
     metadata = api.request('')
@@ -312,8 +338,9 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
     inventory=api.pages('issues?state=all&creator=github-actions%5Bbot%5D')
     aggregate=triage.require_saved(report,api,root,projection=projection,inventory=inventory) if candidate_rows else None
     scoped={triage.key(r):r['number'] for r in policy.get('reviewedTransfers',[])}
-    dynamic={k:b['number'] for k,b in links.items() if k in candidate_rows}
-    targets=(scoped.keys() | dynamic.keys()) & candidate_rows.keys()
+    dynamic={k:b['number'] for k,b in links.items()
+             if k in candidate_rows and candidate_rows[k].get('originalIssue') is not None}
+    targets=(scoped.keys() | dynamic.keys()) & {k for k,r in candidate_rows.items() if r.get('originalIssue')}
     if targets and (additive or aggregate!=triage.AGGREGATE_ISSUE or report.get('vendorNotices',{}).get('checksComplete') is not True):
         raise ValueError('Reviewed transfers require a complete scan and the original aggregate')
     managed = {}
@@ -349,6 +376,12 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                     and prior['candidateTransfer']['aggregateIssue']==aggregate
                     and prior['candidateTransfer'].get('previousSnapshot')==binding['snapshot']):
                 links[key]={**binding,'snapshot':issue_fingerprint(issue)}
+            elif (tracking and not additive and triage.complete(report)
+                  and not report.get('stalePreviousScan') and issue['state']=='closed'
+                  and issue.get('state_reason')=='completed' and 'manualClosure' not in binding):
+                links[key]=manual_completion(report,api,metadata,issue,key,binding,prior)
+                dynamic.pop(key,None)
+                targets.discard(key)
             elif issue['state']=='open' and triage.key(prior['finding'])==key:
                 holds.add(key)
             else:
@@ -384,6 +417,13 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
             continue
         if triage.owned_transfer(old) and additive:
             continue  # A failed scan cannot undo a saved transfer or declare a fix.
+        if (issue['state']=='closed' and key in links and links[key].get('manualClosure')
+                and key not in confirmed):
+            continue
+        if f is not None and issue['state']=='closed' and key not in confirmed:
+            # Includes operator completions, transferred candidates, and lost
+            # applicability proofs. No write unless current use is verified.
+            continue
         if f is not None and key in candidate_rows:
             row=candidate_rows[key]
             if row.get('originalIssue')!=issue['number']:
@@ -406,8 +446,9 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                 transfer['previousFinding']=old['finding']
             title,body=fmt.render(key,f,report,resolutions=old['resolutions'],candidate=transfer)
             marker=key if key not in dynamic else digest([key,links[key]['snapshot']])
+            label='候選監測（優先待審，保留原發布檢查）' if row.get('issueAction')=='review' else '候選監測'
             comment=('<!-- myterm-candidate-transfer:'+marker+' -->\n'
-                     '版本命中已保存並讀回 #'+str(aggregate)+'，轉入候選監測。尚未建立正常用途的具體適用路徑；'
+                     '版本命中已保存並讀回 #'+str(aggregate)+'，轉入'+label+'。尚未確認實際影響。'
                      '此次關閉獨立修補 Issue 不代表套件已修補或已確認不適用。原始命中與歷史保留，'
                      '後續有具體專案影響證據時重開原 Issue。')
             comment+=verification_links(report,os.environ if environ is None else environ)
@@ -429,7 +470,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
                     f.get('environmentObservations',[]),old['finding']['environmentObservations'])
                 normalize_observations(f)
             sparkle=load('security-sparkle-applicability')
-            if sparkle.target(f):
+            if key not in confirmed and sparkle.target(f):
                 row=next((r for r in report.get('sparkleApplicability',{}).get('outcomes',[])
                           if r['id']==f['id'] and r['scope']==f['scope'] and r['status']=='needs-review'),None)
                 if row:f['impact']={'status':'needs-review','reason':row['reason']}
@@ -441,7 +482,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
             comment=None
             if changed:
                 change_marker='<!-- myterm-security-change:'+digest([issue['body'],fmt.semantic(f)])+' -->'
-                note='重新開啟原單，當輪證據已不符合候選條件。\n' if triage.owned_transfer(old) else ''
+                note='已確認正常使用受影響，重新開啟原單。\n' if issue['state']=='closed' else ''
                 comment=change_marker+'\n'+note+'前次風險紀錄：\n\n'+issue['body']
             operations.append((issue,{'title':title,'body':body,'state':'open'},comment))
         else:
@@ -545,7 +586,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         actions.append({'action':action,'number':issue['number'],'key':key})
     for key,f in desired.items():
         if key in managed:continue  # An unrecognized managed record must not be duplicated.
-        if key in candidate_rows:continue  # Already saved and read back in the aggregate.
+        if key not in confirmed:continue
         title,body=render(key,f,report)
         action={'action':'create','key':key,'title':title};actions.append(action)
         operations.append((None,{'title':title,'body':body},action))
@@ -617,7 +658,7 @@ def main():
     p.add_argument('--allow-public',action='store_true',help='Allow reviewed public-advisory metadata in public Issues')
     p.add_argument('--refresh-format',action='store_true',help='Refresh managed historical records without changing their state')
     p.add_argument('--reopen-applicability-only','--reopen-sparkle-only',dest='reopen_applicability_only',
-                   action='store_true',help='On failed notice publication, only reopen owned #217/#218/#220 decisions; never report full success')
+                   action='store_true',help='On failed notice publication report applicability drift only; never report full success')
     args=p.parse_args()
     repo=os.environ.get('GITHUB_REPOSITORY','')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo): raise ValueError('GITHUB_REPOSITORY is required')
@@ -639,9 +680,11 @@ def main():
         result={'applied':args.apply,'complete':False,'changes':reopened,
                 'reportSHA256':hashlib.sha256(args.report.read_bytes()).hexdigest()}
         args.report.with_name('security-issues-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
-    if changed:raise ValueError('Applicability evidence changed after scan; conservative reopen recorded, rescan required')
+    if changed:raise ValueError('Applicability evidence changed after scan; review required, rescan before publication')
     if args.reopen_applicability_only:
-        raise ValueError('Notice publication failed; only conservative applicability reopen attempted')
+        raise ValueError('Notice publication failed; applicability review only')
+    if args.apply and (report.get('trackingVersion')!=1 or not report.get('riskTriage')):
+        raise ValueError('Verified impact decisions required before Issue publication')
     audit=load('security-audit');context=load('security-risk-context');cache={}
     load('security-pip-applicability').revalidate(report,Path(__file__).resolve().parents[1],audit.gh)
     load('security-openssl-supplier').revalidate(report,Path(__file__).resolve().parents[1])
