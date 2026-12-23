@@ -16,7 +16,6 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = 'Config/Security/project-applicability.json'
@@ -95,7 +94,7 @@ def fetch_advisory(rule, root):
     if ident not in {'GO-2026-5932', 'GO-2026-6860', 'GO-2026-6866'}:
         raise ValueError('Unreviewed Go advisory source')
     url = 'https://vuln.go.dev/ID/'+ident+'.json'
-    with urllib.request.urlopen(url, context=load('python-toolchain').https_context(root), timeout=30) as response:
+    with load('python-toolchain').https_opener(root).open(url, timeout=30) as response:
         if response.url != url:
             raise ValueError('Go advisory redirected')
         raw = response.read(2*1024*1024+1)

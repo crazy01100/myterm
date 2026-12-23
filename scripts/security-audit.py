@@ -34,7 +34,7 @@ def gh(path):
 def get_json(url,payload=None):
     data=None if payload is None else json.dumps(payload).encode()
     req=urllib.request.Request(url,data=data,headers={'Content-Type':'application/json','User-Agent':'MyTerm-security-audit'})
-    with urllib.request.urlopen(req,timeout=45,context=python_tools.https_context(ROOT)) as response:
+    with python_tools.https_opener(ROOT).open(req,timeout=45) as response:
         raw=response.read(8*1024*1024+1)
     if len(raw)>8*1024*1024:raise ValueError('Advisory response too large')
     return json.loads(raw)
@@ -725,6 +725,22 @@ def baseline_findings(report):
     return original['findings']
 
 
+def unresolved_after_decisions(report, findings, decision):
+    # Decisions index the original list. Filtering a previous App observation
+    # must never transfer a decision to its neighbour.
+    approved=set()
+    for row in decision['nonBlockingFindings']:
+        index=row['findingIndex']
+        if type(index) is not int or not 0 <= index < len(report['findings']):
+            raise ValueError('Invalid release finding index')
+        original=report['findings'][index]
+        if (row['id']!=original['id'] or row['scope']!=original['scope']
+                or ('key' in row and row['key']!=risk_triage().key(original))):
+            raise ValueError('Release finding identity changed')
+        approved.add(id(original))
+    return [f for f in findings if id(f) not in approved]
+
+
 def blocking(report, *, merge_gate=False, release_context=None):
     if (report['errors'] or report.get('conditionalBlocks') or report.get('coverageErrors')
             or report.get('coverageGaps') or
@@ -752,8 +768,7 @@ def blocking(report, *, merge_gate=False, release_context=None):
             release_policy=importlib.util.module_from_spec(spec);spec.loader.exec_module(release_policy)
             decision=release_policy.classify(report,release_context,root=ROOT,reader=gh)
             report['releaseDecision']=decision
-            excluded={row['findingIndex'] for row in decision['nonBlockingFindings']}
-            findings=[f for index,f in enumerate(findings) if index not in excluded]
+            findings=unresolved_after_decisions(report,findings,decision)
             notice_block=bool(decision['unreviewedNotices'])
         except Exception as error:
             report['releaseDecision']={'blocking':True,'error':str(error),'authorizesRelease':False}
@@ -842,6 +857,9 @@ def write_summary(report, monitor, *, merge_gate=False):
     for notice in report.get('vendorNotices',{}).get('changes',[]):
         lines.append('- 官方公告待確認：'+html.escape(notice['title'])+' — '+html.escape(notice['url']))
     decision=report.get('releaseDecision',{})
+    for check in report.get('toolUsePreview',decision.get('reviewedToolUses',[])):
+        lines.append('- 工具用途證據 '+html.escape(check['id'])+' / '+html.escape(check['status'])+
+                     ' / '+html.escape(check['reason']))
     for row in decision.get('nonBlockingFindings',[]):
         label='工具版本候選持續待審：' if row['classification']=='candidate-monitoring' else '發布用途已審、告警保留：'
         lines.append('- '+label+html.escape(row['id'])+' / '+html.escape(row['classification']))
@@ -876,6 +894,10 @@ def main():
     inventory=(release_context or {}).get('deliveryInventory')
     report=run(args.include_release,delivery_inventory=inventory) if inventory is not None else run(args.include_release)
     if release_error:report['errors'].append(release_error);report['scanStatus']='failed'
+    if args.merge_gate and report.get('riskTriage'):
+        # Diagnostics only. The release path never accepts this as a decision.
+        helper=risk_triage().release_policy()
+        report['toolUsePreview']=helper.tool_use(report,helper.policy(ROOT),report['riskTriage'])
     gate_blocked=blocking(report,merge_gate=args.merge_gate,release_context=release_context) if not args.monitor else bool(report['errors'])
     if not gate_blocked and release_context and args.release_stage in ('publish','deploy'):
         try:

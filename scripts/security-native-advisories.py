@@ -6,7 +6,6 @@ import importlib.util
 import json
 from pathlib import Path
 import re
-import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
 # The official CNA uses both naming conventions. Match whole pairs only.
@@ -18,7 +17,7 @@ def fetch(url):
         raise ValueError('Unreviewed native advisory source')
     spec=importlib.util.spec_from_file_location('trust',ROOT/'scripts/python-toolchain.py')
     trust=importlib.util.module_from_spec(spec);spec.loader.exec_module(trust)
-    with urllib.request.urlopen(url,context=trust.https_context(ROOT),timeout=35) as response:
+    with trust.https_opener(ROOT).open(url,timeout=35) as response:
         if response.url!=url:raise ValueError('Native advisory redirected')
         raw=response.read(4*1024*1024+1)
     if len(raw)>4*1024*1024:raise ValueError('Native advisory exceeds limit')

@@ -21,7 +21,7 @@ ECOSYSTEMS={'PyPI','npm','crates.io','Maven','Go'}
 def get_json(url,payload=None):
     data=None if payload is None else json.dumps(payload).encode()
     request=urllib.request.Request(url,data=data,headers={'Content-Type':'application/json','User-Agent':'MyTerm-coverage-audit'})
-    with urllib.request.urlopen(request,context=tools.https_context(ROOT),timeout=45) as response:
+    with tools.https_opener(ROOT).open(request,timeout=45) as response:
         raw=response.read(8*1024*1024+1)
     if len(raw)>8*1024*1024:raise ValueError('Advisory response exceeds limit')
     return json.loads(raw)

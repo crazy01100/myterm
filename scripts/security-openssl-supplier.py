@@ -13,7 +13,6 @@ import ssl
 import subprocess
 import sys
 import tarfile
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,7 +156,7 @@ def package_cache(root, p):
         raise ValueError('Linked supplier evidence')
     if not target.exists():
         trust = load('python-toolchain')
-        with urllib.request.urlopen(p['url'], context=trust.https_context(root), timeout=35) as response:
+        with trust.https_opener(root).open(p['url'], timeout=35) as response:
             if response.url != p['url']:
                 raise ValueError('Supplier package redirected')
             raw = response.read(MAX_ARCHIVE+1)

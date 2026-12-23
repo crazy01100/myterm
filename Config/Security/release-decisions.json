@@ -191,7 +191,7 @@
     "Config/Security/impact-assessments.json": "e7ca551ac3efe52f74a2fdde46dab0b5a990a8aeb5584caac677da23edfceccf",
     "scripts/security-risk-context.py": "27a91a7b7c52713f34b45c9d30c7b60fbf426073452b3746ef13e5a7748cf645",
     "Config/Security/source-review.json": "7bb2eed7e70fef1a34356abfd84d5cdb17cc91523387194bcdeadaa53c0da6de",
-    "scripts/security-native-advisories.py": "36bb779cb41e8ea745d100bb2e235b48e061df00ac469d3d988c253a75c850bf",
+    "scripts/security-native-advisories.py": "8d29a6329baa7e7d89a1d46a468b233d480314cc67bfb34f6733c7b3895894be",
     ".github/workflows/deploy-update-site.yml": "d72f62b78c694f54f55e74b4ebf5f57c5271339be5821513acc582d96627b180",
     ".github/workflows/security-checks.yml": "90ed0d2f97dd5176b5a7ae77b4b045da847bd364236c81170f0be94822c0c7aa",
     ".github/workflows/security-gate.yml": "8204a45f5f2cb8529cce7246df81232a30175bd73d4d705cd9c8b94dd008b8c9",
@@ -203,7 +203,7 @@
     "Tools/Deployment/package.json": "007bd7b8714c5f952695b1b068c22b5ceefcad95ecbb5a07985e772dd1d054bf",
     "package-lock.json": "be34b5c6b3a664cf0660244fb31747d0962125c91ef6d72b992c1afc59e04bd2",
     "package.json": "e9623707c22aebfe0d6d356fbead4fb0aa4ef0797fa64162a1d44142b6438b51",
-    "scripts/node-toolchain.py": "47da8b56aac6bcf0d422a60816e9b7e9a7bdb74b51466f17d89667aca40b9216",
+    "scripts/node-toolchain.py": "b3fec1aa683a9f33c84b4b5b2a672716a2c46c66c1c1045df826181e75008253",
     "scripts/package-app.sh": "8dcbfe070e5b54785ed5446a06f780329a25243992fab0ca998fa873331093e4",
     "scripts/prepare-local-update-lab.sh": "1663ea7aff0188bd3d3f340e0613785872c6062c34ecd6df5bf0408ede7dfaa6",
     "scripts/prepare-pages-deployment.sh": "1448a81e44ca324778fa4c858842f692c02dfa4bfe9a64f50d235eab48e586c9",
@@ -213,7 +213,7 @@
     "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9",
     "scripts/publish-release.sh": "bdd82f34ad3ae3b9aa66d3e16bbb4a811720640088620ba7ea9878f581d9553d",
     "scripts/release.sh": "89b7ae6f3146635156c4db418b661aaf144785cd24dc53dabcc1cab9d0d66c6d",
-    "scripts/security-audit.py": "ba538bdd8f7ac16a2a3cc5bd4108926bd701854e3fa34e98afd2dba622581f02",
+    "scripts/security-audit.py": "ea9fb77df53fe83e76f393f98ab7e825470b9ab38f191615c4dd7512b427f921",
     "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
     "scripts/update-lab-key.py": "1465b13e70e8e5532218a394178fd946b9a252f4301b62dfede1ef41c7277334",
     "scripts/verify-app.sh": "bf6501e8a95fd06141db23a06a73e6d0a7e50456dad7ba9543feca90a4a43b3e",
@@ -222,31 +222,80 @@
     "scripts/verify-public-update-site.sh": "99c8cc90e985b63dd4610fabdb47fff2476c96267ed7309eb144779e4f642d4e",
     "scripts/verify-release-assets.sh": "4571aacc5bcc79e1fc9ef9a35668a8f34073c8d8ad4d81f15f3ec9e21bfb581a",
     "scripts/verify-signed-release.py": "7c59ebf8dac63a65c62eb4012c2f7f735bdc9374a22f9c0fefda48960b37fc27",
-    "scripts/security-runtime-advisories.py": "a3ee004aa68a07678733a0ec4d1662018b54bdc69a6eb8e7f0eaad1878432f6b",
+    "scripts/security-runtime-advisories.py": "fe21c77c5e1399d37cf398dc2af0fcde51a921d857a0f40a63a727c2d5fe6d90",
     "scripts/security-risk-triage.py": "74262388f4d1eaf888c6fca7a6ceff66dd45f2637cd8becf67e2e63eac5fa23e",
     "scripts/security-monitor-state.py": "60e90b063ce0cc3e376a55467d8eb162f6d66e90f8f8ad3967955d0c5c4bfa7e",
     "Config/Security/risk-triage.json": "8033b8867dd4e1330d11b184812fb52cd68772508cfc978c90419e835be7b957",
     "scripts/security-source-review.py": "2f7b09f0289aa64f0a16bb695af65a134671da9e7601ff2aada021e146fc290b",
-    "scripts/security-release-policy.py": "de78192d620b0fe89dd00c567ced66f12f02674c5daf04578777ad08894d149a",
+    "scripts/security-release-policy.py": "1140c7b6f10b21d4b4500e464f80cd87208400ce646c3f425d5a66d0016a5b30",
     "scripts/security-ci-gate.py": "ef48672869ef4b901b9d7a51fc512fbff9159a30815a392046288650e6100be2",
     "scripts/security-sparkle-applicability.py": "aceaef1950214b6473f015f2853548c1df31bf94c75302d6e09045a573c66c78",
     "Config/Security/applicability/sparkle-package-update.json": "738907cd213f00ad0bb0e5e4cf4f74def5e0b9952d81715a08768e930c12e0c8",
     "scripts/security-picomatch-applicability.py": "581c37038937fc1a7848a5f15c2bb37b7e927adf268bc4e20ad6ffa6ab77c6f0",
-    "scripts/security-project-applicability.py": "dcb61486ea3e7e65dc2d9c92dec648e89885979037d5b96ec497d87662ad04f5",
-    "Config/Security/project-applicability.json": "82ec4ce9991bf78817a078b9a4b29cb9b4117c817da78e66dafe96bc183438a4",
-    "Config/Security/applicability/picomatch-build-patterns.json": "b062b99fb3452f67f7397e970344da726f94ab91be2e52d61bbbc8d4c11d3cee",
-    "scripts/security-vendor-notices.py": "3a277099fec5cf796a8177b5879c6c1900c5deb097313d01c76b6a3b583d02b7",
+    "scripts/security-project-applicability.py": "276061b931ab000feb089c1e573277c74efb0c8a1b9b33011aef7471d011fee4",
+    "Config/Security/project-applicability.json": "ab8a1a57a1ae77579c9c1150b4725996706747967b70cfecba04ff227e2e2bd3",
+    "Config/Security/applicability/picomatch-build-patterns.json": "5bf57775ccefd34746d45d3035687a8bb2e5b1a73012aa32234d37a440063190",
+    "scripts/security-vendor-notices.py": "50db4b9b1cd50c1231c29fa19c38abf8b2d2eaad1b85534699a5937ae2ccd726",
     "Config/Security/applicability/sparkle-sandbox-launcher.json": "b15a4bedf15db0c6c8d45fa893dfa557b5779214ab00e4f89ed36e5cba900477",
     "Config/Security/python-runtime.json": "ef6a5312daf9da72e8c799209e3204a3493b7a35d8f04b94601938028afb4fa8",
     "scripts/security-monitor-receipt.py": "933ad32f791b150419650d235f78c33527a789e616cdc487f4f91fa1d35fef91",
     "scripts/security-python-maintenance.py": "8a79222409a300f363a6356f76b523875b0dbb5b034b51adbb25524503e9a5c7",
     "scripts/setup-project-python.py": "d4b0463e22d8a7839d7649101003b4a3a05a8d7f43f0a7e00d32f78a5552b2a7",
-    "scripts/sync-security-monitor-status.py": "5f9298e74171e07fc79b8890c3b133fb3339a13cf01cba8fcdcefc2e361304a0"
+    "scripts/sync-security-monitor-status.py": "5f9298e74171e07fc79b8890c3b133fb3339a13cf01cba8fcdcefc2e361304a0",
+    "scripts/security-release-tool-use.py": "4ea1fe2092a58373c36ded6c0be9c25eeaa7cbdc1225dd1a0ac5b465ce58c7df",
+    "scripts/python-toolchain.py": "8447bf4b39c397a8806259418810054c52aece22d9896a597d642c962dc2ecd9",
+    "scripts/python-verifier-wheels.py": "80a766da07d573140d7d2c9af55a3271929ccfa9128375a768404258d3f15d8c",
+    "scripts/setup-security-tools.sh": "224d79f9cbc599f9230fd39a711d1b8027b21ff292acc7926c43a21761e45959",
+    "Config/Security/python-tools.json": "35aeb3f74f0a8b839bb36f64ad1f86ebdd3545e9e4ffd3d8d74cdd789ac495b9",
+    "Config/Security/verifier-wheels.json": "be1d95e4004f752a14181a56492d0e3d705780eb7d24fde98ed45b9ae41eca52",
+    "Tests/Security/requirements.txt": "e68a6b31c172e75b7e89404ff40b0dda4f811baf7465f91ec9f634ccc90d308d"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",
     ".github/workflows/security-checks.yml",
     ".github/workflows/security-gate.yml",
     ".github/workflows/security-monitor-health.yml"
+  ],
+  "reviewedToolUses": [
+    {
+      "component": "CPython",
+      "collector": "python",
+      "version": "3.15.3",
+      "origins": [
+        "python-runtime/cpython",
+        "security-tools/cpython"
+      ],
+      "consumersSHA256": "0ce4a1693a5ff70e3c1b8035b77845d4ff9b03016c4f1ac82d807fb3b199155d",
+      "stdlibSHA256": {
+        "ssl.py": [
+          "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",
+          "52c1bcf21c99e466b18452551bfc0c2d8bc592dbe3559dfec5041d147d228e95"
+        ],
+        "urllib/request.py": [
+          "f22a2c1373ed9232e2feab802acbe48fb6beddd18aa64c708a6e36cadd3a2050"
+        ],
+        "http/client.py": [
+          "a7cbea0d057eb87747c590e88cbf8a24e2e35ca3bc26b99b69f21c91a0f1c857"
+        ]
+      },
+      "absentSymbols": [
+        "get_server_certificate"
+      ],
+      "operations": [
+        {
+          "advisory": "PSF-2026-56",
+          "proof": "operation-absent",
+          "symbol": "get_server_certificate",
+          "evidenceSHA256": "815064c5e98f6f94b11b081eb26a250fe8f6140268b14e93490eaaa18a018a26",
+          "reason": "The reviewed scripts and both verified wheel sets do not use the certificate retrieval API. TLS uses a validating context. Keep monitoring all versions and recheck every release stage."
+        },
+        {
+          "advisory": "PSF-2026-54",
+          "proof": "guarded-response-framing",
+          "evidenceSHA256": "79c40b98801b9ff4772ffc16ddf6306dcfdb5aeedde102944a8d719868aea43e",
+          "reason": "Reviewed Python HTTPS consumers reject ambiguous framing before redirect handling or body use. The runtime is still in range. Recheck all consumers and managed origins for each release stage."
+        }
+      ]
+    }
   ]
 }

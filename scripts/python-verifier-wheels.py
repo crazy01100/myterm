@@ -89,12 +89,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('Pinned wheel downloads must not redirect')
 
 
-def prepare(root, selected, context):
+def prepare(root, selected, trust):
     cache = root/'.build/python-verifier-wheels'
     if cache.is_symlink() or not cache.resolve().is_relative_to(root.resolve()/'.build'):
         raise ValueError('Verification wheels must remain in project storage')
     cache.mkdir(parents=True, exist_ok=True)
-    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+    opener = trust.https_opener(root, NoRedirect())
     paths = []
     for row in selected:
         target = cache/row['filename']
@@ -142,7 +142,7 @@ def main():
     from pip._vendor.packaging.tags import sys_tags
     from pip._vendor.packaging.utils import parse_wheel_filename
     selected = select(configuration(ROOT), list(sys_tags()), parse_wheel_filename)
-    paths = prepare(ROOT, selected, trust.https_context(ROOT))
+    paths = prepare(ROOT, selected, trust)
     if not args.prepare_only:
         install(sys.executable, paths, selected, trust.clean_environment())
     if args.output:

@@ -7,6 +7,7 @@ before offline installation. Never modifies the shared/base interpreter.
 import argparse
 import ast
 import hashlib
+import http.client
 import importlib.metadata
 import importlib.util
 import json
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import urllib.request
 from urllib.parse import urlparse
 import zipfile
 
@@ -187,6 +189,56 @@ def ca_path(root=ROOT):
 def https_context(root=ROOT):
     # Explicit cafile avoids silently combining an old OpenSSL/system CA file.
     return ssl.create_default_context(cafile=ca_path(root))
+
+
+def check_response_length(response):
+    """Reject ambiguous HTTP framing before any caller consumes the body."""
+    headers = response.headers
+    lengths = headers.get_all('Content-Length', [])
+    codings = headers.get_all('Transfer-Encoding', [])
+    if headers.defects or len(lengths) > 1 or (lengths and codings):
+        raise http.client.HTTPException('Ambiguous HTTP response framing')
+    if codings:
+        if (len(codings) != 1 or codings[0].strip(' \t').lower() != 'chunked'
+                or response.version < 11 or not response.chunked):
+            raise http.client.HTTPException('Unsupported HTTP transfer framing')
+    if lengths:
+        value = lengths[0].strip(' \t')
+        if not re.fullmatch('[0-9]+', value):
+            raise http.client.HTTPException('Invalid HTTP content length')
+        # Compare the parser result without converting an unbounded decimal.
+        # A 304 may carry the length of a representation it does not send.
+        if response.status != 304 and str(response.length) != (value.lstrip('0') or '0'):
+            raise http.client.HTTPException('Inconsistent HTTP content length')
+
+
+class ResponseGuard(urllib.request.BaseHandler):
+    # HTTPErrorProcessor dispatches redirects and can consume a response body.
+    # Run on every hop before that processor, including non-success statuses.
+    handler_order = 100
+
+    def default_open(self, request):
+        if request.type != 'https':
+            raise http.client.HTTPException('Tool requests require HTTPS')
+
+    def https_response(self, request, response):
+        try:
+            check_response_length(response)
+        except Exception:
+            response.close()
+            raise
+        return response
+
+
+def https_opener(root=ROOT, *handlers):
+    guard = ResponseGuard()
+    opener = urllib.request.build_opener(
+        guard, *handlers, urllib.request.HTTPSHandler(context=https_context(root)))
+    # A future handler must not consume errors or redirects ahead of the guard.
+    if (opener.process_response.get('https', [])[:1] != [guard] or
+            opener.handle_open.get('default', [])[:1] != [guard]):
+        raise http.client.HTTPException('Missing response validation before dispatch')
+    return opener
 
 
 def inspect_environment(python, root=ROOT):

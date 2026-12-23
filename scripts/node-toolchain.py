@@ -95,7 +95,7 @@ def setup(root=ROOT):
         spec=importlib.util.spec_from_file_location('python_toolchain',root/'scripts/python-toolchain.py')
         trust=importlib.util.module_from_spec(spec);spec.loader.exec_module(trust)
         request=urllib.request.Request(row['url'], headers={'User-Agent':'MyTerm-toolchain'})
-        with urllib.request.urlopen(request, context=trust.https_context(root), timeout=45) as response:
+        with trust.https_opener(root).open(request, timeout=45) as response:
             if response.url != row['url']:
                 raise ValueError('Unexpected npm archive redirect')
             blob=response.read(MAX_ARCHIVE+1)

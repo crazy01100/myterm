@@ -19,7 +19,7 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class RuntimeAdvisoryTests(unittest.TestCase):
     def test_archive_url_rejects_lookalike_hosts_and_paths_before_network(self):
         base='https://codeload.github.com/nodejs/security-wg/tar.gz/'+'a'*40
-        with patch.object(m.urllib.request,'urlopen',side_effect=AssertionError('Network forbidden')) as fetch:
+        with patch.object(m.urllib.request.OpenerDirector,'open',side_effect=AssertionError('Network forbidden')) as fetch:
             for url in (base.replace('codeload.github','codeloadXgithub'),
                         base.replace('github.com','githubXcom'),base.replace('tar.gz','tarXgz'),
                         base+'?x=1',base.replace('https:','http:')):
