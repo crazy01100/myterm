@@ -5,11 +5,20 @@ struct BookmarkCloudDocument {
     let record: EncryptedSyncRecord
     let updateTime: String
 }
-protocol BookmarkSyncBackend {
+protocol EncryptedCollectionBackend {
     func fetch(ownerUID: String, idToken: String) async throws -> [BookmarkCloudDocument]
     func write(_ record: EncryptedSyncRecord, expectedUpdateTime: String?, ownerUID: String, idToken: String) async throws
 }
-struct FirestoreBookmarkBackend: BookmarkSyncBackend {
+typealias BookmarkSyncBackend = EncryptedCollectionBackend
+typealias FirestoreBookmarkBackend = FirestoreEncryptedCollection
+
+/// Closed mapping so neither a payload nor user input can choose a collection.
+struct FirestoreEncryptedCollection: EncryptedCollectionBackend {
+    enum Collection: String {
+        case sftpBookmarks, rdpProfiles
+        var recordType: SyncRecordType { self == .rdpProfiles ? .rdpProfile : .sftpBookmark }
+    }
+    var collection: Collection = .sftpBookmarks
     static let maximumCiphertextSize = BookmarkSyncPolicy.maximumCiphertext
     static let maximumResponseSize = 10 * 1024 * 1024
     static let maximumTotalSize = 32 * 1024 * 1024
@@ -20,17 +29,20 @@ struct FirestoreBookmarkBackend: BookmarkSyncBackend {
     private func prefix(_ uid: String) throws -> String {
         guard !projectID.isEmpty, !uid.isEmpty,
               [projectID, uid].allSatisfy({ !$0.contains("/") && $0 != "." && $0 != ".." }) else { throw BookmarkSyncError.invalidData }
-        return "projects/\(projectID)/databases/(default)/documents/users/\(uid)/sftpBookmarks"
+        return "projects/\(projectID)/databases/(default)/documents/users/\(uid)/\(collection.rawValue)"
     }
-    private func request(_ uid: String, token: String, id: UUID? = nil, query: [URLQueryItem] = []) throws -> URLRequest {
+    private func request(_ uid: String, token: String, id: UUID? = nil, query: [URLQueryItem] = [], commit: Bool = false) throws -> URLRequest {
         guard !token.isEmpty else { throw BookmarkSyncError.invalidData }
-        let path = try prefix(uid) + (id.map { "/" + $0.uuidString.lowercased() } ?? "")
+        let base = try prefix(uid)
+        let path = commit ? "projects/\(projectID)/databases/(default)/documents:commit"
+                          : base + (id.map { "/" + $0.uuidString.lowercased() } ?? "")
         var url = apiRoot
         for component in path.split(separator: "/") { url.append(path: String(component)) }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         components.queryItems = query
         guard let final = components.url else { throw BookmarkSyncError.invalidData }
         var request = URLRequest(url: final)
+        if collection == .rdpProfiles { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return request
@@ -67,7 +79,7 @@ struct FirestoreBookmarkBackend: BookmarkSyncBackend {
             let page = try JSONDecoder().decode(BookmarkFirestoreListResponse.self, from: data)
             guard page.documents.count <= 50 else { throw BookmarkSyncError.capacity }
             for document in page.documents {
-                let record = try document.record()
+                let record = try document.record(expected: collection.recordType)
                 guard document.name == (try prefix(ownerUID)) + "/" + record.id.uuidString.lowercased(),
                       let update = document.updateTime, BookmarkTimestamp.parse(update) != nil,
                       ids.insert(record.id).inserted else { throw BookmarkSyncError.invalidData }
@@ -81,7 +93,7 @@ struct FirestoreBookmarkBackend: BookmarkSyncBackend {
         throw BookmarkSyncError.capacity
     }
     func write(_ record: EncryptedSyncRecord, expectedUpdateTime: String?, ownerUID: String, idToken: String) async throws {
-        guard record.recordType == .sftpBookmark, record.revision > 0,
+        guard record.recordType == collection.recordType, record.revision > 0,
               record.revision < UInt64(Int64.max), record.ciphertext.count <= Self.maximumCiphertextSize,
               record.deleted == record.ciphertext.isEmpty else { throw BookmarkSyncError.invalidData }
         let precondition: URLQueryItem
@@ -92,15 +104,49 @@ struct FirestoreBookmarkBackend: BookmarkSyncBackend {
             guard record.revision == 1 else { throw BookmarkSyncError.invalidData }
             precondition = .init(name: "currentDocument.exists", value: "false")
         }
-        var request = try request(ownerUID, token: idToken, id: record.id, query: [precondition])
-        request.httpMethod = "PATCH"
-        request.httpBody = try JSONEncoder().encode(BookmarkFirestoreDocument(name: nil, fields: .init(record: record)))
-        let data = try await receive(request, limit: Self.maximumCiphertextSize * 2)
+        let data: Data
+        if collection == .rdpProfiles {
+            // Send the complete document name and the precise precondition in one
+            // Firestore write. Commit returns a write result, not the document.
+            let name = try prefix(ownerUID) + "/" + record.id.uuidString.lowercased()
+            let write = ProfileWrite(update: .init(name: name, fields: .init(record: record)),
+                currentDocument: .init(exists: expectedUpdateTime == nil ? false : nil, updateTime: expectedUpdateTime))
+            var commit = try request(ownerUID, token: idToken, commit: true)
+            commit.httpMethod = "POST"
+            commit.httpBody = try JSONEncoder().encode(["writes": [write]])
+            let result = try JSONDecoder().decode(CommitResult.self, from: await receive(commit, limit: 8192))
+            guard result.writeResults.count == 1,
+                  BookmarkTimestamp.parse(result.writeResults[0].updateTime) != nil else {
+                throw FirestoreBookmarkBackendError.invalidResponse
+            }
+            try Task.checkCancellation()
+            let read = try request(ownerUID, token: idToken, id: record.id)
+            data = try await receive(read, limit: Self.maximumCiphertextSize * 2)
+        } else {
+            var patch = try request(ownerUID, token: idToken, id: record.id, query: [precondition])
+            patch.httpMethod = "PATCH"
+            patch.httpBody = try JSONEncoder().encode(BookmarkFirestoreDocument(name: nil, fields: .init(record: record)))
+            data = try await receive(patch, limit: Self.maximumCiphertextSize * 2)
+        }
         let document = try JSONDecoder().decode(BookmarkFirestoreDocument.self, from: data)
-        let saved = try document.record()
+        let saved = try document.record(expected: collection.recordType)
         guard document.name == (try prefix(ownerUID)) + "/" + record.id.uuidString.lowercased(),
               saved == record else { throw BookmarkSyncError.invalidData }
     }
+}
+
+private struct ProfileWrite: Encodable {
+    struct Precondition: Encodable {
+        let exists: Bool?
+        let updateTime: String?
+    }
+    let update: BookmarkFirestoreDocument
+    let currentDocument: Precondition
+}
+
+private struct CommitResult: Decodable {
+    struct WriteResult: Decodable { let updateTime: String }
+    let writeResults: [WriteResult]
 }
 
 private struct BookmarkFirestoreListResponse: Codable {
@@ -153,7 +199,7 @@ private struct BookmarkFirestoreDocument: Codable {
         updateTime = nil
     }
 
-    func record() throws -> EncryptedSyncRecord {
+    func record(expected: SyncRecordType) throws -> EncryptedSyncRecord {
         guard let name,
               let id = UUID(uuidString: String(name.split(separator: "/").last ?? "")),
               let recordType = SyncRecordType(rawValue: fields.recordType.stringValue),
@@ -180,7 +226,7 @@ private struct BookmarkFirestoreDocument: Codable {
             modifiedByDeviceID: modifiedByDeviceID,
             deleted: fields.deleted.booleanValue
         )
-        guard record.recordType == .sftpBookmark,
+        guard record.recordType == expected,
               record.ciphertext.count <= FirestoreBookmarkBackend.maximumCiphertextSize,
               record.nonce.count == 12,
               record.authenticationTag.count == 16,

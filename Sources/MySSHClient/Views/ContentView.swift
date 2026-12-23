@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var hostStore: HostStore
+    @EnvironmentObject private var rdpStore: RDPProfileStore
+    @StateObject private var rdpFlow = RDPConnectionFlow()
     @EnvironmentObject private var knownHostsStore: KnownHostsStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var connectionAuditStore: ConnectionAuditStore
@@ -38,7 +40,7 @@ struct ContentView: View {
     @State private var workspaceMouseDragSource: WorkspaceMouseDragSource?
     @State private var paneDetachInsertionIndex: Int?
 
-    var body: some View {
+    private var workspaceWithToolbar: some View {
         HStack(spacing: 0) {
             workspaceContent
             if showingSnippets {
@@ -69,9 +71,22 @@ struct ContentView: View {
         .focusedSceneValue(\.openQuickActions, { quickActions.toggle() })
         .focusedSceneValue(\.openSnippetLibrary, { openSnippets(for: sessionManager.selectedSessionID) })
         .background(QuickActionWindowAnchor(controller: quickActions).frame(width: 0, height: 0))
+    }
+
+    private var workspaceWithEditors: some View {
+        workspaceWithToolbar
         .sheet(item: $hostEditorRequest) { request in
-            HostEditorView(profile: request.profile, defaultGroupID: request.defaultGroupID)
-                .environmentObject(hostStore)
+            if let profile = request.profile {
+                HostEditorView(profile: profile, defaultGroupID: request.defaultGroupID)
+            } else {
+                NewConnectionEditor(groupID: request.defaultGroupID, rdp: request.preferRDP)
+            }
+        }
+        .modifier(RDPConnectionPresentation(flow: rdpFlow))
+        .onChange(of: rdpStore.partition) { _, _ in quickActions.refresh() }
+        .onChange(of: rdpStore.generation) { _, _ in
+            rdpFlow.cancel()
+            quickActions.refresh()
         }
         .sheet(item: $groupEditorRequest) { request in
             GroupEditorView(group: request.group, defaultParentID: request.defaultParentID)
@@ -87,6 +102,10 @@ struct ContentView: View {
                 try sessionManager.createSerialSession(configuration: configuration)
             }
         }
+    }
+
+    var body: some View {
+        workspaceWithEditors
         .confirmationDialog(
             "刪除主機？",
             isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }),
@@ -110,7 +129,11 @@ struct ContentView: View {
         ) {
             Button("刪除群組", role: .destructive) {
                 if let deleteGroupCandidate {
-                    do { try hostStore.deleteGroup(deleteGroupCandidate) }
+                    do {
+                        try rdpStore.deleteGroup(id: deleteGroupCandidate.id, parent: deleteGroupCandidate.parentID) {
+                            try hostStore.deleteGroup(deleteGroupCandidate)
+                        }
+                    }
                     catch { hostStore.lastError = error.localizedDescription }
                 }
                 deleteGroupCandidate = nil
@@ -536,7 +559,10 @@ struct ContentView: View {
             HostLibraryView(
                 selection: $hostLibrarySelection,
                 isActive: sessionManager.selectedSessionID == nil && libraryWorkspace == .hosts,
-                onAddHost: addHost,
+                onAddHost: { groupID, rdp in
+                    hostEditorRequest = HostEditorRequest(profile: nil, defaultGroupID: groupID, preferRDP: rdp)
+                },
+                onOpenRDP: { rdpFlow.start($0, store: rdpStore) },
                 onAddGroup: { parentID in
                     groupEditorRequest = GroupEditorRequest(group: nil, defaultParentID: parentID)
                 },
@@ -664,10 +690,6 @@ struct ContentView: View {
             : AnyShapeStyle(AppVisualTheme.chromeSubtleSurface)
     }
 
-    private func addHost(defaultGroupID: UUID?) {
-        hostEditorRequest = HostEditorRequest(profile: nil, defaultGroupID: defaultGroupID)
-    }
-
     private func edit(_ host: HostProfile) {
         hostEditorRequest = HostEditorRequest(profile: host, defaultGroupID: nil)
     }
@@ -783,7 +805,7 @@ struct ContentView: View {
         quickActions.source = quickActionItems
         quickActions.perform = performQuickAction
         quickActions.canOpen = {
-            hostEditorRequest == nil && groupEditorRequest == nil && connectionRequest == nil
+            rdpFlow.prompt == nil && hostEditorRequest == nil && groupEditorRequest == nil && connectionRequest == nil
                 && !showingSerialConnection && deleteCandidate == nil && deleteGroupCandidate == nil
                 && !errorBinding.wrappedValue && !noticeBinding.wrappedValue
         }
@@ -807,11 +829,18 @@ struct ContentView: View {
         let hosts = hostStore.hostsByMostRecentConnection(hostStore.hosts).map { host in
             QuickActionItem(id: .host(host.id), section: .hosts, title: host.displayName,
                             detail: "\(host.username.isEmpty ? "連線時選擇帳號" : host.username)@\(host.hostname):\(host.port) · \(hostStore.groupName(for: host))",
-                            hint: "連線", symbol: "server.rack", keywords: "", hostID: host.id,
+                            hint: "連線", symbol: "server.rack", keywords: "ssh", hostID: host.id,
                             endpoint: QuickSSHRequest.forEndpoint(username: host.username, hostname: host.hostname, port: host.port),
                             platform: host.detectedPlatform)
         }
-        return openItems + hosts + QuickActionItem.operations
+        let desktops = rdpStore.selections.map { item in
+            let p = item.profile
+            return QuickActionItem(id: .rdp(p.id, generation: item.generation, version: item.version),
+                section: .hosts, title: p.displayName,
+                detail: p.detail + " · " + (p.groupID.map { hostStore.groupPath(for: $0) } ?? "未分類"),
+                hint: "RDP", symbol: "desktopcomputer", keywords: "rdp windows 遠端桌面 \(p.hostname) \(p.account)")
+        }
+        return openItems + hosts + desktops + QuickActionItem.operations
     }
 
     private func performQuickAction(_ destination: QuickActionDestination) {
@@ -829,6 +858,14 @@ struct ContentView: View {
                 guard let terminal = sessionManager.session(id: id)?.terminalView else { return }
                 terminal.window?.makeFirstResponder(terminal)
             }
+        case .rdp(let id, let generation, let version):
+            guard let selected = rdpStore.selections.first(where: {
+                $0.id == id && $0.generation == generation && $0.version == version
+            }) else {
+                hostStore.lastError = RDPStoreError.changed.localizedDescription
+                return
+            }
+            rdpFlow.start(selected, store: rdpStore)
         case .host(let id):
             guard let host = hostStore.hosts.first(where: { $0.id == id }) else { return }
             beginConnection(to: host)
@@ -1854,4 +1891,5 @@ struct HostEditorRequest: Identifiable {
     let id = UUID()
     let profile: HostProfile?
     let defaultGroupID: UUID?
+    var preferRDP = false
 }

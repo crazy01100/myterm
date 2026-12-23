@@ -33,6 +33,13 @@ struct QuickActionTests {
         let duplicate = QuickActionItem(id: .host(hostID), section: .hosts, title: "Web", detail: "192.0.2.10", hint: "連線", symbol: "server.rack", keywords: "", hostID: hostID)
         let other = QuickActionItem(id: .host(otherID), section: .hosts, title: "Web", detail: "admin@192.0.2.11", hint: "連線", symbol: "server.rack", keywords: "測試 / 網頁", hostID: otherID)
         let inventory = [session, duplicate, other] + QuickActionItem.operations
+        let desktop = QuickActionItem(id: .rdp(hostID, generation: UUID(), version: UUID()), section: .hosts,
+            title: "Web", detail: "admin@example.invalid · lab.invalid:3389", hint: "RDP",
+            symbol: "desktopcomputer", keywords: "rdp windows")
+        check(QuickActionSearch.results(inventory + [desktop], query: "rdp web").map(\.id) == [desktop.id],
+              "RDP is not deduplicated against an SSH session with the same UUID")
+        check(QuickActionSearch.results([desktop], query: "admin@example.invalid").first?.id == desktop.id,
+              "an RDP UPN remains searchable before temporary SSH actions")
         check(QuickActionSearch.results(inventory, query: "  WEB  ").map(\.id) == [session.id, other.id], "case/whitespace and open host deduplication retain distinct IDs")
         check(QuickActionSearch.results(inventory, query: "ops 正式 192.0.2.10").map(\.id) == [session.id], "multi-token matching spans account, endpoint and group")
         check(QuickActionSearch.results(inventory, query: "測試 網頁").map(\.id) == [other.id], "nested group keywords locate unopened host")

@@ -148,9 +148,9 @@ MyTerm 的核心功能不依賴雲端。登入 Google 時會經過 Google OAuth 
 
 ## 端對端加密同步
 
-`AutomaticSyncCoordinator` 是日常同步排程入口，先由 `VaultSetupStore.prepareForAutomaticSync` 在帳號還原後初始化既有本機保管庫，不依賴 Settings scene 出現。協調層並行呼叫獨立的 metadata／password、Logs及指令worker，等待全部結果；衝突等待確認不阻止 Logs，但不能算整輪成功。主機／密碼及 Logs 仍保留原有加密與資料集合。
+`AutomaticSyncCoordinator` 是日常同步排程入口，先由 `VaultSetupStore.prepareForAutomaticSync` 在帳號還原後初始化既有本機保管庫，不依賴 Settings scene 出現。協調層並行同步主機與密碼、Logs、常用指令、遠端書籤及 RDP 設定，等待五項結果。衝突等待確認不阻止 Logs，但不能算整輪成功。主機／密碼及 Logs 仍保留原有加密與資料集合。
 
-AppKit 作用中／非作用中事件控制唯一的前景 5 分鐘同步週期，另接受啟動、喚醒、本機變動及過期 Logs 頁面的要求。本機變動合併約 1.2 秒；執行中合併下一輪要求，不反覆延後目前工作。暫時失敗等待既有週期或明確的回前景／喚醒／手動入口，不設短間隔退避計時器；失敗後的一般資料／狀態變更不會形成緊密重試。整輪 120 秒逾時只取消並等待兩 worker 釋放，不另排重試。停用／帳號變更取消舊世代；worker 在網路回應與本機套用邊界檢查取消，舊世代不能發布新帳號的成功結果。
+AppKit 作用中／非作用中事件控制唯一的前景 5 分鐘同步週期，另接受啟動、喚醒、本機變動及過期 Logs 頁面的要求。本機變動合併約 1.2 秒；執行中合併下一輪要求，不反覆延後目前工作。暫時失敗等待既有週期或明確的回前景／喚醒／手動入口，不設短間隔退避計時器；失敗後的一般資料／狀態變更不會形成緊密重試。整輪 120 秒逾時只取消並等待各同步分項釋放，不另排重試。停用／帳號變更取消舊世代；worker 在網路回應與本機套用邊界檢查取消，舊世代不能發布新帳號的成功結果。
 
 `CloudAccountStore` 的登入還原使用 single-flight 任務與 initial／retryableFailure／blocked／restored 狀態；只有暫時網路或服務錯誤可在後續同步週期再試。`SyncSettingsStore.sessionRecoveryEnabled` 記住最後已知帳號的同步啟用選擇，即使登入暫時不可用也能決定是否允許恢復；它不會在未登入時啟用資料同步。協調層於五分鐘、回前景、喚醒或手動要求時先執行符合條件的登入恢復，成功後接續同步；availability 回呼不會遞迴發出登入請求。主動登出、停用、無憑證或永久失效不進行週期性登入恢復；啟動時原有的單次 session 還原不依賴同步啟用。Google ID Token 更新沿用共用單一更新任務；登入世代檢查拒絕登出後才到達的舊回應。
 
@@ -170,6 +170,12 @@ Firestore 不保存明文主機內容、Logs 內容、來源裝置名稱、同�
 主機與群組刪除會以帶有 revision、裝置識別與 AES-256-GCM 驗證的 tombstone 傳播；遠端刪除套用前會先建立本機還原備份。
 
 Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件，不沿用主機 metadata snapshot 或 tombstone。每次同步先取 Firestore HTTP 回應的伺服器時間，排除超過 30 天的本機資料，再上傳尚未存在的最終紀錄並整理過期密文；因此離線裝置重新上線也不能復活到期紀錄。介面不提供單筆刪除或清除全部，雲端刪除權限只供這項固定期限整理使用。
+
+## RDP 主機與外部桌面
+
+主機庫共用分類與搜尋，識別時區分協定及 UUID。RDPProfileStore 在各通道的 `Remote Desktops/profiles.json` 以私有限權檔案保存非機密主機資料、同步基準、衝突與群組移除意圖。主機刪除不影響 SSH 密碼或外部工作階段。雲端只有獨立的 `users/{uid}/rdpProfiles/{uuid}` 集合。沿用保管庫金鑰及依專案、帳號、紀錄類型與修訂綁定的加密。建立時要求文件不存在，後續只接受對應的 updateTime。寫入後讀回比對，衝突保留雙方，已刪除 UUID 不復活。
+
+RDPConnectionFlow 在啟動前重新核對卡片與帳號世代。WindowsAppLauncher 驗證 Microsoft 簽章後，將暫存連線文件交給指定用戶端。外部桌面的登入、連線狀態、憑證及輸入由 Windows App 管理。交接成功不代表驗證成功，也不影響 SSH 排序。
 
 ## SSH 密碼流程
 

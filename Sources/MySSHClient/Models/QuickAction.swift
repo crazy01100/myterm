@@ -3,6 +3,7 @@ import Foundation
 enum QuickActionDestination: Hashable {
     case session(UUID)
     case host(UUID)
+    case rdp(UUID, generation: UUID, version: UUID)
     case temporarySSH(QuickSSHRequest)
     case operation(QuickActionOperation)
 }
@@ -87,7 +88,11 @@ enum QuickActionSearch {
             if item.section == .hosts, let id = item.hostID, openHosts.contains(id) { return nil }
             let haystack = "\(item.title) \(item.detail) \(item.keywords)".lowercased()
             if let request {
-                guard item.endpoint == request else { return nil }
+                if case .rdp = item.id {
+                    guard haystack.contains(normalized) else { return nil }
+                } else {
+                    guard item.endpoint == request else { return nil }
+                }
             } else {
                 guard terms.allSatisfy({ haystack.contains($0) }) else { return nil }
             }

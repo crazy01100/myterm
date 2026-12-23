@@ -136,7 +136,7 @@ struct SettingsView: View {
         ) { result in
             switch result {
             case .success:
-                statusMessage = "主機資料已匯出。檔案不含密碼、私鑰內容或私鑰路徑。"
+                statusMessage = "已匯出 SSH 主機與群組。檔案不含 RDP 設定、密碼、私鑰內容或私鑰路徑。"
             case .failure(let error):
                 errorMessage = error.localizedDescription
             }
@@ -359,6 +359,10 @@ struct SettingsView: View {
                         if let outcome = automaticSyncCoordinator.bookmarksOutcome,
                            outcome != .completed && outcome != .disabled {
                             Text("遠端書籤：" + outcome.message).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let outcome = automaticSyncCoordinator.rdpOutcome,
+                           outcome != .completed && outcome != .disabled {
+                            Text("RDP " + outcome.message).font(.caption).foregroundStyle(.secondary)
                         }
                         Text(lastSyncDescription)
                             .font(.caption)
@@ -1138,7 +1142,7 @@ struct SettingsView: View {
             Section("支援格式") {
                 formatRow(
                     title: "MyTerm JSON",
-                    detail: "可匯入、可匯出；保留多層群組、主機、平台與連線演算法設定。",
+                    detail: "匯入與匯出 SSH 主機、群組、平台及演算法設定，不含 RDP 主機。",
                     symbol: "checkmark.circle.fill",
                     color: .green
                 )

@@ -58,6 +58,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
     @Published private(set) var lastSuccessfulSyncAt: Date?
     @Published private(set) var metadataOutcome: SyncAttemptOutcome?
     @Published private(set) var bookmarksOutcome: SyncAttemptOutcome?
+    @Published private(set) var rdpOutcome: SyncAttemptOutcome?
     @Published private(set) var snippetsOutcome: SyncAttemptOutcome?
     @Published private(set) var logsOutcome: SyncAttemptOutcome?
     @Published private(set) var isRunning = false
@@ -67,6 +68,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
     private var prepare: (() -> Void)?
     private var metadata: Operation?
     private var logs: Operation?
+    private var rdp: Operation = { _ in .disabled }
     private var bookmarks: Operation = { _ in .disabled }
     private var snippets: Operation = { _ in .disabled }
     private var task: Task<Void, Never>?
@@ -100,7 +102,8 @@ final class AutomaticSyncCoordinator: ObservableObject {
     func configure(context: @escaping () -> Context, prepare: @escaping () -> Void,
                    canRecoverSession: @escaping () -> Bool = { false },
                    recoverSession: @escaping () async -> Void = {},
-                   metadata: @escaping Operation, logs: @escaping Operation, snippets: @escaping Operation = { _ in .disabled }, bookmarks: @escaping Operation = { _ in .disabled }) {
+                   metadata: @escaping Operation, logs: @escaping Operation, snippets: @escaping Operation = { _ in .disabled }, bookmarks: @escaping Operation = { _ in .disabled },
+                   rdp: @escaping Operation = { _ in .disabled }) {
         guard self.context == nil else { return }
         self.context = context
         self.prepare = prepare
@@ -110,6 +113,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
         self.logs = logs
         self.snippets = snippets
         self.bookmarks = bookmarks
+        self.rdp = rdp
         journal.record(.lifecycle, .preparing)
     }
 
@@ -143,6 +147,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
             logsOutcome = nil
             snippetsOutcome = nil
             bookmarksOutcome = nil
+            rdpOutcome = nil
             deferAutomaticChanges = false
         }
         isEnabled = snapshot.enabled
@@ -188,12 +193,13 @@ final class AutomaticSyncCoordinator: ObservableObject {
                 return
             }
             self.journal.record(.coordinator, .started, trigger: trigger, roundID: roundID)
-            let (metadataResult, logsResult, snippetsResult, bookmarksResult) = await SyncRoundContext.$id.withValue(roundID) {
+            let (metadataResult, logsResult, snippetsResult, bookmarksResult, rdpResult) = await SyncRoundContext.$id.withValue(roundID) {
                 async let first = metadata(trigger)
                 async let second = logs(trigger)
                 async let third = self.snippets(trigger)
                 async let fourth = self.bookmarks(trigger)
-                return await (first, second, third, fourth)
+                async let fifth = self.rdp(trigger)
+                return await (first, second, third, fourth, fifth)
             }
             // Wait for all operations to release their resources even after cancellation.
             guard !Task.isCancelled, thisGeneration == self.generation, context() == snapshot else {
@@ -204,7 +210,9 @@ final class AutomaticSyncCoordinator: ObservableObject {
             self.logsOutcome = logsResult
             self.snippetsOutcome = snippetsResult
             self.bookmarksOutcome = bookmarksResult
+            self.rdpOutcome = rdpResult
             let allCompleted = metadataResult == .completed && logsResult == .completed && (snippetsResult == .completed || snippetsResult == .disabled) && (bookmarksResult == .completed || bookmarksResult == .disabled)
+                && (rdpResult == .completed || rdpResult == .disabled)
             self.deferAutomaticChanges = !allCompleted
             if allCompleted {
                 let date = self.now()

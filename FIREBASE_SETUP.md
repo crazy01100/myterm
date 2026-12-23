@@ -224,6 +224,19 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 
 桌面 App 無法安全隱藏這些 client-side 設定，因此它們不是 Firestore 的授權邊界；但本專案仍禁止提交實際設定檔。公開 repository 只保留無真實值的範例，正式資料存取必須依靠 Firebase Authentication、Security Rules 與端對端加密。
 
+## RDP 主機同步規則
+
+新增的 `users/{uid}/rdpProfiles/{uuid}` 集合限本人讀寫，接受版本化密文並保留刪除標記，禁止實體刪除和復活。既有 SSH 主機資料無須遷移。自架服務請在啟用新版同步前先核對規則差異、備份現行規則，依第 7 節驗證後部署至明確指定的專案並讀回確認。缺少規則時 RDP 分項會回報權限不足，本機設定保留。需要回復時先停止該分項寫入，核對後只回復本次規則差異，保留遠端密文。
+
+啟用同步並備妥金鑰後，每輪會按每頁 50 筆列出本帳號的 RDP 文件，包含刪除標記。每筆待送變更另需一次有版本條件的寫入和一次讀回確認。未變更的文件不重寫，未啟用同步時不查詢。規劃用量時請計入每台 Mac 的同步次數。
+
+本機測試先執行 Firestore Rules 套件。若要核對真實 Swift 傳輸路徑，在一個終端執行下列第一行，確認兩個模擬器皆就緒後，在另一個終端執行第二行。完成後以 Control-C 關閉模擬器。此模式只用 127.0.0.1 的 9099 和 8080，以及模擬器建立的合成帳號。
+
+```sh
+./scripts/firebase-tools.sh emulators:start --project demo-myterm --only auth,firestore
+./scripts/run-rdp-profile-tests.sh --emulator
+```
+
 ## 常用指令同步規則
 
 常用指令使用獨立的`users/<UID>/commandSnippets/<UUID>`集合，內容在Mac端加密；主機、密碼與Logs的集合不變。升級來源後，使用既有`./scripts/deploy-firestore.sh --project <你的Firebase專案ID>`流程部署這份儲存庫的Rules，再使用新版App的同步總開關。不要把集合開放成公開讀寫。

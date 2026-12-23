@@ -14,6 +14,8 @@ MyTerm 可以匯入 repository 內轉換工具所產生的 `myterm-termius-host-
 
 即使不含密碼，輸出檔仍可能包含真實主機名稱、IP、使用者名稱、群組與內部環境結構，應視為私人設定資料，不要提交到 GitHub、Issue 或公開訊息。
 
+此流程只處理支援的 SSH 主機及群組。RDP 主機需在 MyTerm 另行建立，移轉工具不讀取 Windows App 的連線資料或密碼。
+
 ## 轉換工具需求
 
 - Apple Silicon Mac。

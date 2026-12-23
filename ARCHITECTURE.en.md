@@ -151,7 +151,7 @@ The production display name changed to MyTerm, but its Bundle ID, Keychain servi
 
 ## End-to-end encrypted sync
 
-`AutomaticSyncCoordinator` owns daily scheduling. After account restoration, `VaultSetupStore.prepareForAutomaticSync` initializes the existing local vault without waiting for a Settings scene. The coordinator invokes independent metadata/password, Logs and snippet workers concurrently and waits for all. A conflict awaiting confirmation does not block Logs, but cannot count as a successful full round. Hosts/passwords and Logs retain their existing encryption and collections.
+`AutomaticSyncCoordinator` owns daily scheduling. After account restoration, `VaultSetupStore.prepareForAutomaticSync` initializes the existing local vault without waiting for a Settings scene. The coordinator invokes independent metadata/password, Logs, snippet, remote bookmark and RDP workers concurrently and waits for all. A conflict awaiting confirmation does not block Logs, but cannot count as a successful full round. Hosts/passwords and Logs retain their existing encryption and collections.
 
 Automatic synchronization calls HostStore.applyVerifiedCloudMerge with notifyOnSuccess=false to omit routine success notices while preserving backups, persistence and read-back verification. Keychain cleanup problems still produce warnings; success without new warnings leaves an existing notice intact. Explicit advanced manual merges retain their default completion feedback. Failure status, retry scheduling and conflict confirmation are unchanged.
 
@@ -175,6 +175,12 @@ Firestore stores no plaintext host or Logs contents, source-device names, sync p
 Host/group deletions propagate as AES-256-GCM-authenticated tombstones containing a revision and device identity. Applying a remote deletion first creates a local recovery backup.
 
 Logs use separate immutable documents at `users/<UID>/connectionLogs/<record UUID>`, not host metadata snapshots or tombstones. Each sync obtains server time from the Firestore HTTP response, excludes local records older than 30 days, uploads missing final records, and cleans up expired ciphertext. Offline devices cannot revive expired records when reconnecting. There is no individual-delete or clear-all UI; cloud deletion permission supports only this fixed retention cleanup.
+
+## RDP profiles and external desktops
+
+The host library shares groups and search, with identities scoped by protocol and UUID. RDPProfileStore privately stores non-secret settings, baselines, conflicts and group-removal intent in `Remote Desktops/profiles.json` within the channel. Deleting a card leaves SSH passwords and external sessions alone. The independent `users/{uid}/rdpProfiles/{uuid}` collection uses the existing vault key and authenticated context bound to project, owner, record type and revision. Creation requires absence, and updates require an exact updateTime. Writes are read back and checked. Conflicts retain both versions. Deleted IDs cannot be revived.
+
+RDPConnectionFlow rechecks the card and account generation before opening. WindowsAppLauncher verifies Microsoft code signing and passes a temporary file to the selected client. Windows App manages credentials, session state, certificate prompts and input. A handoff does not prove authentication or change SSH ordering.
 
 ## SSH password flow
 

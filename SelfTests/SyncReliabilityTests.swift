@@ -99,6 +99,22 @@ struct SyncReliabilityTests {
             let callsBeforeDisable = bookmarkCalls
             bookmarkEnabled = false; four.request(.manual)
             check(bookmarkCalls == callsBeforeDisable && !four.isRunning, "same global switch disables bookmark worker")
+            let five = AutomaticSyncCoordinator(defaults: defaults, journal: journal)
+            var rdpEnabled = true, rdpCalls = 0
+            var rdpResult = SyncAttemptOutcome.failed("rules unavailable")
+            five.configure(context: { .init(scope: "rdp-synthetic", enabled: rdpEnabled) },
+                prepare: {}, metadata: { _ in .completed }, logs: { _ in .completed },
+                snippets: { _ in .completed }, bookmarks: { _ in .completed },
+                rdp: { _ in rdpCalls += 1; return rdpResult })
+            five.request(.manual); try await waitUntil { !five.isRunning }
+            check(five.lastSuccessfulSyncAt == nil && five.metadataOutcome == .completed &&
+                  five.rdpOutcome == rdpResult, "failed RDP pass preserves other workers and blocks round success")
+            rdpResult = .completed
+            five.request(.manual); try await waitUntil { !five.isRunning }
+            check(five.lastSuccessfulSyncAt != nil && rdpCalls == 2, "RDP completes on manual retry")
+            rdpEnabled = false
+            five.request(.manual)
+            check(!five.isRunning && rdpCalls == 2, "global switch disables RDP reads and writes")
             let timing = AutomaticSyncCoordinator.Timing(periodic: 0.08, debounce: 0.01, stale: 60)
             let coordinator = AutomaticSyncCoordinator(defaults: defaults, timing: timing, journal: journal)
             coordinator.configure(context: { .init(scope: scope, enabled: enabled) }, prepare: { prepared = true }, metadata: { _ in
