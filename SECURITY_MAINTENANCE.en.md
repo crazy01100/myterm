@@ -250,6 +250,10 @@ Verification proceeds through the complete feed signature and original byte leng
 
 `bind-release-metadata.py` adds the source commit, dependency inventory and notes signature only before final feed signing. Published signed feeds must not be edited. The new flow rejects older assets without these signed fields; redeploying old releases requires a separate review of original assets and compatibility, not a skip-verification option.
 
+## RDP handoff maintenance
+
+Windows App is installed separately and is outside the MyTerm bundle. Check the application identity, Microsoft signature, supported format and current destination before handoff. A trusted client does not establish server trust. Verify certificate prompts, resource sharing and temporary file cleanup when testing different versions. Keep existing security checks and exclude endpoints, account names and connection files from reports.
+
 ## Safe testing and app updates
 
 ```sh

@@ -70,6 +70,12 @@ Firebase、OAuth、Cloudflare、Sparkle 私鑰與 code-signing 私鑰都不是�
 
 Git 歷史清理會改變 commit／tag 的識別，並可能影響 PR 差異與簽署 feed 的來源綁定；不得為了遮蔽路徑、公開公鑰或一般識別資訊直接重寫歷史或替換已簽署資產。需要清理真正敏感內容時，另行審查歷史引用與更新鏈。
 
+## RDP 開發驗證
+
+日常本機驗證使用隔離 Dev。設定 MYTERM_DEV_LOCAL_ONLY=1 可省略雲端設定。RDP 連線使用 Microsoft Windows App 的 macOS 版本，不依賴其檔名。用合成資料執行 scripts/run-rdp-handoff-tests.sh 及 scripts/run-rdp-profile-tests.sh。前者加 --inspect-client 可在已登入的桌面核對 Microsoft 簽章與所支援的檔案格式，不開啟連線。兩組離線測試均納入完整隔離回歸。
+
+實際登入只在本人指定的測試主機進行。驗收新增、編輯、分類、快速操作、外部開啟與取消、帳號、重啟、刪除，以及登入資訊與 SSH／SFTP 的原有行為。另依 [Firebase 設定](FIREBASE_SETUP.md) 操作本機雙端加密同步驗證。檢查後不要把測試主機、帳密或私人截圖放入問題追蹤。
+
 ## 日常開發流程
 
 本機 Terminal 路徑拖放的限定回歸入口為 `zsh scripts/run-local-terminal-file-drop-tests.sh`，亦接入 `run-tests.sh`。使用私有 pasteboard、離屏 AppKit／SwiftTerm 與僅輸出引數的 zsh／bash 測試，涵蓋特殊檔名、整批拒絕、窗格身分／生命週期、提示與終端模式、bracketed paste；不讀正式資料、不啟動 MyTerm 或執行漏洞案例。實際 Finder 拖放及共享窗格／SFTP 互動仍須 Dev 驗收。

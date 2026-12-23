@@ -36,12 +36,14 @@ final class HostStore: ObservableObject {
     @Published var lastError: String?
     @Published var lastNotice: String?
     private let connectionRecencyFileURL: URL
+    private(set) var inventoryLoaded = false
 
     init() {
         connectionRecencyFileURL = AppPaths.hostConnectionRecencyFile
         do {
             try AppPaths.prepare()
             try load()
+            inventoryLoaded = true
             do {
                 try loadConnectionRecency()
             } catch {
@@ -135,9 +137,9 @@ final class HostStore: ObservableObject {
     /// Deleting a group never deletes hosts or descendants. Direct contents
     /// are promoted to the deleted group's parent.
     func deleteGroup(_ group: HostGroup) throws {
-        guard groups.contains(where: { $0.id == group.id }) else {
-            throw GroupStoreError.missingGroup
-        }
+        guard groups.contains(group) else { throw GroupStoreError.missingGroup }
+        let previousHosts = hosts
+        let previousGroups = groups
         for index in hosts.indices where hosts[index].groupID == group.id {
             hosts[index].groupID = group.parentID
             hosts[index].updatedAt = .now
@@ -147,7 +149,11 @@ final class HostStore: ObservableObject {
         }
         groups.removeAll { $0.id == group.id }
         sortInventory()
-        try persist()
+        do { try persist() } catch {
+            hosts = previousHosts
+            groups = previousGroups
+            throw error
+        }
     }
 
     func profile(id: UUID?) -> HostProfile? {

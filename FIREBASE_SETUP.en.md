@@ -224,6 +224,19 @@ Check the Firebase CLI account, verify that Rules were deployed to the intended 
 
 A desktop app cannot securely conceal these client-side settings, so they are not the Firestore authorization boundary. This project nevertheless prohibits committing real configuration files. The shared repository contains only examples without real values; production access must rely on Firebase Authentication, Security Rules, and end-to-end encryption.
 
+## RDP profile sync rules
+
+The `users/{uid}/rdpProfiles/{uuid}` collection is owner-only and accepts versioned ciphertext with retained tombstones. Physical deletion and resurrection are denied. Existing SSH records need no migration. Before enabling sync on a self-hosted service, review and back up current rules, test following section 7, deploy to the intended project and verify the deployed version. Missing rules cause a visible RDP permission error while retaining local settings. For rollback, stop affected writes and restore only the reviewed rule changes while preserving ciphertext.
+
+With sync enabled and the key available, each round lists RDP documents for the current account in pages of 50, including tombstones. Each pending change adds a conditional write and a read to confirm it. Unchanged documents are not rewritten. Disabling sync stops these queries. Account for each Mac’s sync frequency when estimating usage.
+
+Run the Firestore rules suite first. To verify the real Swift transport, run the first command in a terminal. Once both emulators are ready, run the second in another terminal. Stop the emulators with Control-C. This mode uses an emulator-only test user and 127.0.0.1 on ports 9099 and 8080.
+
+```sh
+./scripts/firebase-tools.sh emulators:start --project demo-myterm --only auth,firestore
+./scripts/run-rdp-profile-tests.sh --emulator
+```
+
 ## Command snippet sync rules
 
 Snippets use an independent `users/<UID>/commandSnippets/<UUID>` collection with content encrypted on the Mac. Host, password and Logs collections are unchanged. After updating the source, deploy this repository's Rules using the existing `./scripts/deploy-firestore.sh --project <your-firebase-project-id>` workflow before using the updated app's unified sync switch. Never grant public collection access.

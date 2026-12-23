@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+enum LibraryConnectionID: Hashable {
+    case ssh(UUID)
+    case rdp(RDPSelection)
+}
+
+private enum HostFilter: String, CaseIterable {
+    case all = "全部", ssh = "SSH", rdp = "RDP"
+}
+
 enum HostLibrarySelection: Hashable {
     case all
     case group(UUID)
@@ -11,7 +20,7 @@ enum HostLibrarySelection: Hashable {
 
 private struct HostGroupMoveRequest: Identifiable {
     let id = UUID()
-    let hostID: HostProfile.ID
+    let hostID: LibraryConnectionID
     let hostName: String
     let sourceGroupName: String
     let targetGroupID: HostGroup.ID?
@@ -34,11 +43,11 @@ private struct HostGroupCardFramePreferenceKey: PreferenceKey {
 }
 
 private struct HostCardFramePreferenceKey: PreferenceKey {
-    static var defaultValue: [HostProfile.ID: CGRect] = [:]
+    static var defaultValue: [LibraryConnectionID: CGRect] = [:]
 
     static func reduce(
-        value: inout [HostProfile.ID: CGRect],
-        nextValue: () -> [HostProfile.ID: CGRect]
+        value: inout [LibraryConnectionID: CGRect],
+        nextValue: () -> [LibraryConnectionID: CGRect]
     ) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
@@ -46,18 +55,25 @@ private struct HostCardFramePreferenceKey: PreferenceKey {
 
 struct HostLibraryView: View {
     @EnvironmentObject private var hostStore: HostStore
+    @EnvironmentObject private var rdp: RDPProfileStore
+    @State private var filter: HostFilter = .all
+    @State private var selectedRDP: UUID?
+    @State private var editingRDP: RDPSelection?
+    @State private var deletingRDP: RDPSelection?
+    @State private var reviewing = false
     @Binding var selection: HostLibrarySelection
     @State private var searchText = ""
     @State private var selectedGroupCardID: HostGroup.ID?
     @State private var targetedDropGroupID: HostGroup.ID?
     @State private var pendingHostMove: HostGroupMoveRequest?
     @State private var groupCardFrames: [HostGroup.ID: CGRect] = [:]
-    @State private var hostCardFrames: [HostProfile.ID: CGRect] = [:]
-    @State private var draggedHostID: HostProfile.ID?
+    @State private var hostCardFrames: [LibraryConnectionID: CGRect] = [:]
+    @State private var draggedHostID: LibraryConnectionID?
     @State private var hostDragLocation: CGPoint?
 
     let isActive: Bool
-    let onAddHost: (UUID?) -> Void
+    let onAddHost: (UUID?, Bool) -> Void
+    let onOpenRDP: (RDPSelection) -> Void
     let onAddGroup: (UUID?) -> Void
     let onEditHost: (HostProfile) -> Void
     let onConnectHost: (HostProfile) -> Void
@@ -70,6 +86,7 @@ struct HostLibraryView: View {
     let onOpenSerial: () -> Void
 
     private var allFilteredHosts: [HostProfile] {
+        guard filter != .rdp else { return [] }
         let scopedHosts: [HostProfile]
         switch selection {
         case .all: scopedHosts = hostStore.hosts
@@ -84,12 +101,46 @@ struct HostLibraryView: View {
         case .knownHosts, .logs: scopedHosts = []
         }
         let filteredHosts = searchText.isEmpty ? scopedHosts : scopedHosts.filter {
+            "SSH".localizedCaseInsensitiveContains(searchText) ||
             $0.displayName.localizedCaseInsensitiveContains(searchText) ||
             $0.hostname.localizedCaseInsensitiveContains(searchText) ||
             $0.username.localizedCaseInsensitiveContains(searchText) ||
             hostStore.groupName(for: $0).localizedCaseInsensitiveContains(searchText)
         }
         return hostStore.hostsByMostRecentConnection(filteredHosts)
+    }
+
+    private func groupPath(_ profile: RDPProfile) -> String {
+        guard let id = profile.groupID else { return "未分類" }
+        return hostStore.group(id: id) == nil ? "等待群組同步" : hostStore.groupPath(for: id)
+    }
+
+    private var desktops: [RDPSelection] {
+        guard filter != .ssh else { return [] }
+        let ids: Set<UUID>?
+        switch selection {
+        case .all, .ungrouped: ids = nil
+        case .group(let id): ids = searchText.isEmpty ? [id] : hostStore.descendantGroupIDs(of: id)
+        case .logs, .knownHosts: return []
+        }
+        return rdp.selections.filter { item in
+            let p = item.profile
+            if let ids, p.groupID.map(ids.contains) != true { return false }
+            if selection == .ungrouped && p.groupID != nil { return false }
+            return searchText.isEmpty || [p.displayName, p.detail, groupPath(p), "RDP", "Windows"]
+                .contains { $0.localizedCaseInsensitiveContains(searchText) }
+        }.sorted {
+            let a = $0.profile, b = $1.profile
+            let lhs = groupPath(a) + "\n" + a.displayName + "\n" + a.detail
+            let rhs = groupPath(b) + "\n" + b.displayName + "\n" + b.detail
+            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        }
+    }
+
+    private func memberCount(_ group: HostGroup) -> Int {
+        let ids = hostStore.descendantGroupIDs(of: group.id)
+        let ssh = filter == .rdp ? 0 : hostStore.hostCount(in: group.id)
+        return ssh + (filter == .ssh ? 0 : rdp.selections.count { $0.profile.groupID.map(ids.contains) == true })
     }
 
     private var visibleGroups: [HostGroup] {
@@ -100,16 +151,11 @@ struct HostLibraryView: View {
         case .ungrouped, .knownHosts, .logs: baseGroups = []
         }
         guard !searchText.isEmpty else { return baseGroups }
+        let matches = Set(allFilteredHosts.compactMap(\.groupID) + desktops.compactMap { $0.profile.groupID })
         return baseGroups.filter { group in
             group.name.localizedCaseInsensitiveContains(searchText) ||
             hostStore.groupPath(for: group.id).localizedCaseInsensitiveContains(searchText) ||
-            hostStore.hosts.contains { host in
-                let groupIDs = hostStore.descendantGroupIDs(of: group.id)
-                return host.groupID.map(groupIDs.contains) == true &&
-                    (host.displayName.localizedCaseInsensitiveContains(searchText) ||
-                     host.hostname.localizedCaseInsensitiveContains(searchText) ||
-                     host.username.localizedCaseInsensitiveContains(searchText))
-            }
+            !hostStore.descendantGroupIDs(of: group.id).isDisjoint(with: matches)
         }
     }
 
@@ -149,6 +195,27 @@ struct HostLibraryView: View {
             }
         }
         .tint(AppVisualTheme.accent)
+        .sheet(item: $editingRDP) { RDPHostEditor(original: $0) }
+        .sheet(isPresented: $reviewing) { RDPReviewView(generation: rdp.generation) }
+        .onChange(of: rdp.generation) { _, _ in
+            selectedRDP = nil
+            editingRDP = nil
+            deletingRDP = nil
+            reviewing = false
+            pendingHostMove = nil
+            resetHostDrag()
+        }
+        .onChange(of: filter) { _, _ in resetHostDrag() }
+        .confirmationDialog("刪除這筆 RDP 主機設定？", isPresented: Binding(
+            get: { deletingRDP != nil }, set: { if !$0 { deletingRDP = nil } }
+        ), titleVisibility: .visible, presenting: deletingRDP) { selected in
+            Button("刪除", role: .destructive) {
+                do { try rdp.delete(selected) } catch { hostStore.lastError = error.localizedDescription }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { selected in
+            Text("「\(selected.profile.displayName)」的設定將移除，已啟用同步的其他 Mac 也會收到刪除。現有桌面與 Windows App 帳號不受影響。")
+        }
         .onChange(of: hostStore.groups) { _, groups in
             guard case .group(let selectedID) = selection else { return }
             if !groups.contains(where: { $0.id == selectedID }) {
@@ -179,11 +246,20 @@ struct HostLibraryView: View {
             HStack(spacing: 20) {
                 libraryHeading
                 Spacer(minLength: 12)
+                if let error = rdp.loadError {
+                    Text(error).foregroundStyle(.red).font(.caption)
+                } else if !rdp.conflicts.isEmpty || !rdp.unbound.isEmpty {
+                    Button("RDP 同步待確認", systemImage: "exclamationmark.icloud") { reviewing = true }
+                }
                 libraryNavigation
             }
             Divider()
             HStack(spacing: 20) {
                 libraryActions
+                Picker("主機類型", selection: $filter) {
+                    ForEach(HostFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 188)
                 Spacer(minLength: 12)
                 librarySearch
             }
@@ -196,7 +272,7 @@ struct HostLibraryView: View {
     private var libraryHeading: some View {
         VStack(alignment: .leading, spacing: 2) {
             libraryBreadcrumb
-            Text("\(allFilteredHosts.count) 台主機")
+            Text("\(allFilteredHosts.count + desktops.count) 台主機")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -231,7 +307,7 @@ struct HostLibraryView: View {
         HStack(spacing: 10) {
             Menu {
                 Button("新增主機", systemImage: "plus.rectangle.on.folder") {
-                    onAddHost(selectedDefaultGroupID)
+                    onAddHost(selectedDefaultGroupID, filter == .rdp)
                 }
                 Button(
                     selectedDefaultGroupID == nil ? "新增群組" : "新增子群組",
@@ -305,11 +381,12 @@ struct HostLibraryView: View {
                             ForEach(visibleGroups) { group in
                                 GroupCard(
                                     group: group,
-                                    hostCount: hostStore.hostCount(in: group.id),
+                                    hostCount: memberCount(group),
                                     isSelected: selectedGroupCardID == group.id,
                                     onSelect: {
                                         selectedGroupCardID = group.id
                                         hostStore.selectedHostID = nil
+                                        selectedRDP = nil
                                     },
                                     onOpen: {
                                         selection = .group(group.id)
@@ -339,14 +416,14 @@ struct HostLibraryView: View {
                     }
 
                     cardSectionTitle("主機")
-                    if allFilteredHosts.isEmpty {
+                    if allFilteredHosts.isEmpty && desktops.isEmpty {
                         ContentUnavailableView {
                             Label(searchText.isEmpty ? "這個分類還沒有主機" : "找不到主機", systemImage: "server.rack")
                         } description: {
                             Text(searchText.isEmpty ? "新增一台主機，或從其他分類移入。" : "請嘗試其他搜尋內容。")
                         } actions: {
                             if searchText.isEmpty {
-                                Button("新增主機") { onAddHost(selectedDefaultGroupID) }
+                                Button("新增主機") { onAddHost(selectedDefaultGroupID, filter == .rdp) }
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 260)
@@ -354,6 +431,7 @@ struct HostLibraryView: View {
                         LazyVGrid(columns: gridColumns, spacing: 14) {
                             ForEach(allFilteredHosts) { host in
                                 HostCard(host: host, isSelected: hostStore.selectedHostID == host.id) {
+                                    selectedRDP = nil
                                     hostStore.selectedHostID = host.id
                                 } onConnect: {
                                     onConnectHost(host)
@@ -371,13 +449,16 @@ struct HostLibraryView: View {
                                         Color.clear.preference(
                                             key: HostCardFramePreferenceKey.self,
                                             value: [
-                                                host.id: proxy.frame(
+                                                LibraryConnectionID.ssh(host.id): proxy.frame(
                                                     in: .named(HostLibraryDragCoordinateSpace.name)
                                                 )
                                             ]
                                         )
                                     }
                                 }
+                            }
+                            ForEach(desktops) { item in
+                                desktopCard(item)
                             }
                         }
                     }
@@ -395,9 +476,9 @@ struct HostLibraryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if let draggedHostID,
-               let host = hostStore.profile(id: draggedHostID),
+               let host = dragInfo(draggedHostID),
                let hostDragLocation {
-                HostLibraryDragGhost(host: host)
+                HostLibraryDragGhost(name: host.name, platform: host.platform, isRDP: host.rdp)
                     .position(hostDragLocation)
                     .allowsHitTesting(false)
             }
@@ -420,38 +501,76 @@ struct HostLibraryView: View {
         Text(title).font(.headline)
     }
 
-    private func prepareHostMove(hostID: HostProfile.ID, to targetGroupID: HostGroup.ID) {
-        guard let host = hostStore.profile(id: hostID) else {
-            hostStore.lastError = HostGroupMoveError.missingHost.localizedDescription
-            return
+    private func desktopCard(_ item: RDPSelection) -> some View {
+        let profile = item.profile
+        let conflict = rdp.conflicts.contains { $0.id == item.id }
+        let waiting = profile.groupID.map { hostStore.group(id: $0) == nil } ?? false
+        let connect = {
+            if conflict { reviewing = true } else { onOpenRDP(item) }
         }
-        guard host.groupID != targetGroupID else { return }
+        return RDPHostCard(profile: profile, isSelected: selectedRDP == item.id,
+                           warning: conflict ? "衝突" : waiting ? "待分類" : nil,
+                           select: {
+                               hostStore.selectedHostID = nil
+                               selectedRDP = item.id
+                           }, connect: connect)
+            .contextMenu {
+                if conflict {
+                    Button("檢視同步衝突") { reviewing = true }
+                } else {
+                    Button("以 Windows App 開啟", systemImage: "desktopcomputer", action: connect)
+                    Divider()
+                    Button("編輯", systemImage: "pencil") { editingRDP = item }
+                    Button("刪除", systemImage: "trash", role: .destructive) { deletingRDP = item }
+                }
+            }
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: HostCardFramePreferenceKey.self, value: [
+                        LibraryConnectionID.rdp(item): proxy.frame(in: .named(HostLibraryDragCoordinateSpace.name))
+                    ])
+                }
+            }
+    }
 
+    private func dragInfo(_ id: LibraryConnectionID) -> (name: String, group: UUID?, path: String, platform: HostPlatform?, rdp: Bool)? {
+        switch id {
+        case .ssh(let key):
+            guard let p = hostStore.profile(id: key) else { return nil }
+            return (p.displayName, p.groupID, hostStore.groupName(for: p), p.detectedPlatform, false)
+        case .rdp(let item):
+            guard (try? rdp.current(item)) != nil else { return nil }
+            return (item.profile.displayName, item.profile.groupID, groupPath(item.profile), nil, true)
+        }
+    }
+
+    private func prepareHostMove(hostID: LibraryConnectionID, to targetGroupID: HostGroup.ID) {
+        guard let host = dragInfo(hostID), host.group != targetGroupID else { return }
         guard hostStore.group(id: targetGroupID) != nil else {
             hostStore.lastError = HostGroupMoveError.missingGroup.localizedDescription
             return
         }
 
         pendingHostMove = HostGroupMoveRequest(
-            hostID: host.id,
-            hostName: host.displayName,
-            sourceGroupName: hostStore.groupName(for: host),
+            hostID: hostID,
+            hostName: host.name,
+            sourceGroupName: host.path,
             targetGroupID: targetGroupID,
             targetGroupName: hostStore.groupPath(for: targetGroupID)
         )
     }
 
-    private func beginHostDrag(at point: CGPoint) -> HostProfile.ID? {
+    private func beginHostDrag(at point: CGPoint) -> LibraryConnectionID? {
         guard HostLibraryDragActivationPolicy.canBegin(
             isHostLibraryVisible: isActive,
             isAllHostsSelection: selection == .all,
             hasPendingMove: pendingHostMove != nil
         ) else { return nil }
-        return HostGroupDropHitTesting.hostID(at: point, hostFrames: hostCardFrames)
+        return hostCardFrames.first { $0.value.contains(point) }?.key
     }
 
-    private func changeHostDrag(hostID: HostProfile.ID, location: CGPoint) {
-        guard selection == .all, hostStore.profile(id: hostID) != nil else {
+    private func changeHostDrag(hostID: LibraryConnectionID, location: CGPoint) {
+        guard selection == .all, dragInfo(hostID) != nil else {
             resetHostDrag()
             return
         }
@@ -460,15 +579,16 @@ struct HostLibraryView: View {
         targetedDropGroupID = targetGroup(at: location, for: hostID)
     }
 
-    private func endHostDrag(hostID: HostProfile.ID, location: CGPoint) {
+    private func endHostDrag(hostID: LibraryConnectionID, location: CGPoint) {
         let targetGroupID = targetGroup(at: location, for: hostID)
         resetHostDrag()
         guard let targetGroupID else { return }
         prepareHostMove(hostID: hostID, to: targetGroupID)
     }
 
-    private func targetGroup(at point: CGPoint, for hostID: HostProfile.ID) -> HostGroup.ID? {
-        let sourceGroupID = hostStore.profile(id: hostID)?.groupID
+    private func targetGroup(at point: CGPoint, for hostID: LibraryConnectionID) -> HostGroup.ID? {
+        guard let info = dragInfo(hostID) else { return nil }
+        let sourceGroupID = info.group
         return HostGroupDropHitTesting.groupID(
             at: point,
             groupFrames: groupCardFrames,
@@ -486,7 +606,15 @@ struct HostLibraryView: View {
         guard let request = pendingHostMove else { return }
         pendingHostMove = nil
         do {
-            try hostStore.moveHost(id: request.hostID, to: request.targetGroupID)
+            switch request.hostID {
+            case .ssh(let id):
+                try hostStore.moveHost(id: id, to: request.targetGroupID)
+            case .rdp(let item):
+                guard let id = request.targetGroupID, hostStore.group(id: id) != nil else { throw GroupStoreError.missingGroup }
+                var profile = item.profile
+                profile.groupID = id
+                try rdp.save(profile, replacing: item, generation: item.generation)
+            }
         } catch {
             hostStore.lastError = error.localizedDescription
         }
@@ -567,7 +695,11 @@ private struct HostCard: View {
             HStack(spacing: 14) {
                 HostPlatformBadge(platform: host.detectedPlatform, isSelected: isSelected)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(host.displayName).font(.headline).lineLimit(1)
+                    HStack {
+                        Text(host.displayName).font(.headline).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Text("SSH").font(.caption2.bold()).foregroundStyle(.secondary)
+                    }
                     Text(host.username.isEmpty ? host.hostname : "\(host.username)@\(host.hostname)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -644,12 +776,15 @@ private extension View {
 }
 
 private struct HostLibraryDragGhost: View {
-    let host: HostProfile
+    let name: String
+    let platform: HostPlatform?
+    let isRDP: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            HostPlatformBadge(platform: host.detectedPlatform, size: 26, isSelected: false)
-            Text(host.displayName)
+            if isRDP { Image(systemName: "desktopcomputer") }
+            else { HostPlatformBadge(platform: platform, size: 26, isSelected: false) }
+            Text(name)
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
         }
@@ -661,5 +796,42 @@ private struct HostLibraryDragGhost: View {
                 .stroke(AppVisualTheme.separator, lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
+    }
+}
+
+private struct RDPHostCard: View {
+    let profile: RDPProfile
+    let isSelected: Bool
+    let warning: String?
+    let select: () -> Void
+    let connect: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 14) {
+                Image(systemName: "desktopcomputer").font(.title2).foregroundStyle(AppVisualTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(AppVisualTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(profile.displayName).font(.headline).lineLimit(1)
+                        Spacer(minLength: 2)
+                        if let warning { Text(warning).font(.caption2).foregroundStyle(.orange) }
+                        Text("RDP").font(.caption2.bold()).foregroundStyle(AppVisualTheme.accent)
+                    }
+                    Text(profile.detail).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, minHeight: 76)
+            .background(cardBackground(isSelected: isSelected, isHovered: hovered))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(profile.detail)
+        .onHover { hovered = $0 }
+        .simultaneousGesture(TapGesture(count: 2).onEnded(connect))
+        .accessibilityAction(named: "以 Windows App 開啟", connect)
     }
 }

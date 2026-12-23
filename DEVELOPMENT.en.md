@@ -70,6 +70,12 @@ A checkout without `Config/Local/` does not inherit maintainer cloud settings an
 
 History cleanup changes commit/tag identifiers and can affect PR diffs and signed feed source bindings. Do not rewrite history or replace signed assets merely to hide paths, public keys, or ordinary identifiers. Removing truly sensitive material requires a separate review of historical references and the update chain.
 
+## RDP development checks
+
+Use an isolated Dev build. Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration. RDP uses Microsoft Windows App on macOS regardless of the application filename. Run scripts/run-rdp-handoff-tests.sh and scripts/run-rdp-profile-tests.sh with synthetic data. Add --inspect-client to the former to check Microsoft signing and document support in a logged-in desktop session without opening a connection. Both offline suites run in the isolated regression workflow.
+
+Use only a designated test server for interactive sign-in. Check creation, editing, groups, Quick Actions, opening and cancelling, username transfer, restart, deletion, protected credentials and existing SSH and SFTP behavior. Follow [Firebase setup](FIREBASE_SETUP.en.md) to test two encrypted local clients. Keep server identifiers, credentials and private screenshots out of issue reports.
+
 ## Daily development workflow
 
 Run `zsh scripts/run-local-terminal-file-drop-tests.sh` for focused Local Terminal path-drop regression; it is also included in `run-tests.sh`. Private pasteboards, offscreen AppKit/SwiftTerm views, and zsh/bash commands that only print arguments cover special filenames, whole-batch rejection, pane identity/lifetime, prompt and terminal modes, and bracketed paste. This focused entry does not read production data, launch MyTerm, or run vulnerability cases. Actual Finder drops and shared workspace/SFTP interactions still require Dev acceptance.

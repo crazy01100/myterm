@@ -5,6 +5,7 @@ enum SyncRecordType: String, Codable, CaseIterable, Sendable {
     case host
     case password
     case sftpBookmark
+    case rdpProfile
     case commandSnippet
     case connectionAudit
     case vaultKeyEnvelope

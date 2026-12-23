@@ -5,9 +5,9 @@ import SwiftUI
 /// is based on measured card rectangles, independent of SwiftUI drop routing.
 struct HostLibraryDragMonitor: NSViewRepresentable {
     let isEnabled: Bool
-    let beginDrag: (CGPoint) -> HostProfile.ID?
-    let changeDrag: (HostProfile.ID, CGPoint) -> Void
-    let endDrag: (HostProfile.ID, CGPoint) -> Void
+    let beginDrag: (CGPoint) -> LibraryConnectionID?
+    let changeDrag: (LibraryConnectionID, CGPoint) -> Void
+    let endDrag: (LibraryConnectionID, CGPoint) -> Void
     let cancelDrag: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -41,22 +41,22 @@ struct HostLibraryDragMonitor: NSViewRepresentable {
 
     final class Coordinator {
         private(set) var isEnabled: Bool
-        var beginDrag: (CGPoint) -> HostProfile.ID?
-        var changeDrag: (HostProfile.ID, CGPoint) -> Void
-        var endDrag: (HostProfile.ID, CGPoint) -> Void
+        var beginDrag: (CGPoint) -> LibraryConnectionID?
+        var changeDrag: (LibraryConnectionID, CGPoint) -> Void
+        var endDrag: (LibraryConnectionID, CGPoint) -> Void
         var cancelDrag: () -> Void
         weak var hostView: MonitorView?
 
         private var mouseMonitor: Any?
         private var mouseDownPoint: CGPoint?
-        private var trackedHostID: HostProfile.ID?
+        private var trackedHostID: LibraryConnectionID?
         private var isDragging = false
 
         init(
             isEnabled: Bool,
-            beginDrag: @escaping (CGPoint) -> HostProfile.ID?,
-            changeDrag: @escaping (HostProfile.ID, CGPoint) -> Void,
-            endDrag: @escaping (HostProfile.ID, CGPoint) -> Void,
+            beginDrag: @escaping (CGPoint) -> LibraryConnectionID?,
+            changeDrag: @escaping (LibraryConnectionID, CGPoint) -> Void,
+            endDrag: @escaping (LibraryConnectionID, CGPoint) -> Void,
             cancelDrag: @escaping () -> Void
         ) {
             self.isEnabled = isEnabled

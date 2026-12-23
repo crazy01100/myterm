@@ -165,7 +165,7 @@ service cloud.firestore {
       // Tombstones are retained. Physical deletion and resurrection are denied.
     }
 
-    function isValidEncryptedBookmarkRecord() {
+    function isValidEncryptedItem(expectedType) {
       return request.resource.data.keys().hasOnly([
           'recordType',
           'ciphertext',
@@ -178,7 +178,7 @@ service cloud.firestore {
           'modifiedByDeviceID',
           'deleted'
         ])
-        && request.resource.data.recordType == 'sftpBookmark'
+        && request.resource.data.recordType == expectedType
         && request.resource.data.ciphertext is bytes
         && request.resource.data.ciphertext.size() <= 131072
         && request.resource.data.nonce is bytes
@@ -204,9 +204,21 @@ service cloud.firestore {
     match /users/{userId}/sftpBookmarks/{documentId} {
       allow get, list: if isOwner(userId);
       allow create: if documentId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
-        && isOwner(userId) && isValidEncryptedBookmarkRecord()
+        && isOwner(userId) && isValidEncryptedItem('sftpBookmark')
         && request.resource.data.revision == 1;
-      allow update: if isOwner(userId) && isValidEncryptedBookmarkRecord()
+      allow update: if isOwner(userId) && isValidEncryptedItem('sftpBookmark')
+        && request.resource.data.recordType == resource.data.recordType
+        && request.resource.data.revision == resource.data.revision + 1
+        && (!resource.data.deleted || request.resource.data.deleted);
+      // Tombstones are retained. Physical deletion and resurrection are denied.
+    }
+
+    match /users/{userId}/rdpProfiles/{documentId} {
+      allow get, list: if isOwner(userId);
+      allow create: if documentId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        && isOwner(userId) && isValidEncryptedItem('rdpProfile')
+        && request.resource.data.revision == 1;
+      allow update: if isOwner(userId) && isValidEncryptedItem('rdpProfile')
         && request.resource.data.recordType == resource.data.recordType
         && request.resource.data.revision == resource.data.revision + 1
         && (!resource.data.deleted || request.resource.data.deleted);

@@ -4,6 +4,7 @@ import SwiftUI
 struct MySSHClientApp: App {
     @NSApplicationDelegateAdaptor(SFTPEditQuitGuard.self) private var editQuitGuard
     @StateObject private var hostStore = HostStore()
+    @StateObject private var rdpStore = RDPProfileStore()
     @StateObject private var knownHostsStore = KnownHostsStore()
     @StateObject private var sessionManager = SessionManager()
     @StateObject private var connectionAuditStore = ConnectionAuditStore()
@@ -32,7 +33,7 @@ struct MySSHClientApp: App {
     var body: some Scene {
         WindowGroup("MyTerm") {
             AppRootView(
-                hostStore: hostStore,
+                hostStore: hostStore, rdpStore: rdpStore,
                 connectionAuditStore: connectionAuditStore,
                 syncSettingsStore: syncSettingsStore,
                 cloudAccountStore: cloudAccountStore,
@@ -43,6 +44,7 @@ struct MySSHClientApp: App {
                 snippetStore: snippetStore, bookmarkStore: bookmarkStore
             )
                 .environmentObject(hostStore)
+                .environmentObject(rdpStore)
                 .environmentObject(knownHostsStore)
                 .environmentObject(sessionManager)
                 .environmentObject(connectionAuditStore)
@@ -147,6 +149,7 @@ final class AppAppearanceStore: ObservableObject {
 
 private struct AppRootView: View {
     @ObservedObject var hostStore: HostStore
+    @ObservedObject var rdpStore: RDPProfileStore
     @ObservedObject var connectionAuditStore: ConnectionAuditStore
     @ObservedObject var syncSettingsStore: SyncSettingsStore
     @ObservedObject var cloudAccountStore: CloudAccountStore
@@ -160,6 +163,10 @@ private struct AppRootView: View {
     var body: some View {
         ContentView()
             .task {
+                if hostStore.inventoryLoaded {
+                    do { try rdpStore.finishGroupRemoval { hostStore.group(id: $0) != nil } }
+                    catch { hostStore.lastError = error.localizedDescription }
+                }
                 configureSync()
                 automaticSyncCoordinator.setActive(NSApplication.shared.isActive)
                 // Unlock the single local vault root once for this process so
@@ -205,6 +212,7 @@ private struct AppRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .myTermPasswordDidChange)) { _ in
                 requestSync(.localChange)
             }
+            .onChange(of: rdpStore.localChanges) { _, _ in requestSync(.localChange) }
             .onChange(of: bookmarkStore.changeRevision) { _, _ in requestSync(.localChange) }
             .onChange(of: snippetStore.changeRevision) { _, _ in requestSync(.localChange) }
             .onChange(of: connectionAuditStore.synchronizationRevision) { _, _ in
@@ -284,9 +292,11 @@ private struct AppRootView: View {
             if let uid = cloudAccountStore.state.signedInAccount?.uid, let project = cloudAccountStore.firebaseProjectID {
                 snippetStore.bindScope(SnippetSyncPolicy.scope(project: project, uid: uid))
                 bookmarkStore.bindScope(BookmarkSyncPolicy.scope(project: project, uid: uid))
+                rdpStore.bind(RDPSync.scope(project: project, uid: uid), enabled: syncSettingsStore.metadataSyncEnabled)
             } else {
                 snippetStore.bindScope(nil)
                 bookmarkStore.bindScope(nil, preserveOffline: cloudAccountStore.canRetrySessionRestore)
+                rdpStore.bind(nil, enabled: false, recovering: cloudAccountStore.canRetrySessionRestore)
             }
             vaultSetupStore.prepareForAutomaticSync(account: cloudAccountStore.state.signedInAccount)
             automaticMetadataSyncStore.updateAvailability(settings: syncSettingsStore, accountStore: cloudAccountStore)
@@ -306,6 +316,9 @@ private struct AppRootView: View {
             await AutomaticSnippetSync.synchronize(store: snippetStore, settings: syncSettingsStore, accountStore: cloudAccountStore, vault: vaultSetupStore)
         }, bookmarks: { _ in
             await AutomaticBookmarkSync.synchronize(store: bookmarkStore, settings: syncSettingsStore, accountStore: cloudAccountStore, vault: vaultSetupStore)
+        }, rdp: { _ in
+            await AutomaticRDPSync.synchronize(store: rdpStore, settings: syncSettingsStore,
+                                               account: cloudAccountStore, vault: vaultSetupStore)
         })
     }
 }
