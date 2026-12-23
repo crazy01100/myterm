@@ -9,6 +9,8 @@ import re
 import urllib.request
 
 ROOT=Path(__file__).resolve().parents[1]
+# The official CNA uses both naming conventions. Match whole pairs only.
+OPENSSL_PRODUCTS = {('OpenSSL', 'OpenSSL'), ('OpenSSL Projects', 'OpenSSL Library')}
 
 
 def fetch(url):
@@ -73,8 +75,10 @@ def scan_openssl(inventory, fetcher=fetch):
         if record.get('cveMetadata',{}).get('cveId')!=identifier or record['cveMetadata'].get('state')!='PUBLISHED':
             raise ValueError('Native advisory identity/state changed')
         cna=record['containers']['cna']
-        packages=[p for p in cna['affected'] if p.get('product')=='OpenSSL' and p.get('vendor')=='OpenSSL']
-        if len(packages)!=1 or packages[0].get('defaultStatus')!='unaffected':
+        packages=cna['affected']
+        if (not isinstance(packages, list) or len(packages)!=1 or not isinstance(packages[0], dict)
+                or (packages[0].get('vendor'), packages[0].get('product')) not in OPENSSL_PRODUCTS
+                or packages[0].get('defaultStatus')!='unaffected'):
             raise ValueError('Unsupported native affected product')
         severity='unknown'
         for metric in cna.get('metrics',[]):

@@ -1,4 +1,5 @@
 """Synthetic release decisions and evidence substitution; no exploit traffic."""
+import base64
 import copy
 import datetime as dt
 import hashlib
@@ -300,7 +301,22 @@ class ReleaseIntegrityTests(unittest.TestCase):
 
 
 class ReleaseReadinessTests(unittest.TestCase):
-    def fixture(self, changed_report=False):
+    def setUp(self):
+        env = patch.dict(os.environ, {}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.source = module('security-source-review')
+        self.path = self.root/self.source.POLICY
+        self.path.parent.mkdir(parents=True)
+
+    def fixture(self, changed_report=False, mode='required'):
+        policy = json.loads((ROOT/self.source.POLICY).read_bytes())
+        policy['decision']['codeQL'] = mode
+        self.path.write_text(json.dumps(policy))
+        encoded = base64.encodebytes(self.path.read_bytes()).decode()
         report = b'{"independent":"scan"}'
         digest = hashlib.sha256(report).hexdigest()
         log = io.BytesIO(); artifact = io.BytesIO()
@@ -315,7 +331,13 @@ class ReleaseReadinessTests(unittest.TestCase):
                      'created_at': '2026-10-29T00:00:00Z', 'results_count': 0, 'error': '', 'warning': ''}
                     for i, lang in enumerate(('swift', 'python', 'javascript-typescript', 'actions'), 1)]
         def read(path):
+            if path.endswith('/contents/'+self.source.POLICY+'?ref='+SHA):
+                return {'type':'file','path':self.source.POLICY,'encoding':'base64','content':encoded}
+            if path.endswith('/code-scanning/default-setup'):
+                return {'state':'configured' if mode=='required' else 'not-configured'}
             if '/actions/runs?' in path:
+                if mode=='disabled':
+                    return {'total_count':0,'workflow_runs':[]}
                 return {'workflow_runs': [{**run, 'path': 'dynamic/github-code-scanning/codeql', 'event': 'dynamic'}]}
             return {'workflow_runs': [run]} if '/actions/workflows/' in path else analyses
         health = r.load('security-monitor-health')
@@ -324,27 +346,73 @@ class ReleaseReadinessTests(unittest.TestCase):
         sarif = lambda ident: {'version': '2.1.0', 'runs': [{'tool': {'driver': {'name': 'CodeQL'}}, 'results': []}]}
         return health, read, downloader, sarif
 
+    def readiness(self, health, read, download, sarif):
+        modules = {'security-monitor-health': health, 'security-source-review': self.source}
+        with patch.object(r, 'load', side_effect=modules.__getitem__):
+            return r.remote_readiness(SHA, root=self.root, reader=read, downloader=download, sarif_reader=sarif)
+
     def test_publish_checks_independent_digest_and_all_analyses(self):
-        health, read, download, sarif = self.fixture()
-        with patch.object(r, 'load', return_value=health):
-            result = r.remote_readiness(SHA, reader=read, downloader=download, sarif_reader=sarif)
+        result = self.readiness(*self.fixture())
         self.assertEqual(result['monitorAttempt'], 2)
         self.assertEqual(len(result['analyses']), 4)
+        self.assertEqual(result['codeQLStatus'], 'verified')
 
     def test_replaced_report_rejected_despite_successful_health_receipt(self):
-        health, read, download, sarif = self.fixture(changed_report=True)
-        with patch.object(r, 'load', return_value=health):
-            with self.assertRaisesRegex(ValueError, 'independent'):
-                r.remote_readiness(SHA, reader=read, downloader=download, sarif_reader=sarif)
+        for mode in ('required','disabled'):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'independent'):
+                self.readiness(*self.fixture(changed_report=True, mode=mode))
 
     def test_wrong_monitor_commit_and_unreadable_analysis_stop_release(self):
         health, read, download, sarif = self.fixture()
         health.check = lambda *args: {'healthy': True, 'headSHA': 'b'*40}
-        with patch.object(r, 'load', return_value=health):
-            with self.assertRaisesRegex(ValueError, 'this commit'):
-                r.remote_readiness(SHA, reader=read, downloader=download, sarif_reader=sarif)
-            with self.assertRaises(ValueError):
-                r.remote_readiness(SHA, reader=read, downloader=download, sarif_reader=lambda _: {})
+        with self.assertRaisesRegex(ValueError, 'this commit'):
+            self.readiness(health, read, download, sarif)
+        with self.assertRaisesRegex(ValueError, 'Missing readable'):
+            self.readiness(health, read, download, lambda _: {})
+
+    def test_disabled_publish_requires_explicit_remote_policy_and_live_state(self):
+        health, read, download, _ = self.fixture(mode='disabled')
+        result = self.readiness(health,read,download,self.fail)
+        self.assertEqual(result['codeQLStatus'],'not-run-by-policy')
+        self.assertIsNone(result['codeqlRun'])
+        self.assertEqual(result['analyses'], {})
+        def changed(path):
+            return {'state':'configured'} if path.endswith('default-setup') else read(path)
+        with self.assertRaisesRegex(ValueError,'Default Setup'):
+            self.readiness(health,changed,download,self.fail)
+        self.path.write_text('{}')
+        with self.assertRaisesRegex(ValueError,'protected main'):
+            self.readiness(health,read,download,self.fail)
+
+    def test_disabled_mode_preserves_main_gate_and_monitor(self):
+        health, read, download, _ = self.fixture(mode='disabled')
+        def failed(path):
+            if '/actions/workflows/' in path:return {'workflow_runs':[]}
+            return read(path)
+        with self.assertRaisesRegex(ValueError,'Missing main security gate'):
+            self.readiness(health,failed,download,self.fail)
+        health.check = lambda *args: {'healthy':False}
+        with self.assertRaisesRegex(ValueError,'this commit'):
+            self.readiness(health,read,download,self.fail)
+
+    def test_deploy_uses_protected_policy_and_checks_for_conflicts_without_admin_access(self):
+        health,read,download,_ = self.fixture(mode='disabled')
+        def constrained(path):
+            self.assertNotIn('/default-setup',path)
+            return read(path)
+        with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','GITHUB_EVENT_NAME':'release',
+                                     'GITHUB_SHA':SHA,'GITHUB_REPOSITORY':r.REPOSITORY}):
+            result = self.readiness(health,constrained,download,self.fail)
+            self.assertEqual(result['codeQLStatus'],'not-run-by-policy')
+            def conflict(path):
+                if '/actions/runs?' in path:
+                    return {'total_count':1,'workflow_runs':[{'path':'dynamic/github-code-scanning/codeql',
+                            'event':'dynamic','head_sha':SHA,'conclusion':'failure'}]}
+                return constrained(path)
+            with self.assertRaisesRegex(ValueError,'Unexpected workflow'):
+                self.readiness(health,conflict,download,self.fail)
+            with patch.dict(os.environ,{'GITHUB_SHA':'b'*40}), self.assertRaisesRegex(ValueError,'context'):
+                self.readiness(health,constrained,download,self.fail)
 
 
 class PublicationEntryTests(unittest.TestCase):

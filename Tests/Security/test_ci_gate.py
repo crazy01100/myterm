@@ -168,7 +168,7 @@ class GateTests(unittest.TestCase):
             with patch.object(c, 'context', side_effect=contexts), patch.object(c, 'required', side_effect=[True, False if drift == 'classification' else True]), \
                  patch.object(c, 'evidence', return_value={'policyRequired': True}), \
                  patch.object(c, 'approval', side_effect=[{'reviewId': 1}, {'reviewId': 2 if drift == 'review' else 1}]), \
-                 patch.object(c, 'codeql', return_value={}):
+                 patch.object(c, 'analysis_result', return_value={}):
                 with self.assertRaises(ValueError): c.verify('finish', {'TECHNICAL_RESULT': 'success', 'POLICY_RESULT': 'success'})
 
     def test_forged_not_required_output_cannot_skip_approval(self):
@@ -185,12 +185,47 @@ class GateTests(unittest.TestCase):
     def test_ordinary_pr_does_not_turn_in_progress_independent_codeql_into_a_failed_job(self):
         with patch.object(c, 'context', return_value=self.ctx), patch.object(c, 'required', return_value=False), \
              patch.object(c, 'evidence', return_value={'policyRequired': False}), \
+             patch.object(c.review, 'codeql_mode', return_value='required'), \
+             patch.object(c, 'git', return_value=(ROOT/c.review.POLICY).read_text().strip()), \
              patch.object(c, 'approval') as approve, patch.object(c, 'codeql') as codeql:
             c.verify('finish', {'TECHNICAL_RESULT': 'success', 'POLICY_RESULT': 'skipped'})
             approve.assert_not_called(); codeql.assert_not_called()
-        # The standard pre-merge verifier enforces CodeQL for both PR types.
+        # In required mode the pre-merge verifier still rejects missing analyses.
         with patch.object(c.review, 'gh_read', return_value=[]), self.assertRaises(ValueError):
             c.review.verify_pr_codeql(ROOT, 216, 'a'*40)
+
+    def test_disabled_policy_needs_exact_review_or_unchanged_base(self):
+        raw = (ROOT/c.review.POLICY).read_text().strip()
+        with patch.object(c.review, 'gh_read', return_value={'total_count':0, 'workflow_runs':[]}), \
+             patch.object(c.review, 'codeql_mode', return_value='disabled'):
+            for evidence in (None, {}, {'mode':'unchanged-reviewed-base'}):
+                with self.assertRaisesRegex(ValueError, 'Review required'):
+                    c.analysis_result(self.ctx, True, evidence)
+            with patch.object(c, 'git', return_value='different policy'), self.assertRaises(ValueError):
+                c.analysis_result(self.ctx, False, None)
+            with patch.object(c, 'git', return_value=raw):
+                result = c.analysis_result(self.ctx, False, None)
+            self.assertEqual(result, {'codeQLStatus':'not-run-by-policy', 'analyses':{}})
+            for mode in ('maintainer-self-review', 'github-approved'):
+                self.assertEqual(c.analysis_result(self.ctx, True, {'mode': mode}), result)
+            self.assertEqual(c.analysis_result({**self.ctx,'event':'push'},False,None),result)
+
+    def test_disabled_policy_still_rejects_conflicting_or_unavailable_evidence(self):
+        with patch.object(c.review, 'codeql_mode', return_value='disabled'):
+            for response in ({}, {'total_count':1,'workflow_runs':[]},
+                             {'total_count':1, 'workflow_runs':[{'path':'dynamic/github-code-scanning/codeql',
+                               'head_sha':self.ctx['head'], 'event':'dynamic'}]}):
+                with patch.object(c.review, 'gh_read', return_value=response), self.assertRaises(ValueError):
+                    c.analysis_result(self.ctx,True,{'mode':'maintainer-self-review'})
+            with patch.object(c.review, 'gh_read', side_effect=TimeoutError), self.assertRaises(TimeoutError):
+                c.analysis_result(self.ctx, True, {'mode':'github-approved'})
+
+    def test_enabled_policy_still_requires_codeql_results(self):
+        with patch.object(c.review,'codeql_mode',return_value='required'), \
+             patch.object(c,'codeql',side_effect=ValueError('incomplete analysis')) as check:
+            with self.assertRaisesRegex(ValueError,'incomplete analysis'):
+                c.analysis_result(self.ctx,True,{'mode':'maintainer-self-review'})
+            check.assert_called_once_with(self.ctx)
 
     def test_native_review_binds_base_and_policy_in_addition_to_head(self):
         r = c.review; raw = (ROOT/r.POLICY).read_bytes(); decision = json.loads(raw)['decision']

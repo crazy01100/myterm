@@ -247,7 +247,7 @@ def aggregate(technical, policy, needs_approval):
 
 def codeql(ctx, reader=api):
     if ctx['event'] != 'pull_request':
-        return {}  # Main CodeQL remains an independent required post-merge verification.
+        return {}  # Main analysis, when required, is checked independently.
     release = load('security-release-policy')
     ref = f'refs/pull/{ctx["pr"]}/head'
     rows = reader('code-scanning/analyses?ref='+ref.replace('/', '%2F')+'&per_page=100')
@@ -255,6 +255,24 @@ def codeql(ctx, reader=api):
     for identifier in analyses.values():
         release.validate_sarif(release.sarif_result(identifier, ROOT))
     return analyses
+
+
+def analysis_result(ctx, needs_approval, reviewed):
+    # The receipt already binds this checkout's policy hash. On a policy PR
+    # the owner must also have approved this exact head, base and policy.
+    mode = review.codeql_mode(review.read_json(ROOT/review.POLICY)['decision'])
+    if ctx['event'] == 'pull_request':
+        if needs_approval:
+            if not reviewed or reviewed.get('mode') not in ('maintainer-self-review', 'github-approved'):
+                raise ValueError('Review required before using changed analysis policy')
+        elif git('show', ctx['base']+':'+review.POLICY) != (ROOT/review.POLICY).read_text().strip():
+            raise ValueError('Ordinary PR changed the analysis policy')
+    if mode == 'disabled':
+        review.verify_no_codeql_run(ctx['head'], lambda path: review.gh_read(ROOT, path))
+        return {'codeQLStatus':'not-run-by-policy', 'analyses':{}}
+    if needs_approval:
+        return {'codeQLStatus':'verified', 'analyses':codeql(ctx)}
+    return {'codeQLStatus':'independent-verification-required', 'analyses':{}}
 
 
 def verify(mode, env=None):
@@ -268,15 +286,12 @@ def verify(mode, env=None):
     if receipt['policyRequired'] != needs_approval:
         raise ValueError('Technical classification differs from trusted base')
     reviewed = approval(ctx) if needs_approval else None
-    # Policy approval is requested only after CodeQL completes. Ordinary PRs
-    # have no human waiting stage, so their independent CodeQL remains required
-    # by the pre-merge --pr-review verify command, without a premature red job.
-    analyses = codeql(ctx) if mode == 'finish' and needs_approval else {}
+    analysis = analysis_result(ctx, needs_approval, reviewed) if mode == 'finish' else {}
     if context(env) != ctx or required(ctx) != needs_approval:
         raise ValueError('PR changed before final result')
     if needs_approval and approval(ctx) != reviewed:
         raise ValueError('Review changed before final result')
-    return {'technicalEvidence': receipt, 'prReview': reviewed, 'analyses': analyses,
+    return {'technicalEvidence': receipt, 'prReview': reviewed, **analysis,
             'mergeAuthorized': False, 'remainingChecks': 'Re-read current PR, review and unresolved threads before exact-head merge'}
 
 

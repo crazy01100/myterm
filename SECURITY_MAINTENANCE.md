@@ -157,11 +157,17 @@ Firebase CLI 15.34.0 已移除未使用的 `proxy-agent`、`universal-analytics`
   --output docs/TASK_ID-source-review.json
 ```
 
-涉及安全設定、信任、權限、豁免、gate 或其執行入口的修改，在最終 PR 集中審閱一次；比較 head／base 的受保護檔案樹，包含刪除、改名與權限變更。一般文件、測試與公告游標不單獨要求政策核准。自建 PR 使用 `MYTERM-POLICY-REVIEW-V2`、`action=approve-policy`，綁定維護者身分、精確 head／base 與政策原始內容摘要；撤銷或 head／base 改變必須重核。唯讀 CI 可先完成測試，政策核准是獨立的合併前必要條件。成功仍回報 `mergeAuthorized=false`；必要 CI／CodeQL、討論與分支保護不得略過。
+涉及安全設定、信任、權限、豁免、gate 或其執行入口的修改，在最終 PR 集中審閱一次；比較 head／base 的受保護檔案樹，包含刪除、改名與權限變更。一般文件、測試與公告游標不單獨要求政策核准。自建 PR 使用 `MYTERM-POLICY-REVIEW-V2`、`action=approve-policy`，綁定維護者身分、精確 head／base 與政策原始內容摘要；撤銷或 head／base 改變必須重核。唯讀 CI 可先完成測試，政策核准是獨立的合併前必要條件。成功仍回報 `mergeAuthorized=false`；必要 CI、CodeQL 政策核對、討論與分支保護不得略過。
 
 `security-gate.yml` 將技術驗證、`policy-approval` 等待及最終彙總分成三個job。缺少最終Review時正常等待，不把已通過測試標成失敗；等待環境沒有機密、禁止管理員繞過，須先配置並讀回。其他作者的原生Approve也須使用工具產生的V2正文，明確綁定base及政策摘要；一般「Approved」文字不作政策接受證據。分類取自已審base的predicate與實際雙方檔案樹，不由PR新規則決定自己免審。
 
-`security-ci-gate.py`只讀取當次技術receipt、完整報告、GitHub artifact摘要、實際成功technical job與獨立掃描步驟日誌，重驗精確run／技術attempt／head／base／測試commit。核准接續不重新執行回歸或掃描；receipt仍限定既有48小時證據範圍，錯誤／過期／被替換即停止，不授予風險例外。政策PR最終關卡核對四語言有效CodeQL與可讀SARIF；普通PR保持獨立分析，所有PR在合併前verify命令均須通過同樣核對；main及發布沿原後續驗證，發布不得沿用PR通過。合併前仍須重新核對Review撤銷、最新提交及討論；具體新風險使原證據失效時重新驗證，不因核准而永久重用舊結果。
+`Config/Security/source-review.json` 的 `decision.codeQL` 僅接受 `required` 與 `disabled`。前者要求 Swift、Actions、Python、JavaScript／TypeScript 四份同提交且可讀的 SARIF，任何錯誤、警告、發現或缺件均阻擋。後者明列 `not-run-by-policy`，沒有本次 CodeQL 靜態分析保障。缺欄位、沒有報告或查詢失敗均不能作為停用依據。變更模式須經原有精確 Review 與政策工作核准，普通 PR 不得自行切換。
+
+維護者準備核准、合併前與本機公開前，必須讀取 [GitHub Default Setup](https://docs.github.com/en/rest/code-scanning/code-scanning#get-a-code-scanning-default-setup-configuration) 並確認設定一致。CI 與部署沒有管理讀取權限，依受保護提交中的政策與 GitHub Actions 紀錄核對。停用時若同提交有相衝的 CodeQL 工作或查詢不完整就阻擋。部署另逐位元組比對已通過 main 關卡之提交的政策檔。這些執行環境無法自行確認未產生工作紀錄的管理設定變更。
+
+OpenSSL 官方 CNA 的廠商與產品只接受唯一的 `OpenSSL`／`OpenSSL` 或 `OpenSSL Projects`／`OpenSSL Library` 組合。保持來源、CVE 狀態與版本界線檢查，混配、未知或重複的產品會使查詢不完整。版本命中仍須評估實際用途。
+
+`security-ci-gate.py`只讀取當次技術receipt、完整報告、GitHub artifact摘要、實際成功technical job與獨立掃描步驟日誌，重驗精確run／技術attempt／head／base／測試commit。核准接續不重新執行回歸或掃描；receipt仍限定既有48小時證據範圍，錯誤／過期／被替換即停止，不授予風險例外。政策 PR 最終關卡和所有 PR 的合併前驗證依下列政策執行。main及發布沿原後續驗證，發布不得沿用PR通過。合併前仍須重新核對Review撤銷、最新提交及討論；具體新風險使原證據失效時重新驗證，不因核准而永久重用舊結果。
 
 ### 工具清冊、覆蓋與公告追蹤
 
@@ -249,7 +255,7 @@ pip（MIT）與 certifi／CA 資料（MPL-2.0）的原始授權隨套件保留�
 
 ### CI 驗證分流
 
-scripts/security-test-profile.py依PR的base/head、push的before/after或監測目前commit的第一父提交計算實際Git差異。只有明列政策／格式／入口／文件／mock測試的新增或修改，才執行run-policy-tests.py的純政策套件；套件鎖檔、Rules、App、刪除、改名、未知檔案或空差異仍選原完整驗證，比較失敗直接停止。環境旗標／PR標籤不能指定分流。完整漏洞案例保留不變，純政策報告明列未執行；一般相依公告掃描及CodeQL不省略。變更分流本身亦須維護者審查，不能視作防止有寫入權限者改程式的邊界。
+scripts/security-test-profile.py依PR的base/head、push的before/after或監測目前commit的第一父提交計算實際Git差異。只有明列政策／格式／入口／文件／mock測試的新增或修改，才執行run-policy-tests.py的純政策套件；套件鎖檔、Rules、App、刪除、改名、未知檔案或空差異仍選原完整驗證，比較失敗直接停止。環境旗標／PR標籤不能指定分流。完整漏洞案例保留不變，純政策報告明列未執行；公告掃描與 CodeQL 政策核對均保留。變更分流本身亦須維護者審查，不能視作防止有寫入權限者改程式的邊界。
 
 
 GitHub CLI與內附Go模組：監測／發布入口使用 `Config/Security/github-cli.json` 固定的專案CLI；不依賴PATH中的舊副本。官方封裝hash與安裝manifest逐次核對，Go建置資料列出的父模組、子模組與stdlib各自查OSV；無法解析或套件替換來源不明即保留覆蓋缺口。Go公告的package／symbol限制仍需適用性判讀，版本命中不宣稱可利用，也不因父工具已修補就關閉未知子相依告警。全域 CLI 與 OS 更新不納入此監測。
@@ -315,7 +321,7 @@ Undici `GHSA-2m5v-pch6-74hx` 的判定只涵蓋未使用函式型 `tls.checkServ
 - App實際使用風險、發布內容／簽章、憑證、更新信任或必要安全判斷完整性受影響時仍阻擋；未知風險與必要查詢／覆蓋失敗也不自動放行。
 - 已審且影響限於工具可用性、或必要交付判斷有充分獨立驗證的風險，可以保留告警而不阻擋該用途。四筆 Actions HTTP／XML 公告逐一綁定官方內容、精確封裝及受審消費路徑。追蹤位置不改變原始嚴重度及發布判定。實際工作失敗仍阻擋。
 - glob／minimatch的四筆額外分類只限固定npm11.21.1與setup-node、setup-python、upload-artifact的受審封裝。已知影響是取消後持續走訪及模式放大造成資源耗盡；並未證明所有間接呼叫不可達。以公告ID＋scope分開匹配，npm條件不能套到Actions；每次重驗官方npm完整安裝樹、Actions封裝、實際版本與受審入口。Actions封裝中的未受影響舊主版另列完整資產清單，不擴大可分類的受影響版本。同一環境／來源的重疊觀測僅彙總版本集合供比對，原始觀測不刪除；額外版本、跨環境、來源或證據不符仍阻擋。八筆工具告警繼續保留，任何執行失敗或缺少完整結果都不能發布。
-- 回應錯置的`GHSA-35p6-xmwp-9g52`屬完整性風險。upload-artifact只傳遞診斷資料；正式資產來自本機簽署及獨立驗簽。公開／部署前獨立讀取相同commit的main gate、四語言CodeQL分析與可讀成果，核對正式監測run／attempt／commit／收據。另從GitHub執行日誌取得掃描程序輸出的`MYTERM_SECURITY_REPORT_SHA256`，比對artifact內實際報告；只比對同一壓縮檔內的hash不算充分證據。任何替換或缺漏均停止。
+- 回應錯置的`GHSA-35p6-xmwp-9g52`屬完整性風險。upload-artifact只傳遞診斷資料；正式資產來自本機簽署及獨立驗簽。公開／部署前獨立讀取相同commit的main gate、受保護的 CodeQL 模式及對應證據，核對正式監測run／attempt／commit／收據。另從GitHub執行日誌取得掃描程序輸出的`MYTERM_SECURITY_REPORT_SHA256`，比對artifact內實際報告；只比對同一壓縮檔內的hash不算充分證據。任何替換或缺漏均停止。
 - 公告發布影響審閱與維護待辦分開。已核對的Node24.22.2公告不要求目前工具用途立即升級；Firebase15.34.2所述body-parser修補需每次確認實際1.20.9／2.4.0已滿足。兩則公告仍保留追蹤；新公告或內容變動不能借用已審結論。
 
 專案、CI 與更新站部署使用 [Node 24.24.0 LTS](https://nodejs.org/en/blog/release/v24.24.0)。`scripts/project-node.sh --npm` 使用獨立的 npm 11.21.1。每輪仍須核對實際執行版本、核心、套件與原生庫公告。Actions 內附的執行環境依各自的封裝證據判斷。
