@@ -37,7 +37,7 @@ def get_bytes(url):
         raise ValueError('Unreviewed database archive URL')
     spec = importlib.util.spec_from_file_location('trust', ROOT/'scripts/python-toolchain.py')
     trust = importlib.util.module_from_spec(spec); spec.loader.exec_module(trust)
-    with urllib.request.urlopen(url, context=trust.https_context(ROOT), timeout=30) as response:
+    with trust.https_opener(ROOT).open(url, timeout=30) as response:
         if response.url != url: raise ValueError('Database archive redirected')
         raw = response.read(32*1024*1024+1)
     if len(raw)>32*1024*1024: raise ValueError('Database archive exceeds limit')

@@ -4,6 +4,7 @@ Use a reviewed consumer set, exact advisory records and independent evidence for
 each observed runtime. No decision based on a version, severity or Issue alone.
 """
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -177,6 +178,7 @@ def matching_observation(report, finding, profile, rule):
 def evaluate(report, triage, config, root, load):
     """Recompute locally. Historic and supplied summaries are not authority."""
     checks = []
+    origins_by_profile = {}
     for row in triage['rows']:
         if row.get('issueAction')!='review' or row['releaseEffect']!='existing-policy':
             continue
@@ -203,17 +205,34 @@ def evaluate(report, triage, config, root, load):
                     and report['sourceReview']['sourceVerified'] is True
                     and report['sourceReview']['localChanges'] is False, 'Incomplete source or coverage')
             matching_observation(report, finding, profile, rule)
-            require(rule['proof']=='operation-absent' and rule['symbol'] in profile['absentSymbols'],
-                    'Unsupported operation proof')
             verify = PROVIDERS.get(profile['collector'])
             require(verify is not None, 'Unsupported runtime evidence')
-            verified = verify(root, profile, load)
+            profile_id = digest(profile)
+            if profile_id not in origins_by_profile:
+                origins_by_profile[profile_id] = verify(root, profile, load)
+            verified = origins_by_profile[profile_id]
             require(sorted(verified)==sorted(profile['origins']), 'Unverified consumer path')
+            if rule['proof']=='operation-absent':
+                require(rule['symbol'] in profile['absentSymbols'], 'Unreviewed operation')
+            elif rule['proof']=='guarded-response-framing':
+                # Both interpreters and the exact reviewed entry points were
+                # verified above. Recheck the live opener without any traffic.
+                require(verify is python_profile and
+                        {'http/client.py','urllib/request.py','ssl.py'} <= set(profile['stdlibSHA256']),
+                        'Unverified HTTP implementation')
+                tools = load('python-toolchain')
+                opener = tools.https_opener(root)
+                guard = opener.process_response['https'][0]
+                require(type(guard) is tools.ResponseGuard and
+                        opener.handle_open['default'][0] is guard, 'Missing response guard')
+            else:
+                raise ValueError('Unsupported operation proof')
             result.update(status='verified', proof=rule['proof'], origins=verified,
                           commit=report['sourceReview']['checkoutCommit'],
-                          environment=report['observedEnvironment'], profileSHA256=digest(profile),
+                          environment=report['observedEnvironment'], profileSHA256=profile_id,
                           evidenceSHA256=rule['evidenceSHA256'], reason=rule['reason'])
-        except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        except (OSError, KeyError, IndexError, TypeError, ValueError, http.client.HTTPException,
+                subprocess.SubprocessError, zipfile.BadZipFile) as exc:
             # Keep the finding unresolved. Never include local paths in reports.
             result['reason'] = str(exc) if type(exc) is ValueError else 'Tool evidence unavailable'
     return checks

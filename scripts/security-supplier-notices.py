@@ -81,7 +81,7 @@ class Text(HTMLParser):
 def page(target):
  trust=load('python-toolchain')
  req=urllib.request.Request(target,headers={'User-Agent':'MyTerm-project-supplier-notices'})
- with urllib.request.urlopen(req,context=trust.https_context(ROOT),timeout=30) as response:
+ with trust.https_opener(ROOT).open(req,timeout=30) as response:
   end=urllib.parse.urlsplit(response.url);start=urllib.parse.urlsplit(target)
   if end.scheme!='https' or end.hostname!=start.hostname or end.username or end.password or end.port not in (None,443):raise ValueError('Supplier redirect differs')
   raw=response.read(4*1024*1024+1)

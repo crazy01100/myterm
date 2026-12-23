@@ -1,12 +1,18 @@
 """Metadata/ordering fixtures only; no compromised certificates or attack inputs."""
+import ast
 import copy
+from email.message import Message
+import http.client
+import ssl
+from types import SimpleNamespace
+import urllib.request
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -15,6 +21,121 @@ def load(name):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 p=load('python-toolchain')
 a=load('security-audit')
+
+class ResponseGuardTests(unittest.TestCase):
+    """Synthetic header objects and an in-memory opener, never a network server."""
+
+    def response(self, headers=(), *, status=200, length=None, chunked=False):
+        msg = Message()
+        for key, value in headers:
+            msg[key] = value
+        return SimpleNamespace(headers=msg, status=status, code=status, length=length,
+                               version=11, chunked=chunked, msg='fixture', info=lambda:msg,
+                               read=Mock(return_value=b''), close=Mock())
+
+    def test_normal_lengths_chunked_and_close_delimited(self):
+        for response in (self.response(), self.response([('Content-Length', '0')], length=0),
+                         self.response([('content-length', '  004\t')], length=4),
+                         self.response([('Transfer-Encoding', 'chunked')], chunked=True)):
+            self.assertIs(p.ResponseGuard().https_response(None, response),response)
+            response.read.assert_not_called()
+            response.close.assert_not_called()
+
+    def test_reject_bad_headers_before_consumption(self):
+        for values in (['2','2'], ['1','2'], ['1, 1'], [''], ['+2'], ['-1'], ['2.0'],
+                       ['2 3'], ['１'], [' 2\n'], ['4']):
+            response = self.response([('Content-Length', n) for n in values],length=2)
+            with self.subTest(lengths=values), self.assertRaises(http.client.HTTPException):
+                p.ResponseGuard().https_response(None,response)
+            response.close.assert_called_once_with()
+            response.read.assert_not_called()
+
+    def test_conflicting_or_unparsed_framing(self):
+        invalid = self.response()
+        invalid.headers.defects.append(ValueError('unparsed field'))
+        for response in (invalid,
+                self.response([('Content-Length','2'), ('Transfer-Encoding','chunked')],chunked=True),
+                self.response([('Content-Length','2'), ('CONTENT-LENGTH','2')],length=2),
+                self.response([('Transfer-Encoding','chunked'),('Transfer-Encoding','chunked')]),
+                self.response([('Transfer-Encoding','chunked')]),
+                self.response([('Transfer-Encoding','unknown')])):
+            with self.assertRaises(http.client.HTTPException):
+                p.ResponseGuard().https_response(None,response)
+            response.close.assert_called_once_with()
+            response.read.assert_not_called()
+
+    def opener(self, *handlers):
+        with patch.object(p,'https_context',return_value=ssl.create_default_context()) as tls, \
+                patch.object(urllib.request,'getproxies',return_value={}):
+            opener = p.https_opener(ROOT, *handlers)
+            tls.assert_called_once_with(ROOT)
+        self.assertIsInstance(opener.process_response['https'][0],p.ResponseGuard)
+        return opener
+
+    def test_checks_each_hop_before_redirect_or_error_handler(self):
+        for code in (200,302,404):
+            bad = self.response([('Location','https://example.invalid/end'),
+                                 ('Content-Length','2'),('Content-Length','3')],status=code)
+            with patch.object(urllib.request.HTTPSHandler,'https_open',return_value=bad) as fetch:
+                with self.subTest(code=code), self.assertRaises(http.client.HTTPException):
+                    self.opener().open('https://example.invalid/first',timeout=5)
+                self.assertEqual(fetch.call_count,1)
+                bad.read.assert_not_called()
+                bad.close.assert_called_once_with()
+
+    def test_valid_redirect_cannot_bypass_next_check(self):
+        first = self.response([('Location','https://example.invalid/end')],status=302)
+        second = self.response([('Content-Length','invalid')])
+        with patch.object(urllib.request.HTTPSHandler,'https_open',side_effect=[first,second]) as fetch:
+            with self.assertRaises(http.client.HTTPException):
+                self.opener().open('https://example.invalid/first',timeout=5)
+            self.assertEqual(fetch.call_count,2)
+            second.close.assert_called_once_with()
+            second.read.assert_not_called()
+
+    def test_pinned_download_and_article_redirect_restrictions_preserved(self):
+        for handler in (load('python-verifier-wheels').NoRedirect(),
+                        load('security-prepare-inventory').NoRedirect(),
+                        load('security-vendor-notices').NoArticleRedirect()):
+            first = self.response([('Location','https://example.invalid/end')],status=302)
+            with patch.object(urllib.request.HTTPSHandler,'https_open',return_value=first) as fetch:
+                with self.assertRaises(ValueError):
+                    self.opener(handler).open('https://example.invalid/first',timeout=5)
+                self.assertEqual(fetch.call_count,1)
+
+    def test_reject_downgrade_before_open(self):
+        with patch.object(urllib.request.HTTPHandler,'http_open') as fetch:
+            with self.assertRaises(http.client.HTTPException):
+                self.opener().open('http://example.invalid/',timeout=5)
+            fetch.assert_not_called()
+
+    def test_preempting_response_processor_fails_closed(self):
+        class EarlyProcessor(urllib.request.BaseHandler):
+            handler_order = 1
+            def https_response(self,request,response):
+                return response
+        with self.assertRaises(http.client.HTTPException):
+            self.opener(EarlyProcessor())
+
+    def test_reviewed_http_callers_use_project_opener(self):
+        # Walk only the active consumers. Their reviewed contents and the full
+        # Python entry set are independently pinned by the release policy.
+        entries = {'node-toolchain':1, 'python-verifier-wheels':1, 'security-audit':1,
+            'security-native-advisories':1, 'security-openssl-supplier':1,
+            'security-prepare-inventory':1, 'security-project-applicability':1,
+            'security-runtime-advisories':1, 'security-supplier-notices':1,
+            'security-toolchain-advisories':1, 'security-vendor-notices':2}
+        for name,count in entries.items():
+            text=(ROOT/'scripts'/(name+'.py')).read_text()
+            calls=[node for node in ast.walk(ast.parse(text)) if isinstance(node,ast.Call)]
+            guarded=[n for n in calls if isinstance(n.func,ast.Attribute) and n.func.attr=='open'
+                     and any(k.arg=='timeout' for k in n.keywords)]
+            with self.subTest(name=name):
+                self.assertEqual(len(guarded),count)
+                self.assertNotIn('urllib.request.urlopen(',text)
+                self.assertNotIn('urllib.request.build_opener(',text)
+                self.assertIn('https_opener(',text)
+
 
 class PythonToolchainTests(unittest.TestCase):
     def setUp(self):

@@ -108,11 +108,14 @@ class ApplicabilityTests(unittest.TestCase):
         rule=self.policy['rules'][1];url='https://vuln.go.dev/ID/GO-2026-5932.json'
         response=MagicMock();response.__enter__.return_value=response;response.url=url
         response.read.return_value=b'{"id":"GO-2026-5932"}'
-        trust=SimpleNamespace(https_context=lambda _:'verified-context')
-        with patch.object(s,'load',return_value=trust),patch.object(s.urllib.request,'urlopen',return_value=response) as request:
+        trust=MagicMock()
+        request=trust.https_opener.return_value.open
+        request.return_value=response
+        with patch.object(s,'load',return_value=trust):
             self.assertEqual(s.fetch_advisory(rule,self.root),{'id':'GO-2026-5932'})
             self.assertEqual(request.call_args.args,(url,))
-            self.assertEqual(request.call_args.kwargs['context'],'verified-context')
+            trust.https_opener.assert_called_once_with(self.root)
+            self.assertEqual(request.call_args.kwargs['timeout'],30)
             response.url='https://example.com/redirect'
             with self.assertRaises(ValueError):s.fetch_advisory(rule,self.root)
             with self.assertRaises(ValueError):s.fetch_advisory({**rule,'id':'GO-unreviewed'},self.root)

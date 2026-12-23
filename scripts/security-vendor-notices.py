@@ -23,17 +23,17 @@ SOURCES={
 }
 
 
-def https_context(root):
+def https_opener(root, *handlers):
     spec = importlib.util.spec_from_file_location('python_toolchain', ROOT/'scripts/python-toolchain.py')
     trust = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(trust)
-    return trust.https_context(root)
+    return trust.https_opener(root, *handlers)
 
 
 def fetch(identifier):
     url,host=SOURCES[identifier]
     request=urllib.request.Request(url,headers={'User-Agent':'MyTerm-official-notice-monitor'})
-    with urllib.request.urlopen(request,context=https_context(ROOT),timeout=30) as response:
+    with https_opener(ROOT).open(request,timeout=30) as response:
         destination=urllib.parse.urlsplit(response.url)
         if (destination.scheme!='https' or destination.hostname!=host or destination.port not in (None,443)
                 or destination.username or destination.password):
@@ -102,9 +102,7 @@ def fetch_node_article(root):
     url=reviewed_node_url(root)
     if not url:raise ValueError('Missing reviewed article')
     # A moved page needs a new source review.
-    opener = urllib.request.build_opener(
-        NoArticleRedirect(),
-        urllib.request.HTTPSHandler(context=https_context(root)))
+    opener = https_opener(root, NoArticleRedirect())
     request = urllib.request.Request(url, headers={'User-Agent': 'MyTerm-official-notice-monitor'})
     with opener.open(request, timeout=30) as response:
         if response.status != 200 or response.url != url or response.headers.get_content_type() != 'text/html':

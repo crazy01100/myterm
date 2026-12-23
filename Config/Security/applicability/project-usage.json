@@ -450,8 +450,8 @@
       "sourceFiles": {
         "Config/Security/python-tools.json": "35aeb3f74f0a8b839bb36f64ad1f86ebdd3545e9e4ffd3d8d74cdd789ac495b9",
         "scripts/setup-security-tools.sh": "224d79f9cbc599f9230fd39a711d1b8027b21ff292acc7926c43a21761e45959",
-        "scripts/python-toolchain.py": "da3b2ce8453b0a3b2ebf826702f60976d9fbc8a29c42110671043c1425417ca2",
-        "scripts/python-verifier-wheels.py": "d3bee14506ce1d1daa234f12777bdf19855401b46c038fe1dbefafdde81e32df",
+        "scripts/python-toolchain.py": "8447bf4b39c397a8806259418810054c52aece22d9896a597d642c962dc2ecd9",
+        "scripts/python-verifier-wheels.py": "80a766da07d573140d7d2c9af55a3271929ccfa9128375a768404258d3f15d8c",
         "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
         "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9"
       },

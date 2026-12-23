@@ -34,7 +34,7 @@ def gh(path):
 def get_json(url,payload=None):
     data=None if payload is None else json.dumps(payload).encode()
     req=urllib.request.Request(url,data=data,headers={'Content-Type':'application/json','User-Agent':'MyTerm-security-audit'})
-    with urllib.request.urlopen(req,timeout=45,context=python_tools.https_context(ROOT)) as response:
+    with python_tools.https_opener(ROOT).open(req,timeout=45) as response:
         raw=response.read(8*1024*1024+1)
     if len(raw)>8*1024*1024:raise ValueError('Advisory response too large')
     return json.loads(raw)

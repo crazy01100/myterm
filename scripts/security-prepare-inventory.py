@@ -64,8 +64,8 @@ def verify(path, row):
     if h.hexdigest()!=row['sha256']:raise ValueError('Inventory artifact hash mismatch')
 
 
-def prepare(root, context):
-    opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=context))
+def prepare(root, trust):
+    opener=trust.https_opener(root, NoRedirect())
     result=[]
     for row in declarations(root):
         path=root/row['path']
@@ -91,4 +91,4 @@ def prepare(root, context):
 if __name__=='__main__':
     spec=importlib.util.spec_from_file_location('python_toolchain',ROOT/'scripts/python-toolchain.py')
     trust=importlib.util.module_from_spec(spec);spec.loader.exec_module(trust)
-    print(json.dumps({'verifiedArtifacts':prepare(ROOT,trust.https_context(ROOT)),'executed':False}))
+    print(json.dumps({'verifiedArtifacts':prepare(ROOT,trust),'executed':False}))

@@ -63,6 +63,30 @@ class ToolProofTests(unittest.TestCase):
         self.rule['advisory']='ADVISORY-other'
         self.assertEqual(self.check()[0]['status'],'unverified')
 
+    def test_response_proof_rechecks_handler_before_each_decision(self):
+        self.rule['proof']='guarded-response-framing'
+        self.profile['stdlibSHA256']={p:['a'*64] for p in ('http/client.py','urllib/request.py','ssl.py')}
+        # A proof from another runtime cannot authorize this transport.
+        self.assertEqual(self.check()[0]['status'],'unverified')
+        tools=module('python-toolchain')
+        guard=tools.ResponseGuard()
+        opener=Mock(process_response={'https':[guard]},handle_open={'default':[guard]})
+        def check():
+            return use.evaluate(self.report,self.tri,[self.profile],ROOT,lambda _:tools)[0]['status']
+        with patch.object(tools,'https_opener',return_value=opener), \
+             patch.object(use,'python_profile',return_value=self.verified) as verify, \
+             patch.dict(use.PROVIDERS,{'example-runtime':verify}):
+            self.assertEqual(check(),'verified')
+            opener.process_response['https']=[object(),guard]
+            self.assertEqual(check(),'unverified')
+            opener.process_response['https']=[guard]
+            opener.handle_open['default']=[]
+            self.assertEqual(check(),'unverified')
+            opener.handle_open['default']=[guard]
+            del self.profile['stdlibSHA256']['urllib/request.py']
+            self.assertEqual(check(),'unverified')
+            self.assertNotIn('acceptedRisk',self.finding)
+
     def test_reverify_each_stage_ignore_injected_preview_and_keep_other_risks(self):
         r = self.report
         r.update(checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),
