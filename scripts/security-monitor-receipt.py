@@ -51,6 +51,8 @@ def build(report_path, env):
             and env.get('SCAN_OUTCOME')=='success'
             and result['riskIssues']==result['noticeIssues']=='success')
         if result['complete'] and report.get('trackingVersion')==1:
+            if 'pythonMaintenance' in report:
+                result['maintenanceDigest'] = state.maintenance_digest(report)
             state.verified_bindings(report,result,publications['security-issues-result.json'],
                                     publications['security-monitor-status-result.json'])
     except (OSError,ValueError,KeyError,TypeError) as error:

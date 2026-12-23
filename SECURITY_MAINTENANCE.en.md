@@ -49,7 +49,13 @@ Prefer supported versions or upstream fixes. Retention requires explicit maintai
 
 Support-status retention decisions are separate from vulnerability exceptions and may use reassessment triggers instead of recurring deadline extensions. They do not change scanning, Issue tracking, or release gates, and do not accept future vulnerabilities. Ordinary time-limited vulnerability exceptions retain the existing acceptance rules and 31-day maximum in `Config/Security/exceptions.json`. The separate Issue #43 conditional decision is retired under the official-withdrawal procedure below; retaining json-ptr does not accept that vulnerability.
 
-Project Python tools require at least 3.12, CI uses 3.12, and administration scripts select their interpreter through `scripts/project-python.sh`. The minimum-version guard does not track future EoL dates; lifecycle review remains part of each maintenance pass. See the [tool environment](DEVELOPMENT.en.md#python-runtime).
+The general launcher requires a supported Python 3.12 or newer. Managed Apple Silicon and CI tools use standard CPython 3.15.3. See the [Python tool environment](DEVELOPMENT.en.md#python-tool-environment).
+
+### Python maintenance reminders
+
+The existing 12-hour monitor uses the branch observed in both managed environments. Verify [upstream status](https://devguide.python.org/versions/) and the [branch schedule](https://peps.python.org/pep-0790/) when changing versions, in the first week of each quarter, and monthly during security-only support. The maintainer updates `maintenance` in `Config/Security/python-runtime.json` through policy review. Record the branch, PEP, last regular release date, final security support month, review date and decision (`maintain`, `evaluate`, `planned` or `deferred`). An optional `nextReview` date can bring the next review forward. The monitor reads reviewed dates locally. It does not automatically accept a revised upstream schedule.
+
+The tools section of #183 prompts an inventory 180 days before regular fixes end, then an upgrade plan at 90 days. It flags the transition to security-only support and the 12-month, 6-month and final support month milestones. Each run shows the most urgent current stage. New actions, deadline changes and overdue or missing reviews prompt a comment. Identical runs do not repeat it. Review upstream security advisories immediately, even between milestones. Reminders grant no exception, do not themselves block release and never change packages. Incomplete required checks or a failed readback still fail monitoring.
 
 ### Reviewed retention: json-ptr 3.1.1
 

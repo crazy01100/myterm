@@ -344,8 +344,23 @@ class PythonBaseTests(unittest.TestCase):
         policy = p.configuration(ROOT)
         for tls in ('OpenSSL 3.5.8 fixture', 'LibreSSL 3.5.9', 'OpenSSL 5.0.0 fixture'):
             with patch.object(p.subprocess, 'run', return_value=SimpleNamespace(stdout=json.dumps({
-                    'python': policy['pythonVersion'], 'openssl': tls, 'base': '/fixture'}))):
-                with self.subTest(tls=tls), self.assertRaises(ValueError): p.probe('/fixture/python', policy)
+                    'python': policy['pythonVersion'], 'openssl': tls, 'base': '/fixture',
+                    'machine': 'arm64', 'impl': 'cpython', 'level': 'final', 'threaded': False}))):
+                with self.subTest(tls=tls), self.assertRaises(ValueError): p.probe('/fixture/bin/python', policy)
+
+    def test_probe_requires_the_exact_stable_native_interpreter(self):
+        policy = p.configuration(ROOT)
+        good = dict(python=policy['pythonVersion'], openssl='OpenSSL 3.5.10 fixture',
+                    machine='arm64', impl='cpython', level='final', base='/fixture', threaded=False)
+        for change in ({}, {'python':'3.12.16'}, {'machine':'x86_64'}, {'impl':'pypy'},
+                       {'level':'candidate'}, {'base':'/other'}, {'threaded':True}):
+            with self.subTest(change=change), patch.object(p.subprocess, 'run',
+                    return_value=SimpleNamespace(stdout=json.dumps({**good, **change}))):
+                if not change:
+                    self.assertEqual(p.probe('/fixture/bin/python', policy), good)
+                else:
+                    with self.assertRaises(ValueError):
+                        p.probe('/fixture/bin/python', policy)
 
 
 class AuditProviderIsolationTests(unittest.TestCase):

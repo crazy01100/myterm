@@ -246,6 +246,8 @@ Firebase 開發工具使用鎖檔與 npm 封裝完整性驗證。安裝時會核
 
 `scripts/project-python.sh` 是管理／測試／發布腳本的 Python 選擇入口，接受明確指定的受支援執行檔、專案隔離環境或 PATH；拒絕低於3.12，不覆蓋系統Python。`setup-security-tools.sh` 使用相同選擇建立獨立驗簽venv；此工具環境不隨App封裝。
 
+安全監測會核對兩個實測 CPython 來源與受管版本。`security-python-maintenance.py` 使用掃描時間換算的台北日期及 `Config/Security/python-runtime.json` 內已核對的官方時程，產生獨立於漏洞分流的工具維護提醒。既有彙總寫入程式會讀回狀態，`maintenanceDigest` 將提醒連結至通知結果及監測收據。導入提醒前的舊證據仍可讀取。健康檢查獨立核對已保存的結果，不依賴受管 Python 環境。
+
 `scripts/project-node.sh` 選擇Node 24 LTS並提供npm入口，Firebase子程序及npm稽核使用同一環境；不更動全域Node或App執行期。
 
 ## 同步服務可用性說明

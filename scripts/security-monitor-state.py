@@ -32,6 +32,13 @@ def binding_digest(bindings):
     return hashlib.sha256(json.dumps(bindings,sort_keys=True).encode()).hexdigest()
 
 
+def maintenance_digest(report):
+    item = report['pythonMaintenance']
+    if not isinstance(item, dict) or not item:
+        raise ValueError('Invalid Python maintenance record')
+    return hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+
+
 def verified_bindings(report, receipt, result, notices):
     """Only a completed same-report publication can establish bot provenance."""
     if (report.get('trackingVersion')!=1 or receipt.get('complete') is not True
@@ -45,6 +52,11 @@ def verified_bindings(report, receipt, result, notices):
                    for item in (result,notices))
             or binding_digest(result['issueBindings'])!=receipt['issueBindingDigest']):
         raise ValueError('Unverified original Issue index')
+    # Pre-maintenance receipts have none of these fields. Never mix old and new evidence.
+    if 'pythonMaintenance' in report or 'maintenanceDigest' in receipt or 'maintenanceDigest' in notices:
+        if ('pythonMaintenance' not in report or notices.get('maintenanceDigest') != maintenance_digest(report)
+                or receipt.get('maintenanceDigest') != notices.get('maintenanceDigest')):
+            raise ValueError('Maintenance readback differs from the monitored branch')
     return result['issueBindings']
 
 

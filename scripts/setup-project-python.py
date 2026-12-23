@@ -18,7 +18,7 @@ CONFIG='Config/Security/python-runtime.json'
 def configuration(root):
     row=json.loads((root/CONFIG).read_text())
     if (row.get('schemaVersion')!=1 or row.get('vendor')!='Astral python-build-standalone'
-            or not re.fullmatch(r'3\.12\.[0-9]+',row['pythonVersion'])
+            or not re.fullmatch(r'3\.15\.[0-9]+',row['pythonVersion'])
             or not re.fullmatch('[0-9]{8}',row['release']) or row.get('platform')!='aarch64-apple-darwin'
             or not re.fullmatch('[a-f0-9]{64}',row['sha256']) or not 0<row['size']<64*1024*1024):
         raise ValueError('Unreviewed Python base policy')
@@ -30,12 +30,20 @@ def configuration(root):
 
 def probe(python, row):
     # Only ordinary version reads after archive integrity verification.
+    python=Path(python)
+    if not python.resolve().is_relative_to(python.parent.parent.resolve()):
+        raise ValueError('Standalone interpreter escapes its installation')
     result=subprocess.run([str(python),'-I','-S','-c',
-        'import json,sys,ssl; print(json.dumps({"python":sys.version.split()[0],"openssl":ssl.OPENSSL_VERSION,"base":sys.base_prefix}))'],
+        'import json,sys,ssl,platform,sysconfig; print(json.dumps(dict('
+        'python=sys.version.split()[0],openssl=ssl.OPENSSL_VERSION,base=sys.base_prefix,'
+        'machine=platform.machine(),impl=sys.implementation.name,level=sys.version_info.releaselevel,'
+        'threaded=bool(sysconfig.get_config_var("Py_GIL_DISABLED")))))'],
         capture_output=True,text=True,check=True,timeout=20)
     info=json.loads(result.stdout)
     match=re.fullmatch(r'OpenSSL ([0-9]+\.[0-9]+)\.([0-9]+)(?: .*)?',info['openssl'])
-    if (info['python']!=row['pythonVersion'] or not match or
+    if (info['python']!=row['pythonVersion'] or info.get('machine')!='arm64' or info.get('threaded') is not False
+            or info.get('impl')!='cpython' or info.get('level')!='final'
+            or Path(info['base']).resolve()!=python.parent.parent.resolve() or not match or
             match[1] not in row['opensslMinimums'] or int(match[2])<row['opensslMinimums'][match[1]]):
         raise ValueError('Standalone Python/OpenSSL does not meet the approved patch floor')
     return info
@@ -49,8 +57,11 @@ def setup(root=ROOT):
     for path in (cache,target):
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()/'.build'):
             raise ValueError('Python base must remain inside project storage')
+    if target.exists():
+        raise ValueError('Existing standalone base preserved; explicit replacement requires a new reviewed operation')
     cache.mkdir(parents=True,exist_ok=True)
-    archive=cache/'python-base.tar.gz'
+    archive=cache/f"python-{row['pythonVersion']}-{row['sha256']}.tar.gz"
+    executable='bin/python'+row['pythonVersion'].rsplit('.',1)[0]
     if archive.is_symlink():raise ValueError('Unexpected Python archive link')
     if not archive.exists():
         with tempfile.TemporaryDirectory(dir=cache,prefix='download-') as directory:
@@ -60,8 +71,6 @@ def setup(root=ROOT):
                             '--max-filesize',str(row['size']),'--output',str(stage),row['url']],check=True,timeout=125)
             verify_archive(stage,row);stage.replace(archive)
     verify_archive(archive,row)
-    if target.exists():
-        raise ValueError('Existing standalone base preserved; explicit replacement requires a new reviewed operation')
     with tempfile.TemporaryDirectory(dir=cache,prefix='unpack-') as directory:
         stage=Path(directory)
         with tarfile.open(archive,'r:gz') as source:
@@ -72,9 +81,9 @@ def setup(root=ROOT):
                 if index>20000 or total>512*1024*1024 or not parts or parts[0]!='python' or '..' in parts or Path(entry.name).is_absolute():
                     raise ValueError('Python archive layout exceeds reviewed bounds')
                 source.extract(entry,stage,filter='data')
-        info=probe(stage/'python/bin/python3.12',row)
+        info=probe(stage/'python'/executable,row)
         (stage/'python').rename(target)
-    info=probe(target/'bin/python3.12',row)
+    info=probe(target/executable,row)
     return {'python':info['python'],'openssl':info['openssl'],'archiveSHA256':row['sha256'],
             'vendor':row['vendor'],'path':'.build/python-base','sharedRuntimeChanged':False}
 
