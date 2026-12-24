@@ -3,141 +3,158 @@ import UniformTypeIdentifiers
 
 struct HostEditorView: View {
     @EnvironmentObject private var store: HostStore
+    @EnvironmentObject private var desktops: RDPProfileStore
     @Environment(\.dismiss) private var dismiss
-    @State private var profile: HostProfile
-    @State private var password = ""
-    @State private var showingKeyPicker = false
+    @State private var draft: HostEditorDraft
+    @State private var generation: UUID?
     @State private var errorMessage: String?
-    @State private var capability: SSHCapabilityQueryResult?
-    @State private var checkingCapability = false
-    private let isNew: Bool
+    @State private var display = UserDefaults.standard.string(forKey: "rdp.display.v1")
+        .flatMap(RDPConnectionRequest.Display.init(rawValue:)) ?? .client
 
-    init(profile: HostProfile?, defaultGroupID: UUID? = nil) {
-        isNew = profile == nil
-        var initialProfile = profile ?? HostProfile()
-        if profile == nil { initialProfile.groupID = defaultGroupID }
-        _profile = State(initialValue: initialProfile)
+    init(profile: HostProfile?, defaultGroupID: UUID? = nil, preferRDP: Bool = false) {
+        _draft = State(initialValue: HostEditorDraft(profile: profile, defaultGroupID: defaultGroupID,
+                                                     preferRDP: preferRDP))
     }
 
-    private var hasDefaultUsername: Bool {
-        !profile.username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    init(editing selection: RDPSelection) {
+        _draft = State(initialValue: HostEditorDraft(editing: selection))
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(isNew ? "新增主機" : "編輯主機")
-                    .font(.title2.weight(.semibold))
-                Spacer()
-            }
-            .padding()
+            Text(draft.isNew ? "新增主機" : "編輯主機")
+                .font(.title2.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
 
             Form {
-                Section("主機") {
-                    TextField("名稱（選填，空白時顯示主機位址）", text: $profile.name)
-                    TextField("主機位址或 IP", text: $profile.hostname)
-                    TextField("連接埠", value: $profile.port, format: .number)
-                    TextField("預設使用者名稱（選填）", text: $profile.username)
-                    Picker("群組", selection: $profile.groupID) {
-                        Text("未分類").tag(Optional<UUID>.none)
-                        ForEach(store.groupChoices()) { choice in
-                            Text(choice.path).tag(Optional(choice.id))
-                        }
-                    }
-                    TextField("備註", text: $profile.notes, axis: .vertical)
-                        .lineLimit(2...5)
-                }
-
-                Section("驗證") {
-                    Picker("驗證方式", selection: $profile.authenticationMethod) {
-                        ForEach(AuthenticationMethod.allCases) { method in
-                            Text(method.title).tag(method)
-                        }
-                    }
-                    if profile.authenticationMethod == .password {
-                        if hasDefaultUsername {
-                            SecureField(
-                                KeychainStore.containsPassword(for: profile.id) ? "輸入新密碼；留空保留原密碼" : "密碼",
-                                text: $password
-                            )
-                            Text("密碼會由這台 Mac 的加密保管庫保存；保管庫根金鑰存放於 macOS Keychain。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Label("未設定預設使用者時，連線時輸入本次帳號與密碼；不會自動套用其他帳號的密碼。", systemImage: "key.horizontal")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if profile.authenticationMethod == .privateKey {
-                        HStack {
-                            TextField("私鑰檔案", text: $profile.privateKeyPath)
-                            Button("選擇…") { showingKeyPicker = true }
-                        }
-                    }
-                }
-
-                Section("連線演算法") {
-                    Toggle("要求後量子金鑰交換", isOn: Binding(
-                        get: { SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil },
-                        set: { requested in
-                            do { profile = try SSHPostQuantumPolicy.settingRequired(requested, for: profile); errorMessage = nil }
-                            catch { errorMessage = error.localizedDescription }
-                        }
-                    ))
-                    Text("啟用後，請先將其他使用這台主機的 Mac 升級；不支援時會停止連線。變更於下次連線生效。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Text(capabilityDescription).font(.caption)
-                        Spacer()
-                        Button("重新檢查") { Task { await refreshCapability() } }.disabled(checkingCapability)
-                    }
-                    if case .available(let capability) = capability {
-                        DisclosureGroup("支援資訊") {
-                            Text(capability.version).font(.caption).textSelection(.enabled)
-                            ForEach(capability.postQuantumAlgorithms, id: \.self) { name in
-                                Text(name).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                            }
-                        }
-                    }
-                    Picker("模式", selection: $profile.algorithmMode) {
-                        ForEach(AlgorithmMode.allCases) { mode in Text(mode.title).tag(mode) }
-                    }
-                    .disabled(SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil)
-                    if profile.algorithmMode == .rsaCompatibility {
-                        Label("只對這台主機額外允許 ssh-rsa。", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    } else if profile.algorithmMode == .custom {
-                        Label("自訂或舊式演算法可能降低連線安全性，只應用於已知設備。", systemImage: "exclamationmark.shield.fill")
-                            .foregroundStyle(.orange)
-                        TextField("Host Key Algorithms", text: $profile.customAlgorithms.hostKeyAlgorithms)
-                        TextField("Public Key Algorithms", text: $profile.customAlgorithms.publicKeyAlgorithms)
-                        TextField("Key Exchange Algorithms", text: $profile.customAlgorithms.keyExchangeAlgorithms)
-                            .disabled(SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil)
-                        TextField("Ciphers", text: $profile.customAlgorithms.ciphers)
-                        Text("可使用逗號分隔；前置 + 代表加入系統預設清單，例如 +ssh-rsa。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                hostFields
+                switch draft.service {
+                case .ssh:
+                    SSHHostOptions(profile: $draft.ssh, password: $draft.password,
+                                   hasDefaultUsername: draft.hasDefaultUsername, errorMessage: $errorMessage)
+                case .rdp:
+                    RDPHostOptions(display: $display)
                 }
             }
             .formStyle(.grouped)
+            .autocorrectionDisabled()
 
             if let errorMessage {
                 Text(errorMessage).foregroundStyle(.red).font(.callout).padding(.horizontal)
             }
-
             HStack {
+                if draft.service == .rdp {
+                    Label(desktops.syncEnabled ? "設定將加密同步" : "儲存在這台 Mac",
+                          systemImage: desktops.syncEnabled ? "icloud" : "internaldrive")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button("取消") { dismiss() }
-                Button("儲存") { save() }
-                    .keyboardShortcut(.defaultAction)
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("儲存") { save() }.keyboardShortcut(.defaultAction)
             }
             .padding()
         }
         .frame(width: 580, height: 700)
-        .task { await refreshCapability() }
-        .onChange(of: profile.username) { _, value in
-            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { password = "" }
+        .onAppear { if generation == nil { generation = desktops.generation } }
+    }
+
+    private var hostFields: some View {
+        Section("主機") {
+            TextField("名稱", text: $draft.name, prompt: Text("選填，空白時顯示主機位址"))
+            TextField("主機位址或 IP", text: $draft.hostname)
+            if draft.isNew {
+                LabeledContent("連線方式") {
+                    Picker("連線方式", selection: Binding(
+                        get: { draft.service },
+                        set: { draft.select($0); errorMessage = nil }
+                    )) {
+                        ForEach(HostEditorDraft.Service.allCases, id: \.self) { service in
+                            Text(service.rawValue).tag(service)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 180)
+                }
+            } else {
+                LabeledContent("連線方式", value: draft.service.rawValue)
+            }
+            LabeledContent("連接埠") {
+                HStack(spacing: 10) {
+                    Button("預設 \(draft.service.defaultPort)") { draft.port = draft.service.defaultPort }
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .disabled(draft.port == draft.service.defaultPort)
+                        .help("恢復預設連接埠")
+                    TextField("連接埠", text: $draft.port)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 80)
+                }
+            }
+            TextField("帳號（選填）", text: $draft.account,
+                      prompt: Text(draft.service == .ssh ? "預設使用者名稱" : "網域\\帳號 或 帳號@網域"))
+            Picker("群組", selection: $draft.groupID) {
+                Text("未分類").tag(Optional<UUID>.none)
+                if let id = draft.groupID, store.group(id: id) == nil {
+                    Text("等待群組同步").tag(Optional(id))
+                }
+                ForEach(store.groupChoices()) { choice in
+                    Text(choice.path).tag(Optional(choice.id))
+                }
+            }
+            TextField("備註", text: $draft.notes, prompt: Text("請勿填入密碼"), axis: .vertical)
+                .lineLimit(2...5)
+        }
+    }
+
+    private func save() {
+        do {
+            if let id = draft.groupID, id != draft.originalRDP?.profile.groupID,
+               store.group(id: id) == nil { throw GroupStoreError.missingGroup }
+            switch draft.service {
+            case .ssh:
+                try store.save(draft.sshProfile(), password: draft.newSSHPassword)
+            case .rdp:
+                guard let generation else { throw RDPStoreError.changed }
+                try desktops.save(draft.rdpProfile(), replacing: draft.originalRDP, generation: generation)
+                UserDefaults.standard.set(display.rawValue, forKey: "rdp.display.v1")
+            }
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct SSHHostOptions: View {
+    @Binding var profile: HostProfile
+    @Binding var password: String
+    let hasDefaultUsername: Bool
+    @Binding var errorMessage: String?
+    @State private var showingKeyPicker = false
+    @State private var capability: SSHCapabilityQueryResult?
+    @State private var checkingCapability = false
+
+    var body: some View {
+        Section("驗證") {
+            Picker("驗證方式", selection: $profile.authenticationMethod) {
+                ForEach(AuthenticationMethod.allCases) { method in
+                    Text(method.title).tag(method)
+                }
+            }
+            if profile.authenticationMethod == .password && hasDefaultUsername {
+                SecureField(
+                    KeychainStore.containsPassword(for: profile.id) ? "輸入新密碼；留空保留原密碼" : "密碼",
+                    text: $password
+                )
+            } else if profile.authenticationMethod == .privateKey {
+                HStack {
+                    TextField("私鑰檔案", text: $profile.privateKeyPath)
+                    Button("選擇…") { showingKeyPicker = true }
+                }
+            }
         }
         .fileImporter(
             isPresented: $showingKeyPicker,
@@ -148,6 +165,46 @@ struct HostEditorView: View {
                 profile.privateKeyPath = url.path
             }
         }
+
+        Section("連線演算法") {
+            Toggle("要求後量子金鑰交換", isOn: Binding(
+                get: { SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil },
+                set: { requested in
+                    do { profile = try SSHPostQuantumPolicy.settingRequired(requested, for: profile); errorMessage = nil }
+                    catch { errorMessage = error.localizedDescription }
+                }
+            ))
+            HStack {
+                Text(capabilityDescription).font(.caption)
+                Spacer()
+                Button("重新檢查") { Task { await refreshCapability() } }.disabled(checkingCapability)
+            }
+            if case .available(let capability) = capability {
+                DisclosureGroup("支援資訊") {
+                    Text(capability.version).font(.caption).textSelection(.enabled)
+                    ForEach(capability.postQuantumAlgorithms, id: \.self) { name in
+                        Text(name).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+            }
+            Picker("模式", selection: $profile.algorithmMode) {
+                ForEach(AlgorithmMode.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .disabled(SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil)
+            if profile.algorithmMode == .rsaCompatibility {
+                Label("只對這台主機額外允許 ssh-rsa。", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            } else if profile.algorithmMode == .custom {
+                Label("自訂或舊式演算法可能降低連線安全性，只應用於已知設備。", systemImage: "exclamationmark.shield.fill")
+                    .foregroundStyle(.orange)
+                TextField("Host Key Algorithms", text: $profile.customAlgorithms.hostKeyAlgorithms)
+                TextField("Public Key Algorithms", text: $profile.customAlgorithms.publicKeyAlgorithms)
+                TextField("Key Exchange Algorithms", text: $profile.customAlgorithms.keyExchangeAlgorithms)
+                    .disabled(SSHPostQuantumPolicy.requiredAlgorithms(for: profile) != nil)
+                TextField("Ciphers", text: $profile.customAlgorithms.ciphers)
+            }
+        }
+        .task { await refreshCapability() }
     }
 
     private var capabilityDescription: String {
@@ -161,16 +218,8 @@ struct HostEditorView: View {
     private func refreshCapability() async {
         guard !checkingCapability else { return }
         checkingCapability = true
-        capability = await SSHCapabilityService.shared.query(forceRefresh: true)
-        checkingCapability = false
-    }
-
-    private func save() {
-        do {
-            try store.save(profile, password: password.isEmpty ? nil : password)
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        defer { checkingCapability = false }
+        let result = await SSHCapabilityService.shared.query(forceRefresh: true)
+        if !Task.isCancelled { capability = result }
     }
 }

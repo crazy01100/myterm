@@ -22,7 +22,7 @@
 
 維護自己的服務時，可在 Firebase Authentication → Settings → User actions 關閉「Enable create／啟用建立功能」，限制新帳號加入服務；保留 Google provider 才能維持既有帳號登入。這不限制既有帳號用量，也不取代 Firestore Security Rules。變更後核對既有登入／重新啟動後恢復／同步，以及新帳號被拒絕；不要直接關閉 Google provider 或啟用不相容的 App Check enforcement。
 
-可選的 `Config/Local/CloudSyncServiceNotice.txt` 是純文字的服務使用說明。建置含雲端設定且非 Update Lab 的 App 時，腳本將它加入 `MyTermCloudSyncServiceNotice`，顯示於「帳號與同步」的登入區。沒有該檔案時不顯示代管說明；自架者可省略或撰寫自己的說明。它不改變任何後端權限，也不得放入憑證或私人資料。
+含雲端設定且非 Update Lab 的建置會將選用的 `Config/Local/CloudSyncServiceNotice.txt` 嵌入 `MyTermCloudSyncServiceNotice`。自架時可省略此檔，請勿放入憑證或私人資料。「帳號與同步」不顯示這段文字。若 Firebase 拒絕登入，使用者仍會看到對應的錯誤訊息。
 
 ## 架構與安全邊界
 

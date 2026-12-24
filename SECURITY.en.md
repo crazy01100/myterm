@@ -58,11 +58,11 @@ This is a viewing/copying authorization boundary, not a separate app-wide or cry
 
 Local terminals accept file URLs and send shell-quoted absolute paths to the actual destination local pane. They do not read or upload files, change the clipboard, or append Enter. Control characters/newlines, nonlocal URLs, mixed unsupported payloads, and oversized batches are rejected in full. Delivery rechecks the session, connection attempt, visibility, and existing password/terminal-mode guards; it never redirects to another pane or SSH session. These guards cannot identify every interactive program, so users must check the current program and cursor position. Running ssh or another program inside a local shell does not automatically change MyTerm’s session type.
 
-## Windows Remote Desktop trust
+## RDP connection trust
 
 The app explicitly targets a verified Microsoft Windows App via macOS and sends only approved RDP fields. The randomly named temporary file in a private directory has mode 0600 and includes an endpoint and optional username, never a password. Cleanup is attempted immediately on failure and scheduled after about two minutes on handoff. Normal exit and subsequent starts also check for leftovers. Windows App manages its own history and credentials.
 
-The request enables CredSSP, preserves certificate warnings and disables local resource sharing by default. Verify any untrusted server certificate independently and cancel if its identity cannot be confirmed. MyTerm never accepts certificates for you, uses SSH host trust for RDP, or connects as a result of sync. Local RDP settings contain identifiable host information outside the secret vault. Keep secrets out of notes. Windows passwords are excluded from the SSH vault, sync and export.
+The request enables CredSSP, preserves certificate warnings and disables local resource sharing by default. Verify any untrusted server certificate independently and cancel if its identity cannot be confirmed. MyTerm never accepts certificates for you, uses SSH host trust for RDP, or connects as a result of sync. Local RDP settings contain identifiable host information outside the secret vault. Keep secrets out of notes. RDP passwords are excluded from the SSH vault, sync and export. During host creation the form clears any unsaved password when you switch away from SSH or change the destination, account or authentication method.
 
 ## SSH trust
 

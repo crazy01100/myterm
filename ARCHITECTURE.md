@@ -173,7 +173,9 @@ Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件�
 
 ## RDP 主機與外部桌面
 
-主機庫共用分類與搜尋，識別時區分協定及 UUID。RDPProfileStore 在各通道的 `Remote Desktops/profiles.json` 以私有限權檔案保存非機密主機資料、同步基準、衝突與群組移除意圖。主機刪除不影響 SSH 密碼或外部工作階段。雲端只有獨立的 `users/{uid}/rdpProfiles/{uuid}` 集合。沿用保管庫金鑰及依專案、帳號、紀錄類型與修訂綁定的加密。建立時要求文件不存在，後續只接受對應的 updateTime。寫入後讀回比對，衝突保留雙方，已刪除 UUID 不復活。
+新增主機使用同一個 HostEditorView。HostEditorDraft 共用名稱、位址、群組與備註，按協定區分帳號、連接埠與設定。變更目的地、SSH 帳號、驗證方式或切離 SSH 時清除待存的密碼。儲存只呼叫所選協定的資料庫，既有卡片不能直接互轉。
+
+主機庫共用分類與搜尋，識別時區分協定及 UUID。SSH 沿用平台辨識，RDP 在列表和快速操作使用通用桌面圖示，不從用戶端名稱推測主機系統。RDPProfileStore 在各通道的 `Remote Desktops/profiles.json` 以私有限權檔案保存非機密主機資料、同步基準、衝突與群組移除意圖。主機刪除不影響 SSH 密碼或外部工作階段。雲端只有獨立的 `users/{uid}/rdpProfiles/{uuid}` 集合。沿用保管庫金鑰及依專案、帳號、紀錄類型與修訂綁定的加密。建立時要求文件不存在，後續只接受對應的 updateTime。寫入後讀回比對，衝突保留雙方，已刪除 UUID 不復活。
 
 RDPConnectionFlow 在啟動前重新核對卡片與帳號世代。WindowsAppLauncher 驗證 Microsoft 簽章後，將暫存連線文件交給指定用戶端。外部桌面的登入、連線狀態、憑證及輸入由 Windows App 管理。交接成功不代表驗證成功，也不影響 SSH 排序。
 
@@ -260,7 +262,7 @@ Firebase 開發工具使用鎖檔與 npm 封裝完整性驗證。安裝時會核
 
 `scripts/invite-sync-user.sh` 是維護者本機的獨立管理入口，透過 Google Cloud CLI 的使用者授權呼叫官方管理 API，只查詢指定 email 並按需預先建立身分。專案綁定與管理憑證保存在 Git 排除的 `Config/Local/SyncAdmin/`，不屬於 App 或獨立來源輸出。當 Firebase 回傳數字專案編號時，工具只讀取本機綁定專案的 Resource Manager 中繼資料，核對文字 ID、數字編號與啟用狀態。它不讀寫 Firestore、不修改既有帳號或服務設定；Google 登入與 UID 隔離仍由原有流程負責。
 
-帳號加入代管服務的限制由 Firebase 控制；成功登入後的 UID 所有權、同步排程、加密及資料格式保持不變。`GoogleFirebaseAuthClient` 在建立 session 前先辨識 HTTP 錯誤與 HTTP 成功內的登入錯誤、帳號確認及額外驗證；只有明確的 `ADMIN_ONLY_OPERATION` 才顯示未開放提示。UID、兩種 token 及有效期限完整有效時才傳回 session；未知或缺欄位回應顯示固定錯誤，不顯示原始回應或 Google 錯誤描述。Google 錯誤只保留白名單代碼。Loopback 頁面只確認收到 Google 回應，最終登入結果以 App 為準。`build-app.sh` 可從本機 `Config/Local/CloudSyncServiceNotice.txt` 將非機密說明加入 Bundle；`CloudAccountStore`／`SettingsView` 只負責呈現，不把文字當成權限判斷。無本機說明的自架建置不繼承開發者代管提示。
+帳號加入代管服務的限制由 Firebase 控制；成功登入後的 UID 所有權、同步排程、加密及資料格式保持不變。`GoogleFirebaseAuthClient` 在建立 session 前先辨識 HTTP 錯誤與 HTTP 成功內的登入錯誤、帳號確認及額外驗證；只有明確的 `ADMIN_ONLY_OPERATION` 才顯示未開放提示。UID、兩種 token 及有效期限完整有效時才傳回 session；未知或缺欄位回應顯示固定錯誤，不顯示原始回應或 Google 錯誤描述。Google 錯誤只保留白名單代碼。Loopback 頁面只確認收到 Google 回應，最終登入結果以 App 為準。建置時可將 `Config/Local/CloudSyncServiceNotice.txt` 嵌入 App。這段文字只屬於建置資訊，設定頁不顯示，登入與權限判斷也不使用它。
 
 `GoogleSignInRetryCredential` 保存 process-local 的已驗證 Google token、原始 callback URI、client／project 綁定及固定到期界線。`CloudAccountStore` 只在明確未開放時保留它，使用單一請求與帳號世代防止重複／過時登入；`GoogleFirebaseAuthClient.prepareSignIn` 完成 Google 驗證，`completeSignIn` 可重試 Firebase 交換。 Google 驗證成功但服務明確拒絕新帳號加入時，已驗證的 Google ID token 只在目前程序記憶體保留最多 30 分鐘，且受 Google 到期時間及 30 秒安全餘裕限制。單調時鐘避免系統時間回撥延長期限；重試不續期，不保存至磁碟／Keychain 或診斷紀錄。到期、登入成功、登出、取消、切換帳號及程序結束時釋放；原 Firebase 登入狀態的保存方式不變。
 
