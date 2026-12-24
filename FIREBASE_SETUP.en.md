@@ -22,7 +22,7 @@ If the app says that this cloud sync service is unavailable to your Google accou
 
 For your own service, Firebase Authentication → Settings → User actions → Enable create can be disabled to prevent new accounts from joining. Keep the Google provider enabled for existing users. This does not cap existing users' usage or replace Firestore Security Rules. Verify existing sign-in, session recovery after restarting, sync, and rejection of new accounts. Do not disable the Google provider or enforce an incompatible App Check configuration as a shortcut.
 
-The optional `Config/Local/CloudSyncServiceNotice.txt` contains a plain-text service notice. When building an app with cloud configuration outside Update Lab, the build script embeds it as `MyTermCloudSyncServiceNotice`, displayed in the Account & Sync sign-in section. Without the file, no hosted-service notice is shown. Self-hosters may omit it or write their own notice. It grants no backend permissions and must not contain credentials or private data.
+Cloud-configured builds outside Update Lab embed the optional `Config/Local/CloudSyncServiceNotice.txt` as `MyTermCloudSyncServiceNotice`. Self-hosters can omit the file. Never put credentials or private data in it. Account & Sync omits this text and still reports sign-in errors when Firebase denies access.
 
 ## Architecture and security boundaries
 

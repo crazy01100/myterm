@@ -13,6 +13,8 @@ struct RDPProfile: Identifiable, Codable, Hashable, Sendable {
     var displayName: String { name.isEmpty ? hostname : name }
     var endpoint: String { hostname.contains(":") ? "[\(hostname)]:\(port)" : "\(hostname):\(port)" }
     var detail: String { account.isEmpty ? endpoint : "\(account) · \(endpoint)" }
+    var searchKeywords: String { "RDP 遠端桌面 \(hostname) \(account)" }
+
     func request(display: RDPConnectionRequest.Display = .client) throws -> RDPConnectionRequest {
         try .init(host: hostname, port: String(port), account: account, display: display)
     }

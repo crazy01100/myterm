@@ -70,7 +70,13 @@ A checkout without `Config/Local/` does not inherit maintainer cloud settings an
 
 History cleanup changes commit/tag identifiers and can affect PR diffs and signed feed source bindings. Do not rewrite history or replace signed assets merely to hide paths, public keys, or ordinary identifiers. Removing truly sensitive material requires a separate review of historical references and the update chain.
 
-## RDP development checks
+## Interface text
+
+Keep new screens focused on essential labels, controls, data and current status. Put tutorials and background information in the user documentation. Avoid permanent captions under controls and extra pop-ups. Preserve input prompts, accessibility labels, actionable errors, recovery options and warnings needed to make a decision. Check each state for empty rows, stray icons and unnecessary separators.
+
+## Host editor and RDP development checks
+
+The isolated suite includes `SelfTests/HostEditorTests.swift` and `SelfTests/QuickActionTests.swift`. In Dev, switch between SSH and RDP. Check the window and shared field positions, separate default and custom ports, usernames, clearing of unsaved passwords and fixed protocols for saved cards. Searching for Windows should return an RDP card only if a searchable field contains that word.
 
 Use an isolated Dev build. Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration. RDP uses Microsoft Windows App on macOS regardless of the application filename. Run scripts/run-rdp-handoff-tests.sh and scripts/run-rdp-profile-tests.sh with synthetic data. Add --inspect-client to the former to check Microsoft signing and document support in a logged-in desktop session without opening a connection. Both offline suites run in the isolated regression workflow.
 
@@ -444,7 +450,7 @@ The selected path applies only to the command and its children. No global PATH o
 
 ## Build-time sync service notices
 
-Developer-hosted sync is closed to new users; existing users retain sync and source builds still support your own cloud service. `Config/Local/CloudSyncServiceNotice.txt` can describe a distributor’s service; it is embedded as `MyTermCloudSyncServiceNotice` only for cloud-configured builds outside Update Lab. Keep the file out of Git; it is not backend authorization. Rebuild to change the notice; older apps do not receive new text automatically. See [Firebase setup](FIREBASE_SETUP.en.md) for setup and verification.
+Developer-hosted sync is closed to new users. Existing users retain sync, and source builds support self-hosting. Cloud-configured builds outside Update Lab can embed the local `Config/Local/CloudSyncServiceNotice.txt` as `MyTermCloudSyncServiceNotice`. Keep the file out of Git. Settings shows actual sign-in and sync status and omits the embedded notice. Firebase controls admission. See [Firebase setup](FIREBASE_SETUP.en.md) for verification.
 
 Sign-in response tests live in `SelfTests/GoogleFirebaseAuthResponseTests.swift` and run through `scripts/run-tests.sh` as part of the isolated regression suite. An ephemeral URLSession with URLProtocol intercepts every request to test sign-in failures inside successful HTTP responses, missing fields, privacy boundaries, and normal sign-in, without production cloud access or real credentials.
 

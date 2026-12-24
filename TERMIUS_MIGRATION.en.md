@@ -43,7 +43,7 @@ The JSON `summary` reports counts for groups, hosts, missing usernames, private-
 
 ## Import into MyTerm
 
-1. Choose Data → Import Host Data, or Settings → Import & Export, in MyTerm's Chinese interface.
+1. Choose Data → Import Host Data or Settings → Import & Export → Choose Import File. MyTerm automatically recognizes the converted JSON without a separate Termius option.
 2. Select the generated `termius-hosts.json`.
 3. Review the groups, hosts, duplicates, and invalid entries. To validate a small sample first, switch to custom selection and choose only a few hosts.
 4. Confirm to apply the data. MyTerm first backs up the current host inventory locally.

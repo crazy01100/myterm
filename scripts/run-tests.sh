@@ -36,6 +36,15 @@ zsh "$project_dir/scripts/run-ssh-pq-tests.sh"
 zsh "$project_dir/scripts/run-protected-credentials-tests.sh"
 zsh "$project_dir/scripts/run-rdp-handoff-tests.sh"
 zsh "$project_dir/scripts/run-rdp-profile-tests.sh"
+myterm_swiftc -swift-version 5 -parse-as-library \
+    Sources/MySSHClient/Models/HostProfile.swift \
+    Sources/MySSHClient/Models/RDPConnectionRequest.swift \
+    Sources/MySSHClient/Models/RDPProfile.swift \
+    Sources/MySSHClient/Models/HostEditorDraft.swift \
+    SelfTests/HostEditorTests.swift \
+    -o "$test_dir/HostEditorTests"
+"$test_dir/HostEditorTests"
+
 myterm_swiftc -D MYTERM_SELF_TESTS \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Models/QuickSSHRequest.swift \
@@ -85,6 +94,8 @@ myterm_swiftc -swift-version 5 -parse-as-library \
     Sources/MySSHClient/Models/TerminalSessionState.swift \
     Sources/MySSHClient/Models/TerminalSessionPresentation.swift \
     Sources/MySSHClient/Models/QuickAction.swift \
+    Sources/MySSHClient/Models/RDPConnectionRequest.swift \
+    Sources/MySSHClient/Models/RDPProfile.swift \
     Sources/MySSHClient/Models/QuickSSHRequest.swift \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Services/AppShortcutStore.swift \

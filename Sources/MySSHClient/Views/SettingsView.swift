@@ -292,18 +292,7 @@ struct SettingsView: View {
         Form {
             Section("目前狀態") {
                 Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(syncSettingsStore.metadataSyncEnabled ? "跨裝置同步已啟用" : "純本機模式")
-                        Text(syncSettingsStore.metadataSyncEnabled
-                            ? "主機、群組與已儲存密碼會先在這台 Mac 加密，再同步至雲端。"
-                            : "不需要帳號；主機資料與加密保管庫密碼都不會離開這台 Mac。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(appBuildDescription)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                            .textSelection(.enabled)
-                    }
+                    Text(syncSettingsStore.metadataSyncEnabled ? "跨裝置同步已啟用" : "純本機模式")
                 } icon: {
                     Image(systemName: syncSettingsStore.metadataSyncEnabled
                         ? "checkmark.icloud.fill"
@@ -313,11 +302,6 @@ struct SettingsView: View {
             }
 
             Section("Google 帳號") {
-                if let notice = cloudAccountStore.cloudSyncServiceNotice {
-                    Text(notice)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
                 cloudAccountView
                 Link("自行架設雲端同步指南", destination: URL(string: "https://github.com/crazy01100/myterm/blob/main/FIREBASE_SETUP.md")!)
                     .font(.caption)
@@ -379,9 +363,6 @@ struct SettingsView: View {
                     automaticSyncCoordinator.request(.manual)
                 }
                 .disabled(!syncSettingsStore.metadataSyncEnabled)
-                Label("同步採端對端加密；雲端同步服務無法看到主機名稱、IP、帳號、裝置名稱、連線紀錄、常用指令、遠端目錄書籤、備註或密碼。本機目錄書籤、私鑰檔案與 known_hosts 不會同步。", systemImage: "lock.shield")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("同步功能除錯") {
@@ -390,27 +371,15 @@ struct SettingsView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(SyncDiagnosticsJournal.shared.copyableSummary(), forType: .string)
                     }
-                    Text("執行記錄只保留本機 7 天的同步階段與錯誤代碼，不包含主機、帳號、密碼或終端內容。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                     Button {
                         showingSyncDiagnostics = true
                     } label: {
                         Label("執行同步功能檢測…", systemImage: "stethoscope")
                     }
-                    Text("此檢測檢查登入、保管庫及主機／密碼同步；Logs 與自動排程問題請參考同步執行記錄。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 } label: {
                     Button("診斷資訊") { showingSyncDiagnosticsDetails.toggle() }
                         .buttonStyle(.plain)
                 }
-            }
-
-            Section {
-                Text("登入不等於啟用同步。只有完成同步密語驗證、加密保管庫、首次合併與回讀驗證後，跨裝置同步開關才會正式打開。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .scrollContentBackground(.hidden)
@@ -420,15 +389,6 @@ struct SettingsView: View {
             await cloudAccountStore.restoreIfPossible()
             vaultSetupStore.prepareForAutomaticSync(account: cloudAccountStore.state.signedInAccount)
         }
-    }
-
-    private var appBuildDescription: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "開發版"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "未知"
-        if let date = Bundle.main.object(forInfoDictionaryKey: "MyTermBuildDate") as? String {
-            return "MyTerm \(version) · Build \(build) · \(date)"
-        }
-        return "MyTerm \(version) · Build \(build)"
     }
 
     private var lastSyncDescription: String {
@@ -975,18 +935,12 @@ struct SettingsView: View {
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("純本機功能不受影響；設定完成前不會連線到雲端同步服務。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
         case .signedOut:
             Label("尚未登入", systemImage: "person.crop.circle")
             Button("使用 Google 帳號登入") {
                 cloudAccountStore.signIn()
             }
-            Text("登入只建立同步身分，不會自動上傳主機或密碼。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
         case .restoring:
             HStack(spacing: 10) {
@@ -1016,11 +970,6 @@ struct SettingsView: View {
                 Image(systemName: "person.crop.circle.badge.checkmark")
                     .foregroundStyle(.green)
             }
-            Text(syncSettingsStore.metadataSyncEnabled
-                ? "登入完成；主機、群組、密碼、已結束連線紀錄、常用指令與遠端書籤同步已啟用。"
-                : "登入完成；尚未啟用跨裝置同步。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Button("登出這台 Mac") { cloudAccountStore.signOut() }
 
         case .failed(let message):
@@ -1054,16 +1003,9 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.menu)
-
-                Text("主題會套用到主機庫、設定與所有本機／SSH 終端機分頁。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Section("終端訊息") {
                 Toggle("訊息等級標籤分色", isOn: $messageHighlightEnabled)
-                Text("依行首的 [資訊]、[警告]、[合格]、[成功] 等標籤分色，只改標籤、不改複製文字。全螢幕終端程式及自訂底色不套用；關閉後保留原本 ANSI 配色。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .scrollContentBackground(.hidden)
@@ -1073,24 +1015,10 @@ struct SettingsView: View {
 
     private var shortcutsView: some View {
         Form {
-            Section {
-                Label("快捷鍵只會在 MyTerm 主視窗內生效，不會建立系統全域熱鍵。", systemImage: "macwindow")
-                Label("填入密碼會直接從本機加密保管庫送至目前分頁，不會使用剪貼簿。", systemImage: "lock.shield")
-            }
-
             ForEach(AppShortcutCategory.allCases) { category in
-                Section {
+                Section(category.title) {
                     ForEach(AppShortcutAction.allCases.filter { $0.category == category }) { action in
                         shortcutRow(action)
-                    }
-                } header: {
-                    Text(category.title)
-                } footer: {
-                    if category == .terminal {
-                        Text("字體縮放只調整目前操作的終端窗格（10～32 點），還原為 14 點。預設放大也接受 ⌘＝；數字鍵盤的 ⌘＋、⌘－、⌘0 亦可使用。重新設定或停用動作後，原預設別名不再生效。")
-                    }
-                    if category == .session {
-                        Text("快速操作預設為 ⌘K。若升級前已將 ⌘K 指派給其他功能，會保留原設定；可在這裡另行設定。停用快捷鍵後仍可由「顯示方式」選單開啟。")
                     }
                 }
             }
@@ -1099,8 +1027,6 @@ struct SettingsView: View {
                 Button("恢復全部預設快捷鍵") {
                     shortcutStore.resetAll()
                 }
-            } footer: {
-                Text("點擊快捷鍵即可錄製新的組合；按 Delete 可停用。重複與必要的 macOS 快捷鍵會被阻止。")
             }
         }
         .scrollContentBackground(.hidden)
@@ -1140,33 +1066,10 @@ struct SettingsView: View {
     private var dataTransferView: some View {
         Form {
             Section("支援格式") {
-                formatRow(
-                    title: "MyTerm JSON",
-                    detail: "匯入與匯出 SSH 主機、群組、平台及演算法設定，不含 RDP 主機。",
-                    symbol: "checkmark.circle.fill",
-                    color: .green
-                )
-                formatRow(
-                    title: "Termius 主機資料 JSON",
-                    detail: "可匯入 MyTerm 匯出工具產生的 myterm-termius-host-export-v1 檔案。",
-                    symbol: "checkmark.circle.fill",
-                    color: .green
-                )
-                formatRow(
-                    title: "CSV／Termius Vault 原始檔",
-                    detail: "不支援直接匯入。CSV 僅供人工檢視，避免欄位與階層資訊遺失。",
-                    symbol: "xmark.circle.fill",
-                    color: .secondary
-                )
+                formatRow("MyTerm JSON", supported: true)
+                formatRow("CSV／Termius Vault 原始檔", supported: false)
             }
-
-            Section("安全範圍") {
-                Label("不匯入或匯出密碼、Passphrase、Token 與私鑰內容", systemImage: "lock.shield")
-                Label("不匯出本機私鑰路徑；私鑰型主機會改用 SSH Agent／SSH Config", systemImage: "key.slash")
-                Text("JSON 是未加密的主機中繼資料，仍可能包含 IP、使用者名稱與備註；請像一般設定備份一樣妥善保存。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            .accessibilityElement(children: .contain)
 
             Section("資料搬遷") {
                 HStack(spacing: 12) {
@@ -1185,10 +1088,6 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                 }
 
-                Text("匯入前會先顯示預覽與重複資料數量；確認匯入時，MyTerm 會先在本機建立目前資料的備份。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 if let statusMessage {
                     Label(statusMessage, systemImage: "checkmark.circle.fill")
                         .font(.callout)
@@ -1202,18 +1101,16 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    private func formatRow(title: String, detail: String, symbol: String, color: Color) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol)
-                .foregroundStyle(color)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private func formatRow(_ title: String, supported: Bool) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: supported ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(supported ? Color.green : Color.secondary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(supported ? "支援" : "不支援")
     }
 
     private func handleRequestedAction() {

@@ -76,11 +76,8 @@ struct ContentView: View {
     private var workspaceWithEditors: some View {
         workspaceWithToolbar
         .sheet(item: $hostEditorRequest) { request in
-            if let profile = request.profile {
-                HostEditorView(profile: profile, defaultGroupID: request.defaultGroupID)
-            } else {
-                NewConnectionEditor(groupID: request.defaultGroupID, rdp: request.preferRDP)
-            }
+            HostEditorView(profile: request.profile, defaultGroupID: request.defaultGroupID,
+                           preferRDP: request.preferRDP)
         }
         .modifier(RDPConnectionPresentation(flow: rdpFlow))
         .onChange(of: rdpStore.partition) { _, _ in quickActions.refresh() }
@@ -838,7 +835,7 @@ struct ContentView: View {
             return QuickActionItem(id: .rdp(p.id, generation: item.generation, version: item.version),
                 section: .hosts, title: p.displayName,
                 detail: p.detail + " · " + (p.groupID.map { hostStore.groupPath(for: $0) } ?? "未分類"),
-                hint: "RDP", symbol: "desktopcomputer", keywords: "rdp windows 遠端桌面 \(p.hostname) \(p.account)")
+                hint: "RDP", symbol: "desktopcomputer", keywords: p.searchKeywords)
         }
         return openItems + hosts + desktops + QuickActionItem.operations
     }

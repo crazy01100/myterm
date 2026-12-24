@@ -33,9 +33,18 @@ struct QuickActionTests {
         let duplicate = QuickActionItem(id: .host(hostID), section: .hosts, title: "Web", detail: "192.0.2.10", hint: "連線", symbol: "server.rack", keywords: "", hostID: hostID)
         let other = QuickActionItem(id: .host(otherID), section: .hosts, title: "Web", detail: "admin@192.0.2.11", hint: "連線", symbol: "server.rack", keywords: "測試 / 網頁", hostID: otherID)
         let inventory = [session, duplicate, other] + QuickActionItem.operations
+        let profile = RDPProfile(name: "Web", hostname: "lab.invalid", account: "admin@example.invalid")
         let desktop = QuickActionItem(id: .rdp(hostID, generation: UUID(), version: UUID()), section: .hosts,
             title: "Web", detail: "admin@example.invalid · lab.invalid:3389", hint: "RDP",
-            symbol: "desktopcomputer", keywords: "rdp windows")
+            symbol: "desktopcomputer", keywords: profile.searchKeywords)
+        check(QuickActionSearch.results([desktop], query: "Windows").isEmpty, "RDP does not imply Windows")
+        check(QuickActionSearch.results([desktop], query: "遠端桌面").first?.id == desktop.id,
+              "RDP matches generic remote desktop search")
+        let named = QuickActionItem(id: desktop.id, section: .hosts, title: "Windows Lab",
+                                    detail: desktop.detail, hint: desktop.hint, symbol: desktop.symbol,
+                                    keywords: profile.searchKeywords)
+        check(QuickActionSearch.results([named], query: "windows").first?.id == named.id,
+              "explicit Windows names remain searchable")
         check(QuickActionSearch.results(inventory + [desktop], query: "rdp web").map(\.id) == [desktop.id],
               "RDP is not deduplicated against an SSH session with the same UUID")
         check(QuickActionSearch.results([desktop], query: "admin@example.invalid").first?.id == desktop.id,

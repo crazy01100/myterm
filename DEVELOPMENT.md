@@ -70,7 +70,13 @@ Firebase、OAuth、Cloudflare、Sparkle 私鑰與 code-signing 私鑰都不是�
 
 Git 歷史清理會改變 commit／tag 的識別，並可能影響 PR 差異與簽署 feed 的來源綁定；不得為了遮蔽路徑、公開公鑰或一般識別資訊直接重寫歷史或替換已簽署資產。需要清理真正敏感內容時，另行審查歷史引用與更新鏈。
 
-## RDP 開發驗證
+## 介面文字原則
+
+新增功能時，畫面預設只顯示必要標籤、操作、實際資料與狀態。將教學、設定原理與固定說明寫在使用文件，避免在控制項下方加入常駐說明或另開提示視窗。保留輸入提示、輔助使用標籤、錯誤與復原操作，以及使用者做決定時需要的確認和風險警告。驗收時檢查各種操作狀態，避免空列、孤立圖示與多餘分隔線。
+
+## 主機表單與 RDP 開發驗證
+
+主機草稿及搜尋回歸分別見 `SelfTests/HostEditorTests.swift` 與 `SelfTests/QuickActionTests.swift`，已納入既有隔離測試。Dev 驗收時來回切換 SSH、RDP，核對視窗與共用欄位的位置、各自預設及自訂埠號、帳號、切換後的密碼清除與已存卡片的協定鎖定。搜尋 Windows 時，僅實際可搜尋欄位包含該字的 RDP 卡片應出現。
 
 日常本機驗證使用隔離 Dev。設定 MYTERM_DEV_LOCAL_ONLY=1 可省略雲端設定。RDP 連線使用 Microsoft Windows App 的 macOS 版本，不依賴其檔名。用合成資料執行 scripts/run-rdp-handoff-tests.sh 及 scripts/run-rdp-profile-tests.sh。前者加 --inspect-client 可在已登入的桌面核對 Microsoft 簽章與所支援的檔案格式，不開啟連線。兩組離線測試均納入完整隔離回歸。
 
@@ -444,7 +450,7 @@ Apple Silicon 首次設定時先準備下方說明的隔離 Python 基底，再�
 
 ## 建置時的同步服務說明
 
-開發者代管的同步服務暫不開放新使用者，既有使用者保留同步功能；公開來源仍支援使用自己的雲端服務。`Config/Local/CloudSyncServiceNotice.txt` 可加入該發行者的服務說明，僅在已配置雲端且非 Update Lab 的建置嵌入 `MyTermCloudSyncServiceNotice`；不放入 Git，也不作為後端權限判斷。修改說明須重建 App 才會顯示，舊版不會自動取得新文字。操作與驗收見 [Firebase 設定](FIREBASE_SETUP.md)。
+開發者代管的同步服務暫不開放新使用者。既有使用者可繼續同步，原始碼建置仍支援自行架設。含雲端設定且非 Update Lab 的建置可將本機 `Config/Local/CloudSyncServiceNotice.txt` 嵌入 `MyTermCloudSyncServiceNotice`。此檔不加入 Git。設定頁只顯示實際登入與同步狀態，不顯示這段說明。後端權限仍由 Firebase 判斷。操作與驗收見 [Firebase 設定](FIREBASE_SETUP.md)。
 
 登入回應測試位於 `SelfTests/GoogleFirebaseAuthResponseTests.swift`，由 `scripts/run-tests.sh` 納入完整隔離回歸。測試以不落盤的 URLSession 與 URLProtocol 攔截所有請求，驗證 HTTP 成功內的登入失敗、缺失欄位、隱私邊界及正常登入，不連正式雲端或使用真實憑證。
 

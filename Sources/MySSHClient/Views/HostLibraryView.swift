@@ -127,7 +127,7 @@ struct HostLibraryView: View {
             let p = item.profile
             if let ids, p.groupID.map(ids.contains) != true { return false }
             if selection == .ungrouped && p.groupID != nil { return false }
-            return searchText.isEmpty || [p.displayName, p.detail, groupPath(p), "RDP", "Windows"]
+            return searchText.isEmpty || [p.displayName, p.detail, groupPath(p), p.searchKeywords]
                 .contains { $0.localizedCaseInsensitiveContains(searchText) }
         }.sorted {
             let a = $0.profile, b = $1.profile
@@ -195,7 +195,7 @@ struct HostLibraryView: View {
             }
         }
         .tint(AppVisualTheme.accent)
-        .sheet(item: $editingRDP) { RDPHostEditor(original: $0) }
+        .sheet(item: $editingRDP) { HostEditorView(editing: $0) }
         .sheet(isPresented: $reviewing) { RDPReviewView(generation: rdp.generation) }
         .onChange(of: rdp.generation) { _, _ in
             selectedRDP = nil
