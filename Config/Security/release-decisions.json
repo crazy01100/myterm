@@ -256,13 +256,13 @@
     "scripts/security-toolchain-inventory.py": "ebfcf9ab7acad29f9f6d482d62c0a06b0599628a9c701013b9c3b564ac5957b3",
     "scripts/dependency-inventory.py": "c9fe24f1c186e31f5d8b41878a0734e8ed6094a446a3bba4f6a625da97ee4a03",
     "scripts/swift-build-common.sh": "401c06c5f1e23e5747435a5a367e456188923ebca3026e5d3ac9ee21d49641bb",
-    "Config/Security/rdp-sources.json": "5889411f8f5527d7ac436d90d4d37b2741692481986b2931bf1b618e4781b74a",
+    "Config/Security/rdp-sources.json": "31b8d077d151a4fce924694a7281a35aec3a6f628bf9e5dc5d0293d6c4c93749",
     "Config/Security/toolchain-inventory.json": "20b45e64e729dda63a77dc95815342ea10d7d951edce04875a62cadec5e34209",
     "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
     "Config/Security/usage-applicability.json": "8f1a87be4d42f95accd0683a8ff1130985d5ec99f7e4b2f7cfd442bc764a65a2",
     "Config/Security/applicability/project-usage.json": "3b0640edae7c3060bc9c0e08f3717967d8550b223f3dad958d9dd87ad77b91a5",
     "scripts/security-native-applicability.py": "ba73ce35aca392f4cec05067051da813f4774f6797cf6405530b42331dfdc9b6",
-    "Config/Security/native-applicability.json": "0a208a6c7d33e095becb5b3cbb4e9ff0f35e8324f05687bbfdac80926d583ee0",
+    "Config/Security/native-applicability.json": "7b4d6ea34329e3a3a74845a51a884d5a54c65a6e3b926ecf066c549d46353350",
     "scripts/security-app-licenses.py": "aa3f6a0ea49fa4c3669037366ef3edbe2230349565dbbeb44952e3e980949f11",
     "Config/Security/app-licenses.json": "f2f5dda9a06de48ed3e785481e1a5de8d97b779d2920cb562205952507a7c14b",
     "scripts/project-gh.sh": "2829055f6df1a632170f87009b7d3e77235426f032e77e045bcf516f93664778",
@@ -284,7 +284,7 @@
         "python-runtime/cpython",
         "security-tools/cpython"
       ],
-      "consumersSHA256": "54ad39eaa63ff228f00662a131c8c99f0e7144e06c8ce16c35bac630e0e6dc8d",
+      "consumersSHA256": "7cc5af4c6017e1554671b419eb727c2c409614ddac46a68e76b7157765c2b60b",
       "stdlibSHA256": {
         "ssl.py": [
           "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",

@@ -1,12 +1,76 @@
 """Native desktop evidence tests. No downloads, credentials or active network peers."""
 import copy
 import datetime as dt
+import os
 from pathlib import Path
+import runpy
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from rdp_fixture import copy_sources, native, with_rdp
+
+
+class AppleToolTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.dev = self.root / 'Developer'
+        self.sdk = self.dev / 'SDKs/MacOSX.sdk'
+        self.sdk.mkdir(parents=True)
+        self.bin = self.dev / 'usr/bin'
+        self.bin.mkdir(parents=True)
+        self.paths = {}
+        for name in ('clang', 'make', 'ar', 'libtool'):
+            path = self.bin / name
+            path.touch(mode=0o700)
+            self.paths[name] = path
+        for name, target in [('clang++', 'clang'), ('ranlib', 'libtool')]:
+            self.paths[name] = self.bin / name
+            self.paths[name].symlink_to(target)
+        self.locate = runpy.run_path(str(native.ROOT/'Native/RDP/build.py'))['apple_tools']
+
+    def lookup(self, command, *, text, env):
+        if command == ['/usr/bin/xcode-select', '-p']:
+            self.assertEqual(env, {'PATH': '/usr/bin:/bin'})
+            return str(self.dev)
+        self.assertEqual(command[:3], ['/usr/bin/xcrun', '--sdk', 'macosx'])
+        self.assertEqual(env, {'PATH': '/usr/bin:/bin', 'DEVELOPER_DIR': str(self.dev)})
+        if command[3:] == ['--show-sdk-path']:
+            return str(self.sdk)
+        self.assertEqual(command[3], '--find')
+        return str(self.paths[command[4]])
+
+    def test_command_line_tools_and_separate_xcode_make(self):
+        with patch.dict(os.environ, PATH='/untrusted', MAKE='/wrong', DEVELOPER_DIR='/wrong'), \
+             patch.object(subprocess, 'check_output', side_effect=self.lookup):
+            for split in (False, True):
+                if split:
+                    toolchain = self.dev / 'Toolchains/XcodeDefault.xctoolchain/usr/bin'
+                    toolchain.mkdir(parents=True)
+                    for name in ('clang', 'clang++', 'ar', 'ranlib', 'libtool'):
+                        self.paths[name] = self.paths[name].rename(toolchain / name)
+                sdk, tools = self.locate()
+                self.assertEqual(sdk, self.sdk)
+                names = dict(CC='clang', CXX='clang++', MAKE='make', AR='ar', RANLIB='ranlib')
+                self.assertEqual(tools, {key: str(self.paths[name]) for key, name in names.items()})
+
+    def test_missing_non_executable_or_redirected_tool_stops_build(self):
+        path = self.paths['make']
+        with patch.object(subprocess, 'check_output', side_effect=self.lookup):
+            path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, 'invalid developer tool'):
+                self.locate()
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                self.locate()
+            other = self.root / 'make'
+            other.touch(mode=0o700)
+            path.symlink_to(other)
+            with self.assertRaisesRegex(ValueError, 'outside selected'):
+                self.locate()
 
 
 class DesktopTests(unittest.TestCase):
