@@ -103,8 +103,38 @@ def output(work, name):
     return regular(resolved)
 
 
+def apple_tools():
+    """Use one selected developer directory, independent of caller PATH and tool overrides."""
+    env = {'PATH': '/usr/bin:/bin'}
+    developer = Path(subprocess.check_output(['/usr/bin/xcode-select', '-p'], text=True, env=env).strip())
+    require(developer.is_absolute() and developer.is_dir(), 'invalid developer directory')
+    developer = developer.resolve(strict=True)
+    env = dict(env, DEVELOPER_DIR=str(developer))
+
+    def locate(*args):
+        command = ['/usr/bin/xcrun', '--sdk', 'macosx', *args]
+        path = Path(subprocess.check_output(command, text=True, env=env).strip())
+        require(path.is_relative_to(developer) and '..' not in path.parts and ':' not in str(path)
+                and path.resolve(strict=True).is_relative_to(developer),
+                f'outside selected developer directory: {args[-1]}')
+        return path
+
+    sdk = locate('--show-sdk-path')
+    require(sdk.is_dir(), 'missing macOS SDK')
+    tools = {}
+    for key, name in [('CC', 'clang'), ('CXX', 'clang++'), ('MAKE', 'make'),
+                      ('AR', 'ar'), ('RANLIB', 'ranlib')]:
+        path = locate('--find', name)
+        require(path.name == name and path.is_file() and os.access(path, os.X_OK),
+                f'invalid developer tool: {name}')
+        # Preserve the invocation name, e.g. ranlib can be a link to libtool.
+        tools[key] = str(path)
+    return sdk, tools
+
+
 def compile_client(label):
     require(re.fullmatch('[a-z][a-z0-9-]{0,31}', label) and label != 'cache', 'unsafe build name')
+    sdk, tools = apple_tools()
     archives()
     snapshot = inputs()
     work = WORK / label
@@ -125,13 +155,10 @@ def compile_client(label):
     for f in (HERE/'recipe').iterdir():
         shutil.copyfile(regular(f), work/f.name)
     (work/'private-paths.cmake').write_text('add_compile_options("-ffile-prefix-map=\x24{CMAKE_CURRENT_LIST_DIR}=.")\n')
-    sdk = subprocess.check_output(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-path'],
-                                  text=True,env={'PATH':'/usr/bin:/bin'}).strip()
-    tools = Path(subprocess.check_output(['/usr/bin/xcrun','--find','clang'],text=True).strip()).parent
     env = dict(HOME=str(work/'home'), TMPDIR=str(work/'tmp'), CLANG_MODULE_CACHE_PATH=str(work/'tmp/modules'),
-               LANG='C', LC_ALL='C', PATH=str(tools)+':/usr/bin:/bin:/usr/sbin:/sbin', SDKROOT=sdk,
-               CC=str(tools/'clang'), CXX=str(tools/'clang++'), MACOSX_DEPLOYMENT_TARGET=LOCK['minimum'],
-               ZERO_AR_DATE='1', SOURCE_DATE_EPOCH='1704067200', TZ='UTC')
+               LANG='C', LC_ALL='C', PATH=str(Path(tools['CC']).parent)+':/usr/bin:/bin:/usr/sbin:/sbin',
+               SDKROOT=str(sdk), MACOSX_DEPLOYMENT_TARGET=LOCK['minimum'],
+               ZERO_AR_DATE='1', SOURCE_DATE_EPOCH='1704067200', TZ='UTC', **tools)
     print('Verified archives, font, CMake and 26 direct patches. Starting offline build.',flush=True)
     subprocess.run(['/usr/bin/sandbox-exec','-D','WORK='+str(work),'-D','TOOLS='+str(work/'tools'),
                     '-f',work/'offline.sb','/bin/bash',

@@ -1,7 +1,7 @@
 {
   "files": {
     "MyTerm-Changes.txt": "67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019",
-    "build.py": "7a1503ac34cdcf3461b7ec7ae7f91f934415103e6a45b99567c1c623260c773d",
+    "build.py": "c1c8b872340a013faa9dc316447e784f47dd704480457ba77e5f77efd4392d5e",
     "guest.sb": "5c1cb107a046dcaa8e66db66ca00db76406922a40afa319ed60e9232c4e45117",
     "manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
     "package.py": "aad307372ba0eb044c0aef2d105fc6b087be7c0a63ff2cd43a935e6257b41713",
@@ -33,9 +33,9 @@
     "patches/session/sdl_context.cpp.patch": "dba7983f156413676cc5af950b4691f3dc595f3a6d306e77946503219318032d",
     "patches.json": "75705915381e036bbbbbf354a904a1caba8dae54e901bf878310a8b49911229d",
     "recipe/build.sh": "d4d563add142aab2f52529ca4d1e19de02aeca9dbb0778436cb0a321967a93c6",
-    "recipe/desktop.sh": "96a0cd66abb44b211acfc0c978e25c71bd1b6a6c736127cf2c0750e3c0c21130",
-    "recipe/font.sh": "eab000bb4fb0e9c773cf44aa628cccb960eaf6b784d63409b86b3e5ecf6629db",
+    "recipe/desktop.sh": "906328939da09a2998c71f3566b0a120b6198efa29960c609e605df6ff125d25",
+    "recipe/font.sh": "87c96020c070bbb3da0751ff6d1e5185edebc18a5498601c6741b618ddc6909e",
     "recipe/offline.sb": "d5b10fb8e48b042220b8a471472844578c0b3b9ea72abba81b3061602ed800a6",
-    "recipe/ssl.sh": "e7c2198cef9029ee0325483cbef114b078c8059e7d866de2b69535ed8ca9451a"
+    "recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293"
   }
 }
