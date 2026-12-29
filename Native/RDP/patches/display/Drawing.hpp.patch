@@ -1,0 +1,27 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Drawing.hpp
+@@ -0,0 +1,24 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++#pragma once
++#include <stdexcept>
++namespace drawing {
++inline bool fallback=false, tested=false;
++inline uint64_t frames=0;
++inline bool mode(const char* expected){
++    const char* name=SDL_getenv("LAB_DRAW");
++    return name && !strcmp(name,expected);
++}
++inline SDL_Renderer* open(SDL_Window* w){
++    auto r=fixedDesk::renderer(w,!mode("cpu"),mode("unavailable"));
++    if (r)fprintf(stderr,"P3 renderer %s\n",SDL_GetRendererName(r));
++    return r;
++}
++inline bool retryCPU(SDL_Window* w,SDL_Renderer* r){
++    if (!fixedDesk::metal(r) || fallback) return false;
++    fallback=true;
++    SDL_Event event{};
++    event.type=SDL_EVENT_WINDOW_EXPOSED;
++    event.window.windowID=SDL_GetWindowID(w);
++    return SDL_PushEvent(&event);
++}
++}

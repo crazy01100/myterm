@@ -21,16 +21,17 @@ enum ProtectedCredentialsLiveSource {
         }
     }
 
-    static func bind(_ store: ProtectedCredentialsStore, to hostStore: HostStore) -> [AnyCancellable] {
+    static func bind(_ store: ProtectedCredentialsStore, to hostStore: HostStore, desktop: RDPProfileStore) -> [AnyCancellable] {
         // This app-lifetime observer survives the last credentials view/window.
         if clipboardInventory == nil {
             clipboardInventory = hostStore.$hosts.sink { hosts in clipboard.reconcile(hosts: hosts) }
             clipboardPasswordObserver = NotificationCenter.default.addObserver(
                 forName: .myTermPasswordDidChange, object: nil, queue: .main) { note in
                 guard let id = note.object as? UUID else { return }
-                MainActor.assumeIsolated { clipboard.invalidate(hostID: id) }
+                MainActor.assumeIsolated { clipboard.invalidate(.ssh(id)) }
             }
         }
+        store.bindDesktop(desktop)
         store.setSourceIdentity(currentHost: { [weak hostStore] in hostStore?.profile(id: $0) },
                                 revision: { changes.generation(for: $0) })
         return [

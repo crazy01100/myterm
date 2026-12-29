@@ -8,8 +8,7 @@ struct HostEditorView: View {
     @State private var draft: HostEditorDraft
     @State private var generation: UUID?
     @State private var errorMessage: String?
-    @State private var display = UserDefaults.standard.string(forKey: "rdp.display.v1")
-        .flatMap(RDPConnectionRequest.Display.init(rawValue:)) ?? .client
+    @State private var display = RDPConnectionRequest.Display.preferred
 
     init(profile: HostProfile?, defaultGroupID: UUID? = nil, preferRDP: Bool = false) {
         _draft = State(initialValue: HostEditorDraft(profile: profile, defaultGroupID: defaultGroupID,
@@ -45,7 +44,7 @@ struct HostEditorView: View {
             }
             HStack {
                 if draft.service == .rdp {
-                    Label(desktops.syncEnabled ? "設定將加密同步" : "儲存在這台 Mac",
+                    Label(desktops.syncEnabled ? "設定與已儲存密碼將加密同步" : "儲存在這台 Mac",
                           systemImage: desktops.syncEnabled ? "icloud" : "internaldrive")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -56,8 +55,31 @@ struct HostEditorView: View {
             .padding()
         }
         .frame(width: 580, height: 700)
+        .onDisappear { draft.clearInput() }
         .onAppear { if generation == nil { generation = desktops.generation } }
     }
+
+    #if MYTERM_RDP_P4
+    @ViewBuilder private var rdpPasswordField: some View {
+        let saved = draft.originalRDP.flatMap { try? desktops.current($0) }?.passwordID != nil &&
+            (try? draft.rdpProfile()).map { draft.originalRDP?.profile.sameTarget(as: $0) == true } == true
+        LabeledContent("MyTerm 密碼") {
+            if draft.removeRDPPassword {
+                Text("儲存後移除").foregroundStyle(.secondary)
+                Button("復原") { draft.clearInput() }.buttonStyle(.link)
+            } else {
+                SecureField(saved ? "留空保留原密碼" : "選填", text: $draft.password)
+                    .labelsHidden().multilineTextAlignment(.trailing)
+                if saved {
+                    Button("移除", role: .destructive) {
+                        draft.password = ""
+                        draft.removeRDPPassword = true
+                    }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+    #endif
 
     private var hostFields: some View {
         Section("主機") {
@@ -95,6 +117,11 @@ struct HostEditorView: View {
             }
             TextField("帳號（選填）", text: $draft.account,
                       prompt: Text(draft.service == .ssh ? "預設使用者名稱" : "網域\\帳號 或 帳號@網域"))
+            #if MYTERM_RDP_P4
+            if draft.service == .rdp && draft.hasDefaultUsername && RDPHostOptions.usesSettings {
+                rdpPasswordField
+            }
+            #endif
             Picker("群組", selection: $draft.groupID) {
                 Text("未分類").tag(Optional<UUID>.none)
                 if let id = draft.groupID, store.group(id: id) == nil {
@@ -118,8 +145,12 @@ struct HostEditorView: View {
                 try store.save(draft.sshProfile(), password: draft.newSSHPassword)
             case .rdp:
                 guard let generation else { throw RDPStoreError.changed }
-                try desktops.save(draft.rdpProfile(), replacing: draft.originalRDP, generation: generation)
-                UserDefaults.standard.set(display.rawValue, forKey: "rdp.display.v1")
+                try desktops.save(draft.rdpProfile(), replacing: draft.originalRDP, generation: generation,
+                                  password: draft.newRDPPassword, removePassword: draft.removeRDPPassword)
+                // Only the Windows-only editor owns a display preference.
+                if !RDPHostOptions.usesSettings {
+                    UserDefaults.standard.set(display.rawValue, forKey: RDPConnectionRequest.Display.preferenceKey)
+                }
             }
             dismiss()
         } catch {

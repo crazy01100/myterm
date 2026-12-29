@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -42,17 +43,61 @@ enum CloudSessionKeychainStore {
               !defaults.bool(forKey: isolatedChannelResetKey) else {
             return false
         }
-        _ = try deleteRefreshToken(projectID: projectID)
+        _ = try deleteRefreshToken(projectID: projectID, defaults: defaults)
         defaults.set(true, forKey: isolatedChannelResetKey)
         return true
     }
 
-    static func saveRefreshToken(_ token: String, projectID: String) throws {
-        try LocalSecretVaultStore.save(
-            Data(token.utf8),
-            service: service,
-            account: projectID
-        )
+    // A local-only hint inside the authenticated vault. A token written by an
+    // older build or an interrupted rotation cannot select a different owner.
+    private static let bindingService = "tw.local.MySSHClient.rdp-offline.v1"
+    private struct Binding: Codable {
+        let scope: String
+        let tokenDigest: Data
+    }
+
+    private static func blockedKey(_ projectID: String) -> String {
+        "cloudSession.rdpOfflineBlocked.v1." + projectID
+    }
+
+    static func offlineRDPScope(projectID: String, legacyImportPolicy: CloudSessionLegacyImportPolicy,
+                                defaults: UserDefaults = .standard) -> String? {
+        // Never import legacy credentials or bypass the isolated-channel reset at startup.
+        guard legacyImportPolicy.allowsProductionLegacyItem || defaults.bool(forKey: isolatedChannelResetKey),
+              !defaults.bool(forKey: blockedKey(projectID)),
+              var pair = try? LocalSecretVaultStore.existingPair(
+                service: service, companionService: bindingService, account: projectID) else { return nil }
+        defer { pair.0.resetBytes(in: pair.0.indices) }
+        guard !pair.0.isEmpty,
+              let binding = try? JSONDecoder().decode(Binding.self, from: pair.1),
+              binding.scope.utf8.count == 64, binding.scope.allSatisfy({ $0.isHexDigit }),
+              Data(SHA256.hash(data: pair.0)) == binding.tokenDigest else { return nil }
+        return binding.scope
+    }
+
+    static func invalidateOfflineRDP(projectID: String, defaults: UserDefaults = .standard) {
+        // Defaults can only veto access. A failed vault write must fail closed on relaunch.
+        defaults.set(true, forKey: blockedKey(projectID))
+        _ = try? LocalSecretVaultStore.delete(service: bindingService, account: projectID)
+    }
+
+    static func saveRefreshToken(_ token: String, projectID: String, rdpScope: String? = nil,
+                                 defaults: UserDefaults = .standard) throws {
+        var bytes = Data(token.utf8)
+        defer { bytes.resetBytes(in: bytes.indices) }
+        guard !bytes.isEmpty else { throw KeychainStoreError.invalidData }
+        guard let rdpScope else {
+            invalidateOfflineRDP(projectID: projectID, defaults: defaults)
+            try LocalSecretVaultStore.save(bytes, service: service, account: projectID)
+            return
+        }
+        guard rdpScope.utf8.count == 64, rdpScope.allSatisfy({ $0.isHexDigit }) else {
+            throw KeychainStoreError.invalidData
+        }
+        let binding = Binding(scope: rdpScope, tokenDigest: Data(SHA256.hash(data: bytes)))
+        try LocalSecretVaultStore.save(bytes, service: service, account: projectID,
+                                      companion: (bindingService, try JSONEncoder().encode(binding)))
+        defaults.removeObject(forKey: blockedKey(projectID))
     }
 
     static func refreshToken(
@@ -93,7 +138,8 @@ enum CloudSessionKeychainStore {
     }
 
     @discardableResult
-    static func deleteRefreshToken(projectID: String) throws -> KeychainDeletionResult {
+    static func deleteRefreshToken(projectID: String, defaults: UserDefaults = .standard) throws -> KeychainDeletionResult {
+        invalidateOfflineRDP(projectID: projectID, defaults: defaults)
         let removedFromVault = try LocalSecretVaultStore.delete(
             service: service,
             account: projectID

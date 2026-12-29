@@ -1,0 +1,49 @@
+--- /dev/null
++++ b/client/SDL/SDL3/dialogs/myterm_account.hpp
+@@ -0,0 +1,46 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++#include "myterm_login.hpp"
++#include <array>
++#include <sys/socket.h>
++
++namespace myterm {
++// An optional, editable label supplied by the verified local parent. Keep it
++// out of FreeRDP settings until the user accepts the authentication dialog.
++class AccountHint {
++    Secret text_;
++public:
++    bool readFrom(int fd) noexcept {
++        text_ = Secret{};
++        std::array<unsigned char, 2> header{};
++        if (recv(fd, header.data(), header.size(), MSG_WAITALL) != 2) return false;
++        const size_t n = size_t(header[0]) * 256 + header[1];
++        if (!n) return true;
++        struct Input {
++            std::array<char, 256> bytes{};
++            ~Input() { erase(bytes.data(), bytes.size()); }
++        } input;
++        if (n > input.bytes.size() ||
++            recv(fd, input.bytes.data(), n, MSG_WAITALL) != static_cast<ssize_t>(n))
++            return false;
++        std::string_view text(input.bytes.data(), n);
++        for (unsigned char c : text) if (c < 32 || c == 127) return false;
++        const auto sep = text.find('\\');
++        if (sep != text.npos && (sep == 0 || sep+1 == n || text.find('\\',sep+1) != text.npos))
++            return false;
++        try { text_.replace(text); }
++        catch (...) { return false; }
++        return true;
++    }
++    void populate(Prompt& prompt) {
++        Secret owned = std::move(text_);
++        const auto text = owned.view();
++        if (text.empty()) return;
++        const auto sep = text.find('\\');
++        prompt.user.assign(sep == text.npos ? text : text.substr(sep+1));
++        prompt.domain.assign(sep == text.npos ? std::string_view{} : text.substr(0,sep));
++        prompt.selected = 1; // Widget advances once. Start at password, all fields remain editable.
++    }
++};
++} // namespace myterm

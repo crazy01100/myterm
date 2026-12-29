@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @MainActor
 protocol SensitivePasteboard: AnyObject {
@@ -42,6 +43,7 @@ final class SensitiveClipboardStore {
     private let now: () -> TimeInterval
     private let schedulesTimer: Bool
     private var lease: Lease?
+    private var desktopObservation: AnyCancellable?
     private var timer: Timer?
     private var notifications: [(NotificationCenter, NSObjectProtocol)] = []
 
@@ -103,12 +105,25 @@ final class SensitiveClipboardStore {
         if now() >= lease.deadline { clearOwnedContent() }
     }
 
-    func invalidate(hostID: UUID) {
-        if lease?.source.hostID == hostID { clearOwnedContent() }
+    func invalidate(_ key: ProtectedCredentialKey) {
+        if lease?.source.key == key { clearOwnedContent() }
+    }
+
+    // Keep watching even if the credentials tab closes before the copy expires.
+    func observeDesktop(_ desktop: RDPProfileStore) {
+        desktopObservation = desktop.credentialSourceDidChange.sink { [weak self, weak desktop] in
+            self?.reconcileDesktop(desktop)
+        }
+        reconcileDesktop(desktop)
+    }
+
+    private func reconcileDesktop(_ desktop: RDPProfileStore?) {
+        guard let source = lease?.source, source.desktop != nil else { return }
+        if desktop?.protectedCredential(source.hostID)?.identity != source { clearOwnedContent() }
     }
 
     func reconcile(hosts: [HostProfile]) {
-        guard let source = lease?.source else { return }
+        guard let source = lease?.source, source.desktop == nil else { return }
         guard let current = hosts.first(where: { $0.id == source.hostID }),
               ProtectedCredentialIdentity(current) == source else { clearOwnedContent(); return }
     }

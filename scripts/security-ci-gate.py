@@ -107,6 +107,13 @@ def required(ctx, *, root=ROOT):
     return any(values)
 
 
+
+def rdp_module():
+    spec=importlib.util.spec_from_file_location('rdp',Path(__file__).with_name('security-rdp.py'))
+    component=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(component)
+    return component
+
 def report_valid(report):
     if (report.get('scanStatus') != 'complete' or report.get('errors') != []
             or report.get('coverageErrors') != [] or report.get('coverageGaps') != []
@@ -129,7 +136,8 @@ def record(root=ROOT):
     if (policy.get('checkoutCommit') != ctx['testedCommit'] or policy.get('sourceVerified') is not True
             or policy.get('policySHA256') != sha((root/review.POLICY).read_bytes())):
         raise ValueError('Technical source identity differs')
-    result = {**ctx, 'schemaVersion': 1, 'technicalAttempt': ctx['currentAttempt'],
+    rdp_digest=rdp_module().validate(report,root)
+    result = {**ctx, 'schemaVersion': 1, 'technicalAttempt': ctx['currentAttempt'], 'rdpDigest':rdp_digest,
               'policyRequired': required(ctx, root=root), 'reportSHA256': sha(raw),
               'sourceReviewSHA256': sha(source)}
     result.pop('currentAttempt')
@@ -167,6 +175,8 @@ def artifact_content(blob, ctx):
             or provenance.get('policySHA256') != sha((ROOT/review.POLICY).read_bytes())):
         raise ValueError('Retained source policy differs')
     report = review.strict_json(raw); report_valid(report)
+    if receipt.get('rdpDigest') != rdp_module().validate(report):
+        raise ValueError('Technical native desktop evidence mismatch')
     return receipt
 
 

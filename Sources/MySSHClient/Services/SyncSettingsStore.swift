@@ -63,6 +63,14 @@ final class SyncSettingsStore: ObservableObject {
         if ownerUID != nil { defaults.set(enabled, forKey: Self.sessionRecoveryKey) }
     }
 
+    /// No suspension between confirming the owner, persisting approved profiles and enabling sync.
+    func enableAfterMerge(ownerUID expected: String, merge: () throws -> Void) throws {
+        guard availability == .ready else { throw SyncSettingsError.backendNotConfigured }
+        guard ownerUID == expected, !metadataSyncEnabled else { throw SyncSettingsError.signedOut }
+        try merge()
+        try setMetadataSyncEnabled(true)
+    }
+
     func setMetadataSyncEnabled(_ enabled: Bool) throws {
         guard !enabled || availability == .ready else {
             throw SyncSettingsError.backendNotConfigured

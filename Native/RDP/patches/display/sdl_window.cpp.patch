@@ -1,0 +1,183 @@
+--- a/client/SDL/SDL3/sdl_window.cpp
++++ b/client/SDL/SDL3/sdl_window.cpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client
+@@ -22,6 +23,8 @@
+ #include <cmath>
+ 
+ #include "sdl_window.hpp"
++#include "Display.hpp"
++#include "Drawing.hpp"
+ #include "sdl_utils.hpp"
+ #include "sdl_overlay.hpp"
+ #include "sdl_probe_events.hpp"
+@@ -72,9 +75,13 @@
+ 	SDL_SetHint(SDL_HINT_APP_NAME, "");
+ 	std::ignore = SDL_SyncWindow(_window);
+ 
+-	_renderer = SDL_CreateRenderer(_window, nullptr);
+-
+-	std::ignore = resizeToScale();
++
++    _renderer=drawing::open(_window);
++    if (!_renderer) throw std::runtime_error("No desktop renderer");
++    SDL_SetWindowMinimumSize(_window,360,220);
++    SDL_SetWindowSize(_window,960,600);
++    SDL_SetWindowPosition(_window,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED);
++
+ 
+ 	_monitor = query(_window, id, true);
+ }
+@@ -397,40 +404,38 @@
+ bool SdlWindow::drawScaledRects(SDL_Surface* surface, const SDL_FPoint& scale,
+                                 const std::vector<SDL_Rect>& rects)
+ {
+-	if (rects.empty())
+-	{
+-		return drawScaledRect(surface, scale, { 0, 0, surface->w, surface->h });
+-	}
+-
+-	/* Upload every dirty rect before drawing any of them: scaling filters linearly, so the
+-	 * edge of each drawn rect also samples the texels just outside it. Drawn one by one,
+-	 * those can be a neighbouring dirty rect that is not uploaded yet, and the old picture
+-	 * stays behind as a faint line along the edge until that area changes again. */
+-	for (const auto& srcRect : rects)
+-	{
+-		if (!upload(surface, srcRect))
+-			return false;
+-	}
+-	for (const auto& srcRect : rects)
+-	{
+-		if (!render(srcRect, scaledDstRect(scale, srcRect)))
+-			return false;
+-	}
+-	return true;
+-}
+-
+-bool SdlWindow::fill(Uint8 r, Uint8 g, Uint8 b, Uint8 a)
+-{
+-	if (_renderer)
+-	{
+-		ensureRenderTarget();
+-		if (!SDL_SetRenderTarget(_renderer, _renderTarget))
+-			return false;
+-		if (!SDL_SetRenderDrawColor(_renderer, r, g, b, a))
+-			return false;
+-		return SDL_RenderClear(_renderer);
+-	}
+-	return fill(_window, r, g, b, a);
++    (void)scale;
++    if(!surface || !_renderer || !surface->pixels || surface->w<=0 || surface->h<=0 ||
++       surface->w>3840 || surface->h>2160 || surface->pitch<surface->w*4)return false;
++    auto whole=[&](){return upload(surface,{0,0,surface->w,surface->h});};
++    auto send=[&](){
++        if(rects.empty() || rects.size()>64 || !_gdiTexture || _gdiTextureW!=surface->w ||
++           _gdiTextureH!=surface->h) return whole();
++        for(const auto& part:rects){
++            if(part.w<=0 || part.h<=0 || part.x<0 || part.y<0 ||
++               part.x>surface->w-part.w || part.y>surface->h-part.h) return whole();
++            if(!upload(surface,part))return false;
++        }
++        return true;
++    };
++    if(!drawing::fallback && send())return true;
++    if(!fixedDesk::metal(_renderer) || !_videoOverlays.empty())return false;
++    _overlayPainter.reset();
++    if(_renderTarget) SDL_DestroyTexture(_renderTarget);
++    if(_gdiTexture) SDL_DestroyTexture(_gdiTexture);
++    _renderTarget=nullptr;_gdiTexture=nullptr;
++    SDL_DestroyRenderer(_renderer);
++    _renderer=fixedDesk::renderer(_window,false);
++    drawing::fallback=false;
++    if(!_renderer)return false;
++    fprintf(stderr,"P3 recovered %s\n",SDL_GetRendererName(_renderer));
++    return whole();
++}
++
++bool SdlWindow::fill(Uint8,Uint8,Uint8,Uint8)
++{
++    // clear the back buffer together with the picture, not in a separate present
++    return _renderer!=nullptr;
+ }
+ 
+ bool SdlWindow::fill(SDL_Window* window, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
+@@ -648,8 +653,6 @@
+ 	if (!_renderer || !surface)
+ 		return false;
+ 
+-	ensureRenderTarget();
+-
+ 	if (!ensureGdiTexture(surface))
+ 		return false;
+ 
+@@ -692,19 +695,27 @@
+ 	if (!_renderer)
+ 		return;
+ 
+-	ensureRenderTarget();
+-
+-	/* Copy accumulated render target to screen and present */
+-	if (!SDL_SetRenderTarget(_renderer, nullptr))
+-		return;
+-	if (!SDL_RenderTexture(_renderer, _renderTarget, nullptr, nullptr))
+-		return;
+-	drawVideoOverlays();
+-	/* over the picture, never into it */
+-	if (overlay && overlay->drawn())
+-		drawOverlay(*overlay);
+-	if (!SDL_RenderPresent(_renderer))
+-		return;
++    if(!_gdiTexture || fixedDesk::hidden(_window))return;
++    auto failure=[&](){
++        if(!drawing::retryCPU(_window,_renderer)){
++            fprintf(stderr,"P3 renderFailure\n");
++            SDL_Event stop{};stop.type=SDL_EVENT_QUIT;
++            std::ignore=SDL_PushEvent(&stop);
++        }
++    };
++#if defined(LOOP_ONLY)
++    if(drawing::mode("loss") && drawing::frames==2 && !drawing::tested){
++        drawing::tested=true;
++        failure();
++        return;
++    }
++#endif
++    if (!fixedDesk::paint(_window,_renderer,_gdiTexture)) {failure();return;}
++    if (overlay && overlay->drawn()) drawOverlay(*overlay);
++    if (!SDL_RenderPresent(_renderer)) {failure();return;}
++    ++drawing::frames;
++    extern void p3Presented(bool metal,bool fullscreen);
++    p3Presented(fixedDesk::metal(_renderer), (SDL_GetWindowFlags(_window)&SDL_WINDOW_FULLSCREEN)!=0);
+ }
+ 
+ void SdlWindow::drawVideoOverlays()
+@@ -1008,7 +1019,9 @@
+ 
+ rdpMonitor SdlWindow::query(SDL_DisplayID id, bool forceAsPrimary)
+ {
+-	if (sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() || sdl::utils::isWindowsDriver())
++	// Cocoa places the old probe in a new fullscreen Space before authentication.
++    const auto* driver = SDL_GetCurrentVideoDriver();
++    if ((driver && SDL_strcmp(driver, "cocoa") == 0) || sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() || sdl::utils::isWindowsDriver())
+ 		return queryDisplay(id, forceAsPrimary);
+ 
+ 	const auto start = SDL_GetTicks();
+@@ -1050,7 +1063,14 @@
+ 
+ SDL_Rect SdlWindow::rect(SDL_DisplayID id, bool forceAsPrimary)
+ {
+-	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
++	const auto* driver = SDL_GetCurrentVideoDriver();
++    if (driver && SDL_strcmp(driver, "cocoa") == 0)
++    {
++        const auto m = queryDisplay(id, forceAsPrimary);
++        return {static_cast<int>(m.x), static_cast<int>(m.y),
++                static_cast<int>(m.width), static_cast<int>(m.height)};
++    }
++    std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
+ 	if (!window)
+ 		return {};
+ 

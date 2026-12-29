@@ -341,7 +341,7 @@ class ReleaseReadinessTests(unittest.TestCase):
                 return {'workflow_runs': [{**run, 'path': 'dynamic/github-code-scanning/codeql', 'event': 'dynamic'}]}
             return {'workflow_runs': [run]} if '/actions/workflows/' in path else analyses
         health = r.load('security-monitor-health')
-        health.check = lambda *args: {'healthy': True, 'headSHA': SHA, 'runId': 3, 'runAttempt': 2, 'artifactId': 5}
+        health.check = lambda *args, require_rdp: {'healthy': True, 'headSHA': SHA, 'runId': 3, 'runAttempt': 2, 'artifactId': 5}
         downloader = lambda path: log.getvalue() if path.endswith('/logs') else artifact.getvalue()
         sarif = lambda ident: {'version': '2.1.0', 'runs': [{'tool': {'driver': {'name': 'CodeQL'}}, 'results': []}]}
         return health, read, downloader, sarif
@@ -364,7 +364,7 @@ class ReleaseReadinessTests(unittest.TestCase):
 
     def test_wrong_monitor_commit_and_unreadable_analysis_stop_release(self):
         health, read, download, sarif = self.fixture()
-        health.check = lambda *args: {'healthy': True, 'headSHA': 'b'*40}
+        health.check = lambda *args, require_rdp: {'healthy': True, 'headSHA': 'b'*40}
         with self.assertRaisesRegex(ValueError, 'this commit'):
             self.readiness(health, read, download, sarif)
         with self.assertRaisesRegex(ValueError, 'Missing readable'):
@@ -391,7 +391,7 @@ class ReleaseReadinessTests(unittest.TestCase):
             return read(path)
         with self.assertRaisesRegex(ValueError,'Missing main security gate'):
             self.readiness(health,failed,download,self.fail)
-        health.check = lambda *args: {'healthy':False}
+        health.check = lambda *args, require_rdp: {'healthy':False}
         with self.assertRaisesRegex(ValueError,'this commit'):
             self.readiness(health,read,download,self.fail)
 

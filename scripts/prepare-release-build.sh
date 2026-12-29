@@ -69,6 +69,7 @@ done
 [[ -n "$version" && -n "$build_number" ]] || { usage >&2; exit 64; }
 
 cd "$project_dir"
+export MYTERM_NATIVE_RDP=1
 candidate_dir="$project_dir/build/candidates/MyTerm-$version-build-$build_number"
 candidate_app="$candidate_dir/MyTerm.app"
 candidate_build_state="$project_dir/build/candidates/.last-build-number"

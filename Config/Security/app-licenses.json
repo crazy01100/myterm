@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "sha256": {
+    "Config/Security/native-components.json": "287e0a803335d72ee25c27caf564a27209fb7377c914b58531cc2275f28b9516",
+    "LICENSE": "f428c303ffea7cb4daef75aed268d87e8be91e56364a4a1004c23bf6c66b36bf",
+    "Licenses/RDP/FreeRDP-WinPR.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "Licenses/RDP/FreeType-additional-notices.txt": "29f491eaa0bd19b5c2be86b6ef4bb911a7f2f3cc7555397636b2f2914a8df577",
+    "Licenses/RDP/FreeType-options.txt": "bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b",
+    "Licenses/RDP/FreeType.txt": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
+    "Licenses/RDP/Open-Sans.txt": "29d0877530019331700511ef4224c74fbb2d46c98f96a3ef511f19ca2e5c1cd1",
+    "Licenses/RDP/OpenSSL.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+    "Licenses/RDP/SDL3.txt": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
+    "Licenses/RDP/SDL3_ttf.txt": "7826eca0a0f7e591f38dd844e207a200aac81a59b20d8a30c3af8c6282af13e6",
+    "Licenses/RDP/WinPR-cpufeatures-NOTICE.txt": "c870d52f42a8f93023b99a85fe68d02637d6b04e5f35bbcd7f98759adb4e4d49",
+    "Licenses/Sparkle.txt": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe",
+    "Licenses/libsodium.txt": "508a76d186356c0dd807a670ef510964f8724557024796a2c426c6c0e19ab683",
+    "Licenses/swift-sodium.txt": "65bdb1ccfab986d20315fe5384c09c9eadabaa7128eac584e1daf6bc558346d3",
+    "Native/RDP/MyTerm-Changes.txt": "67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019",
+    "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+    "Package.resolved": "64ef0faa1aa2bed8440172d3ac42dc5b6db4a38768515f3477c63e4eaaf92118",
+    "Sources/MySSHClient/Resources/PlatformIcons/NOTICE.txt": "7340a913b16e6b4966ee0bc64cd2eb235f7d4a618c956a44f8cc6ab23c310c63",
+    "Vendor/SwiftTerm/LICENSE": "0dc6bdd99b652c675586854efcacd59de21e2679d64fcaa20424aeb951df6856",
+    "Vendor/SwiftTerm/UPSTREAM.md": "9d823ca24e80f7a4eae3aba24c26b9947ca996f7148c66e9973a10d14d84731b"
+  },
+  "desktopCreditsSHA256": "645820cbf5db034c4da799f80f2bd7a0f15ee7932d3bcc44648f698c9bc7a33b"
+}

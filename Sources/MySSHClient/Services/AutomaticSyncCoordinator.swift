@@ -45,6 +45,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
     struct Context: Equatable {
         let scope: String // in-memory only; never included in diagnostic events
         let enabled: Bool
+        var logScope: String? = nil
     }
     struct Timing {
         var periodic: TimeInterval = 300
@@ -68,6 +69,45 @@ final class AutomaticSyncCoordinator: ObservableObject {
     private var prepare: (() -> Void)?
     private var metadata: Operation?
     private var logs: Operation?
+    private var desktopLogs: Operation?
+    @Published private(set) var desktopLogsOutcome: SyncAttemptOutcome?
+    @Published private(set) var lastLogsSuccess: Date?
+    private var logsKey: String?
+
+    var logsMessage: String {
+        guard isEnabled else { return "未啟用" }
+        if isRunning { return "正在同步" }
+        guard let ssh = logsOutcome, let rdp = desktopLogsOutcome else { return "尚未同步" }
+        if ssh == .completed && rdp == .completed { return "同步完成" }
+        let prefix = ssh == .completed ? "RDP " : (rdp == .completed ? "SSH " : "")
+        if ssh == .cancelled || rdp == .cancelled { return prefix + "同步已取消" }
+        if case .waiting = ssh, rdp == .completed { return "SSH 等待同步" }
+        if case .waiting = rdp, ssh == .completed { return "RDP 等待同步" }
+        return prefix + "同步失敗"
+    }
+
+    var logsHaveError: Bool {
+        !isRunning && [logsOutcome, desktopLogsOutcome].contains {
+            if case .failed? = $0 { return true }
+            if case .retryable? = $0 { return true }
+            return false
+        }
+    }
+
+    private func runDesktopLogs(_ trigger: AutomaticSyncTrigger) async -> SyncAttemptOutcome {
+        guard let desktopLogs else { return .disabled }
+        journal.record(.rdpLogs, .started, trigger: trigger)
+        let result = await desktopLogs(trigger)
+        let event: SyncDiagnosticsJournal.Event
+        switch result {
+        case .completed: event = .completed
+        case .cancelled: event = .cancelled
+        case .failed, .retryable: event = .failed
+        default: event = .incomplete
+        }
+        journal.record(.rdpLogs, event)
+        return result
+    }
     private var rdp: Operation = { _ in .disabled }
     private var bookmarks: Operation = { _ in .disabled }
     private var snippets: Operation = { _ in .disabled }
@@ -103,7 +143,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
                    canRecoverSession: @escaping () -> Bool = { false },
                    recoverSession: @escaping () async -> Void = {},
                    metadata: @escaping Operation, logs: @escaping Operation, snippets: @escaping Operation = { _ in .disabled }, bookmarks: @escaping Operation = { _ in .disabled },
-                   rdp: @escaping Operation = { _ in .disabled }) {
+                   rdp: @escaping Operation = { _ in .disabled }, desktopLogs: Operation? = nil) {
         guard self.context == nil else { return }
         self.context = context
         self.prepare = prepare
@@ -114,6 +154,7 @@ final class AutomaticSyncCoordinator: ObservableObject {
         self.snippets = snippets
         self.bookmarks = bookmarks
         self.rdp = rdp
+        self.desktopLogs = desktopLogs
         journal.record(.lifecycle, .preparing)
     }
 
@@ -145,6 +186,9 @@ final class AutomaticSyncCoordinator: ObservableObject {
             pending = nil
             metadataOutcome = nil
             logsOutcome = nil
+            desktopLogsOutcome = nil
+            logsKey = snapshot.logScope.map { "cloudSync.combinedLogs.lastSuccess.v1." + $0 }
+            lastLogsSuccess = logsKey.flatMap { defaults.object(forKey: $0) as? Date }
             snippetsOutcome = nil
             bookmarksOutcome = nil
             rdpOutcome = nil
@@ -193,13 +237,14 @@ final class AutomaticSyncCoordinator: ObservableObject {
                 return
             }
             self.journal.record(.coordinator, .started, trigger: trigger, roundID: roundID)
-            let (metadataResult, logsResult, snippetsResult, bookmarksResult, rdpResult) = await SyncRoundContext.$id.withValue(roundID) {
+            let (metadataResult, logsResult, snippetsResult, bookmarksResult, rdpResult, desktopResult) = await SyncRoundContext.$id.withValue(roundID) {
                 async let first = metadata(trigger)
                 async let second = logs(trigger)
                 async let third = self.snippets(trigger)
                 async let fourth = self.bookmarks(trigger)
                 async let fifth = self.rdp(trigger)
-                return await (first, second, third, fourth, fifth)
+                async let sixth = self.runDesktopLogs(trigger)
+                return await (first, second, third, fourth, fifth, sixth)
             }
             // Wait for all operations to release their resources even after cancellation.
             guard !Task.isCancelled, thisGeneration == self.generation, context() == snapshot else {
@@ -208,11 +253,18 @@ final class AutomaticSyncCoordinator: ObservableObject {
             }
             self.metadataOutcome = metadataResult
             self.logsOutcome = logsResult
+            self.desktopLogsOutcome = desktopResult
+            if logsResult == .completed, desktopResult == .completed, let key = self.logsKey {
+                let date = self.now()
+                self.lastLogsSuccess = date
+                self.defaults.set(date, forKey: key)
+            }
             self.snippetsOutcome = snippetsResult
             self.bookmarksOutcome = bookmarksResult
             self.rdpOutcome = rdpResult
             let allCompleted = metadataResult == .completed && logsResult == .completed && (snippetsResult == .completed || snippetsResult == .disabled) && (bookmarksResult == .completed || bookmarksResult == .disabled)
                 && (rdpResult == .completed || rdpResult == .disabled)
+                && (self.desktopLogs == nil || desktopResult == .completed)
             self.deferAutomaticChanges = !allCompleted
             if allCompleted {
                 let date = self.now()
@@ -254,6 +306,10 @@ final class AutomaticSyncCoordinator: ObservableObject {
         deadlineTask = nil
         task = nil
         isRunning = false
+        if !contextChanged && desktopLogs != nil {
+            logsOutcome = .cancelled
+            desktopLogsOutcome = .cancelled
+        }
         deferAutomaticChanges = !contextChanged
         message = isEnabled ? "同步已取消，等待下一次同步" : "自動同步已關閉"
         journal.record(.coordinator, .cancelled)

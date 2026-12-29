@@ -95,6 +95,13 @@ def verify_sources(root, data):
                 'Config/Security/node-tools.json', 'package-lock.json', 'package.json',
                 'Tools/Deployment/package.json', 'Tools/Deployment/package-lock.json',
                 'scripts/node-toolchain.py', 'scripts/security-audit.py', 'scripts/project-node.sh'}
+    required.update({'Config/Security/app-licenses.json','scripts/security-app-licenses.py',
+                     'Config/Security/rdp-sources.json','scripts/security-rdp.py',
+                     'scripts/project-gh.sh','scripts/security-public-advisory.py',
+                     'scripts/dependency-inventory.py','scripts/security-native-advisories.py',
+                     'scripts/security-monitor-health.py','scripts/security-monitor-receipt.py',
+                     'scripts/swift-build-common.sh','Native/RDP/manifest.json',
+                     'scripts/security-native-applicability.py','Config/Security/native-applicability.json'})
     if not required <= set(files):
         raise ValueError('Missing reviewed release consumers')
     if data.get('reviewedToolUses') and not {
@@ -215,6 +222,13 @@ def context(stage, version, build=None, assets=None, *, root=ROOT):
         result['build'] = verified['build']
         result['deliveryInventory'] = verified['dependencies']
         result['assetHashes'] = verified['hashes']
+        if any(d.get('rdpComponent') for d in verified['dependencies']):
+            name=verified['archive']
+            if Path(name).name!=name or (assets/name).is_symlink():
+                raise ValueError('Unexpected desktop archive path')
+            result['nativeArchive']=name
+            result['nativeDelivery']=load('security-native-applicability').delivery(
+                root,(assets/name).read_bytes(),verified['hashes'][name],verified['build'])
         sparkle=load('security-sparkle-applicability')
         if any(d.get('name')=='https://github.com/'+sparkle.COMPONENT for d in verified['dependencies']):
             policy,_=sparkle.configuration(root)
@@ -264,6 +278,8 @@ def classify(report, ctx, *, root=ROOT, reader=None):
     if triage is not None:
         if any(row['releaseEffect'] == 'block' for row in triage['rows']):
             raise ValueError('Concrete project delivery risk remains unresolved')
+        if report.get('rdpCoverage'):
+            decisions.extend(load('security-native-applicability').release_rows(report,triage,ctx,root))
         transferred = {row['findingIndex'] for row in triage['rows']
                        if row['disposition'] == 'candidate' and row['releaseEffect'] == 'existing-policy'}
         decisions.extend({'findingIndex': row['findingIndex'], 'id': row['identity'][0],
@@ -478,7 +494,7 @@ def remote_readiness(commit, *, root=ROOT, reader=None, downloader=None, sarif_r
         if identifier not in retained:
             retained[identifier] = downloader(prefix+'/actions/artifacts/'+str(identifier)+'/zip')
         return retained[identifier]
-    health = load('security-monitor-health').check(reader, retained_bytes)
+    health = load('security-monitor-health').check(reader, retained_bytes, require_rdp=True)
     if not health.get('healthy') or health.get('headSHA') != commit:
         raise ValueError('Fresh complete monitor for this commit is required')
     log = downloader(prefix+'/actions/runs/'+str(health['runId'])+'/attempts/'+str(health['runAttempt'])+'/logs')

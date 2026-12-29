@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import re
+import runpy
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -92,7 +93,7 @@ def verify(directory, public_key, version, base_url, build=None, expected_commit
     require(feed_version == version, 'Version mismatch')
     require(feed_build and re.fullmatch(r'[1-9][0-9]*', feed_build), 'Invalid Build')
     require(build is None or build == feed_build, 'Build mismatch')
-    require(one(item, SP+'minimumSystemVersion').text == '26.0', 'Unexpected minimum OS')
+    require(one(item, SP+'minimumSystemVersion').text == ("26.0" if int(version.split(".")[0]) < 2 else "27.0"), 'Unexpected minimum OS')
     require(one(item, SP+'hardwareRequirements').text == 'arm64', 'Unexpected architecture')
     archive = f'MyTerm-{version}-build-{feed_build}-arm64.zip'
     names = {archive, 'appcast.xml', 'release-notes.html', 'release-manifest.json', 'CHECKSUMS.txt'}
@@ -127,6 +128,13 @@ def verify(directory, public_key, version, base_url, build=None, expected_commit
     expected = {hashlib.sha256(data).hexdigest()+'  '+name for name,data in files.items() if name!='CHECKSUMS.txt'}
     actual = files['CHECKSUMS.txt'].decode('ascii').splitlines()
     require(len(actual)==len(expected) and set(actual)==expected, 'Invalid checksums or unsafe checksum paths')
+    # Version 1 archives predate the license inventory. Validate the authenticated
+    # bytes on every platform, including independent checks on the deployment runner.
+    if int(version.split('.')[0]) >= 2:
+        root = Path(__file__).resolve().parents[1]
+        licenses = runpy.run_path(str(root/'scripts/security-app-licenses.py'))
+        require(all(isinstance(d, dict) for d in dependencies), 'Invalid dependency row')
+        licenses['verify_archive'](root, files[archive], any(d.get('rdpComponent') for d in dependencies))
     return {'version': version, 'build': feed_build, 'commit': commit, 'archive': archive,
             'dependencies': dependencies, 'hashes': {n:hashlib.sha256(b).hexdigest() for n,b in files.items()}}
 

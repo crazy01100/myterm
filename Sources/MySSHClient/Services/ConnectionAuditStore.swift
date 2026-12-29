@@ -14,7 +14,7 @@ final class ConnectionAuditStore: ObservableObject {
     private let fileURL: URL
     private let now: () -> Date
     private let sourceDeviceID: UUID
-    private let sourceDeviceName: String
+    private let sourceDeviceName: String?
     private var lastRetentionMaintenanceAt: Date?
     private var persistenceRevision: UInt64 = 0
     private var savedPersistenceRevision: UInt64 = 0
@@ -36,9 +36,7 @@ final class ConnectionAuditStore: ObservableObject {
         self.sourceDeviceID = sourceDeviceID
             ?? (try? SyncDeviceIdentityStore().loadOrCreate())
             ?? UUID()
-        let fallbackName = ProcessInfo.processInfo.hostName
-        let proposedName = sourceDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.sourceDeviceName = String((proposedName?.isEmpty == false ? proposedName! : fallbackName).prefix(128))
+        self.sourceDeviceName = sourceDeviceName
         lastError = nil
         do {
             let document = try Self.loadDocument(from: fileURL)
@@ -49,7 +47,7 @@ final class ConnectionAuditStore: ObservableObject {
             let recovered = loadedIndex.recoverInterruptedSessions()
             let backfilled = loadedIndex.backfillSourceDevice(
                 id: self.sourceDeviceID,
-                name: self.sourceDeviceName
+                name: ConnectionLogSource.snapshot(id: self.sourceDeviceID, name: sourceDeviceName).name
             )
             let currentDate = now()
             let pruned = loadedIndex.pruneExpired(
@@ -86,14 +84,20 @@ final class ConnectionAuditStore: ObservableObject {
         }
     }
 
+    var logSource: ConnectionLogSource {
+        ConnectionLogSource.snapshot(id: sourceDeviceID, name: sourceDeviceName)
+    }
+
     func begin(sessionID: UUID, host: HostProfile, username: String) {
+        let source = logSource
         index.begin(
             sessionID: sessionID,
             host: host,
             username: username,
             at: now(),
             sourceDeviceID: sourceDeviceID,
-            sourceDeviceName: sourceDeviceName
+            sourceDeviceName: source.name,
+            sourceDeviceKind: source.kind
         )
         publishAndPersist()
     }

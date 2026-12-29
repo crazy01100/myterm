@@ -46,7 +46,7 @@ After Google verification succeeds and the service explicitly rejects new-accoun
 
 ## Protected credentials page
 
-Credentials requires a fresh macOS LocalAuthentication request for each unlock, using the system's Touch ID, Mac login password or configured Apple Watch options. The app receives neither biometric data nor the Mac password. Lists and search use host metadata only; the original host-password API is read after the user chooses to reveal/copy a password for a selected password-authentication host with a fixed account. Private-key contents, sync passphrases, tokens and other Keychain entries are excluded. An existing single-item legacy password migration may still occur during this read.
+Credentials requires a fresh macOS LocalAuthentication request for each unlock, using the system's Touch ID, Mac login password or configured Apple Watch options. The app receives neither biometric data nor the Mac password. Lists and search use only host metadata. Passwords are read on explicit reveal or copy for a selected password-authentication host with a fixed account. SSH retains its existing reader and single-item legacy migration. RDP reads only a nonconflicting card in the active partition by target, account and password revision. Inspection cannot connect, approve a remote target, change certificate trust or restore automatic use of a rejected password. Private keys, sync passphrases, tokens and other Keychain items are excluded.
 
 Authorization applies only to this page in its foreground window, expires after 60 seconds idle or five minutes overall, and is revoked by navigation, an actual app/window switch, screen lock/sleep or relevant host/password changes. The authentication panel's own focus handoff does not imply failure, but unknown foreground targets cancel the attempt. A successful reply must return to the original window within two seconds to take effect. Actions recheck host identity, password-change generations and authorization; background sync changes invalidate stale results without waiting for a UI refresh. Unlock/search state is neither persisted nor synced, and no credential-operation log is written.
 
@@ -60,9 +60,21 @@ Local terminals accept file URLs and send shell-quoted absolute paths to the act
 
 ## RDP connection trust
 
+At launch, offline RDP access to an account partition requires a matching refresh token and project binding in the encrypted local vault. Preferences can only block access. An offline Mac cannot immediately learn of a remote revocation. Sign out on this Mac to end local access. MyTerm invalidates the binding on confirmed credential rejection or account mismatch. Offline use retains target and certificate checks and mandatory macOS authentication for the Credentials page.
+
+Before enabling sync, check the Google account and local host list in the merge sheet. The Windows username is optional. RDP profiles belonging to a different account are excluded. Signing in or restoring a session alone does not upload unapproved local profiles.
+
 The app explicitly targets a verified Microsoft Windows App via macOS and sends only approved RDP fields. The randomly named temporary file in a private directory has mode 0600 and includes an endpoint and optional username, never a password. Cleanup is attempted immediately on failure and scheduled after about two minutes on handoff. Normal exit and subsequent starts also check for leftovers. Windows App manages its own history and credentials.
 
-The request enables CredSSP, preserves certificate warnings and disables local resource sharing by default. Verify any untrusted server certificate independently and cancel if its identity cannot be confirmed. MyTerm never accepts certificates for you, uses SSH host trust for RDP, or connects as a result of sync. Local RDP settings contain identifiable host information outside the secret vault. Keep secrets out of notes. RDP passwords are excluded from the SSH vault, sync and export. During host creation the form clears any unsaved password when you switch away from SSH or change the destination, account or authentication method.
+The request enables CredSSP, preserves certificate warnings and disables local resource sharing by default. Verify any untrusted server certificate independently and cancel if its identity cannot be confirmed. MyTerm never accepts certificates for you, uses SSH host trust for RDP, or connects as a result of sync. Local RDP settings contain identifiable host information outside the secret vault. Keep secrets out of notes. Windows App handoffs and host exports exclude passwords. During host creation the form clears any unsaved password when you switch protocols or change the destination, account or authentication method.
+
+The native client runs in a separate signed helper. It uses a fixed network endpoint and isolated per-session storage. The build disables server mode, Kerberos, RDP UDP transport and drive redirection. Verify the full certificate fingerprint independently before granting one-time trust. A component integrity failure stops the connection before credentials are sent.
+
+Builds with native desktop support keep saved passwords in the local encrypted vault with separate RDP bindings. Saving a card with a password stores it immediately. With sync enabled, it travels inside the account’s end-to-end encrypted record. Connecting does not add a per-use identity check. Viewing protected credentials still requires authentication, and editing never reveals an existing password. Temporary trust lasts one connection. A different recorded fingerprint or a rejected password stops automatic use. Manual sign-in never updates a card. MyTerm clears buffers under its control but cannot guarantee removal of every copy in system controls or libraries.
+
+If you see a certificate change warning, compare the full SHA-256 fingerprint with a trusted record obtained independently. Viewing the details does not grant trust. Continue Once neither saves permanent trust nor changes system trust settings.
+
+Native RDP history uses a local file with permissions 0600 per account partition. It contains card labels, source device details, timestamps, outcomes and a target comparison value. Labels can themselves contain sensitive information. Each partition retains up to 1,000 entries for 30 days. Unassigned records stay local. When sync is enabled, only finalized records are sent, under end-to-end encryption. No separate account, address, password, certificate fingerprint, screen, keystroke or raw error fields enter the history.
 
 ## SSH trust
 
@@ -92,6 +104,8 @@ Terminal send diagnostics record only event counters and byte counts, never raw 
 - Host/group deletions sync as authenticated, end-to-end encrypted tombstones. Applying remote deletions first backs up the local inventory. Removing a remote host then cleans its password from that Mac's vault; permission problems with legacy Keychain items do not block inventory deletion.
 
 ## SFTP resource and update verification limits
+
+- Starting with major version 2, signed update archives also undergo [license checks](THIRD_PARTY_NOTICES.en.md). Missing, altered, duplicate or redirected notices prevent delivery.
 
 - SFTP READ rejects success statuses without data and responses exceeding the requested length. Directory operations stop at 100,000 entries, 64 MiB of accumulated response bytes or 10,000 responses; recursive operations stop beyond depth 64. Limits report an error rather than presenting a truncated listing as complete.
 - Initialization has a 30-second deadline; each protocol response has a 30-second budget. Cancellation can stop initialization and blocked I/O, and only terminates the transport's own child. Large transfers may continue while individual requests complete within their budgets.

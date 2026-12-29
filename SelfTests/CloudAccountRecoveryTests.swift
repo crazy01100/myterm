@@ -19,6 +19,11 @@ struct CloudConfiguration {
     let firebaseProjectID = "synthetic-project"
     static func load(bundle: Bundle) throws -> Self { Self() }
 }
+enum RDPSync {
+    static func scope(project: String, uid: String) -> String {
+        project + "-" + uid // Opaque stand-in. RDP profile tests use the real scope function.
+    }
+}
 struct CloudSessionLegacyImportPolicy {
     static func current(bundle: Bundle) -> Self { Self() }
 }
@@ -30,6 +35,9 @@ enum KeychainStoreError: Error { case operationFailed(Int32) }
     static var attempts = 0
     static var saves = 0
     static var hasToken = true
+    static var cachedOwner: String?
+    static var uid = "synthetic-owner"
+    static var sessionLifetime: TimeInterval = 3600
     static var release: CheckedContinuation<Void, Never>?
     static var browserOpens = 0
     static var googleExchanges = 0
@@ -39,6 +47,9 @@ enum KeychainStoreError: Error { case operationFailed(Int32) }
         attempts = 0
         saves = 0
         hasToken = true
+        cachedOwner = nil
+        uid = "synthetic-owner"
+        sessionLifetime = 3600
         release = nil
         browserOpens = 0
         googleExchanges = 0
@@ -50,9 +61,17 @@ enum KeychainStoreError: Error { case operationFailed(Int32) }
     static func refreshToken(projectID: String, legacyImportPolicy: CloudSessionLegacyImportPolicy) throws -> String? {
         SyntheticAuth.hasToken ? "synthetic-only" : nil
     }
-    static func saveRefreshToken(_ token: String, projectID: String) throws { SyntheticAuth.saves += 1 }
+    static func offlineRDPScope(projectID: String, legacyImportPolicy: CloudSessionLegacyImportPolicy) -> String? {
+        SyntheticAuth.hasToken ? SyntheticAuth.cachedOwner : nil
+    }
+    static func invalidateOfflineRDP(projectID: String) { SyntheticAuth.cachedOwner = nil }
+    static func saveRefreshToken(_ token: String, projectID: String, rdpScope: String) throws {
+        SyntheticAuth.saves += 1
+        SyntheticAuth.cachedOwner = rdpScope
+    }
     static func deleteRefreshToken(projectID: String) throws -> DeletionResult {
         SyntheticAuth.hasToken = false
+        SyntheticAuth.cachedOwner = nil
         return .removed
     }
 }
@@ -86,8 +105,8 @@ enum GoogleFirebaseAuthError: Error {
         case .online: break
         }
         // Deliberately ignore cancellation to verify the real store's generation fence.
-        return FirebaseSession(account: .init(uid: "synthetic-owner", email: nil, displayName: nil),
-                               idToken: "synthetic", refreshToken: "synthetic", expiresAt: Date().addingTimeInterval(3600))
+        return FirebaseSession(account: .init(uid: SyntheticAuth.uid, email: nil, displayName: nil),
+                               idToken: "synthetic", refreshToken: "synthetic", expiresAt: Date().addingTimeInterval(SyntheticAuth.sessionLifetime))
     }
     func authorizationURL(redirectURI: URL, pkce: OAuthPKCE, state: String, nonce: String, selectAccount: Bool = false) throws -> URL {
         URL(string: "https://example.test/authorize?selectAccount=\(selectAccount)")!
@@ -324,6 +343,73 @@ enum GoogleFirebaseAuthError: Error {
             check(SyntheticAuth.browserOpens == 2 && SyntheticAuth.googleExchanges == 2,
                   "expiry clears the credential and the next retry starts normal OAuth")
             check(!retryStore().canRetryGoogleSignIn, "a newly initialized store never restores a pending Google credential")
+
+            SyntheticAuth.reset(.online)
+            let seed = CloudAccountStore()
+            let owner = RDPSync.scope(project: "synthetic-project", uid: SyntheticAuth.uid)
+            check(seed.offlineRDPScope == nil, "older session needs verified owner before offline use")
+            await seed.restoreIfPossible()
+            check(seed.offlineRDPScope == owner, "successful restore records local owner")
+            SyntheticAuth.mode = .offline
+            let cold = CloudAccountStore()
+            check(cold.offlineRDPScope == owner && cold.state.signedInAccount == nil && SyntheticAuth.attempts == 1,
+                  "cold start selects the saved owner before any network operation")
+            await cold.restoreIfPossible()
+            check(cold.offlineRDPScope == owner && cold.canRetrySessionRestore && cold.state.signedInAccount == nil,
+                  "offline restore preserves local selection without signing in")
+            do {
+                _ = try await cold.validIDToken()
+                check(false, "offline RDP granted cloud token")
+            } catch { check(true, "offline RDP cannot authorize a cloud worker") }
+            SyntheticAuth.mode = .busy
+            await cold.restoreIfPossible(retryTransientFailure: true)
+            check(cold.offlineRDPScope == owner, "retryable service error preserves offline RDP")
+            SyntheticAuth.mode = .online
+            await cold.restoreIfPossible(retryTransientFailure: true)
+            check(cold.state.signedInAccount?.uid == SyntheticAuth.uid && cold.offlineRDPScope == owner,
+                  "same owner can resume online after offline edits")
+            cold.signOut()
+            check(cold.offlineRDPScope == nil && CloudAccountStore().offlineRDPScope == nil,
+                  "sign-out removes offline eligibility across restart")
+            for mode in [SyntheticAuth.Mode.revoked, .certificateFailure, .online] {
+                SyntheticAuth.reset(mode)
+                SyntheticAuth.cachedOwner = owner
+                SyntheticAuth.uid = "other"
+                let denied = CloudAccountStore()
+                await denied.restoreIfPossible()
+                check(denied.offlineRDPScope == nil && denied.state.signedInAccount == nil &&
+                      CloudAccountStore().offlineRDPScope == nil && !denied.canRetrySessionRestore,
+                      "rejection, trust error or owner mismatch invalidates cached selection")
+            }
+            SyntheticAuth.reset(.holding)
+            SyntheticAuth.cachedOwner = owner
+            let pending = CloudAccountStore()
+            let restoration = Task { await pending.restoreIfPossible() }
+            try await waitUntil { SyntheticAuth.release != nil }
+            check(pending.offlineRDPScope == owner && pending.state == .restoring, "slow refresh keeps local owner")
+            pending.signOut()
+            SyntheticAuth.release?.resume()
+            await restoration.value
+            check(pending.offlineRDPScope == nil && SyntheticAuth.cachedOwner == nil,
+                  "late reply cannot revive signed-out local owner")
+            SyntheticAuth.reset(.online)
+            SyntheticAuth.cachedOwner = owner
+            SyntheticAuth.uid = "other"
+            let changing = retryStore()
+            changing.signInWithDifferentAccount()
+            check(changing.offlineRDPScope == nil && SyntheticAuth.cachedOwner == nil,
+                  "interactive switch clears the old local owner immediately")
+            try await waitUntil { changing.state.signedInAccount?.uid == "other" }
+            check(CloudAccountStore().offlineRDPScope == RDPSync.scope(project: "synthetic-project", uid: "other"),
+                  "restart selects the newly authenticated owner")
+            SyntheticAuth.reset(.online)
+            SyntheticAuth.sessionLifetime = 1
+            let active = CloudAccountStore()
+            await active.restoreIfPossible()
+            SyntheticAuth.mode = .revoked
+            do { _ = try await active.validIDToken() } catch {}
+            check(active.state.signedInAccount == nil && active.offlineRDPScope == nil && SyntheticAuth.cachedOwner == nil,
+                  "known rejection during an active session disables offline restore")
         } catch {
             failed += 1
             print("FAIL: synthetic recovery harness \((error as NSError).code)")

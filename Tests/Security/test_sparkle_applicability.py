@@ -73,6 +73,7 @@ class SparkleTests(unittest.TestCase):
     def make_assets(self):
         data = io.BytesIO()
         with zipfile.ZipFile(data, 'w') as z:
+            fixtures.add_license_fixture(z)
             z.writestr('MyTerm.app/Contents/Info.plist', plistlib.dumps(self.info))
             z.writestr('MyTerm.app/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Info.plist',
                        plistlib.dumps({'CFBundleIdentifier': 'org.sparkle-project.Sparkle', 'CFBundleShortVersionString': self.pin[0]}))

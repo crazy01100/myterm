@@ -6,8 +6,22 @@ struct ConnectionAuditLogView: View {
     @EnvironmentObject private var store: ConnectionAuditStore
     @EnvironmentObject private var syncCoordinator: AutomaticSyncCoordinator
     @EnvironmentObject private var auditSync: AutomaticConnectionAuditSyncStore
+    #if MYTERM_RDP_P4
+    @EnvironmentObject private var desktops: RDPProfileStore
+    @EnvironmentObject private var history: RDPDesktopHistoryStore
+    #endif
     @State private var searchText = ""
     @State private var filter: ConnectionAuditFilter = .all
+
+    #if MYTERM_RDP_P4
+    private var logsStatus: String { syncCoordinator.logsMessage }
+    private var logsSuccess: Date? { syncCoordinator.lastLogsSuccess }
+    private var logsError: Bool { syncCoordinator.logsHaveError }
+    #else
+    private var logsStatus: String { "Logs：\(auditSync.status.message)" }
+    private var logsSuccess: Date? { auditSync.lastSuccessfulSyncAt }
+    private var logsError: Bool { auditSync.status.isError }
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,20 +29,23 @@ struct ConnectionAuditLogView: View {
             Divider()
             if syncCoordinator.isEnabled {
                 HStack {
-                    Text("Logs：\(auditSync.status.message)")
+                    Text(logsStatus)
                     Spacer()
-                    if let date = auditSync.lastSuccessfulSyncAt {
+                    if let date = logsSuccess {
                         Text("最後成功：\(date.formatted(date: .abbreviated, time: .standard))")
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(auditSync.status.isError ? .orange : .secondary)
+                .foregroundStyle(logsError ? .orange : .secondary)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 6)
             }
             if let error = store.lastError {
                 errorBanner(error)
             }
+            #if MYTERM_RDP_P4
+            if let error = history.error { errorBanner(error) }
+            #endif
             if filteredRecords.isEmpty {
                 emptyState
             } else {
@@ -39,6 +56,14 @@ struct ConnectionAuditLogView: View {
         .onAppear { syncCoordinator.request(.logsOpened) }
     }
 
+    private var recordSummary: String {
+        #if MYTERM_RDP_P4
+        "SSH \(store.records.count) · RDP \(history.index.records.count)"
+        #else
+        "\(store.records.count) 筆互動式 SSH 連線記錄 · 保留 30 天"
+        #endif
+    }
+
     private var toolbar: some View {
         HStack(spacing: 14) {
             Button("返回主機", systemImage: "arrow.left", action: onReturnToHosts)
@@ -47,12 +72,12 @@ struct ConnectionAuditLogView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Logs")
                     .font(.title2.bold())
-                Text("\(store.records.count) 筆互動式 SSH 連線記錄 · 保留 30 天")
+                Text(recordSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            TextField("搜尋主機、帳號、位址或裝置", text: $searchText)
+            TextField("搜尋連線紀錄", text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 300)
             Picker("結果", selection: $filter) {
@@ -93,7 +118,16 @@ struct ConnectionAuditLogView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(filteredRecords) { record in
+                            #if MYTERM_RDP_P4
+                            switch record {
+                            case .ssh(let ssh):
+                                ConnectionAuditRow(record: ssh, layout: layout)
+                            case .desktop(let item, let name):
+                                DesktopAuditRow(record: item, name: name, layout: layout)
+                            }
+                            #else
                             ConnectionAuditRow(record: record, layout: layout)
+                            #endif
                             Divider().padding(.leading, 24)
                         }
                     }
@@ -109,11 +143,15 @@ struct ConnectionAuditLogView: View {
                 systemImage: "clock.arrow.circlepath"
             )
         } description: {
+            #if MYTERM_RDP_P4
+            if !searchText.isEmpty || filter != .all { Text("請調整搜尋文字或結果篩選。") }
+            #else
             Text(
                 searchText.isEmpty && filter == .all
                     ? "從這個版本開始，由主機庫開啟的互動式 SSH 連線會記錄於此；不會保存命令或終端輸出。"
                     : "請調整搜尋文字或結果篩選。"
             )
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -128,6 +166,13 @@ struct ConnectionAuditLogView: View {
             .background(Color.orange.opacity(0.08))
     }
 
+    #if MYTERM_RDP_P4
+    private var filteredRecords: [LocalConnectionItem] {
+        LocalConnectionItem.timeline(ssh: store.records, desktop: history.index.records,
+                                     profiles: desktops.selections, search: searchText,
+                                     includeSSH: filter.matches, includeDesktop: filter.matchesDesktop)
+    }
+    #else
     private var filteredRecords: [ConnectionAuditRecord] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.records.filter { record in
@@ -139,7 +184,98 @@ struct ConnectionAuditLogView: View {
     private func searchableText(for record: ConnectionAuditRecord) -> String {
         "\(record.hostName) \(record.username) \(record.hostname) \(record.port) \(record.sourceDeviceName ?? "")"
     }
+    #endif
 }
+
+#if MYTERM_RDP_P4
+private struct DesktopAuditRow: View {
+    let record: RDPDesktopRecord
+    let name: String
+    let layout: ConnectionAuditColumnLayout
+
+    var body: some View {
+        HStack(spacing: layout.spacing) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.startedAt.formatted(.dateTime.year().month(.abbreviated).day()
+                    .locale(Locale(identifier: "zh_Hant_TW"))))
+                    .font(.body.weight(.medium))
+                Text(timeRange)
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                if record.state == .connected {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in duration(at: context.date) }
+                } else {
+                    duration(at: record.endedAt ?? record.startedAt)
+                }
+            }
+            .frame(width: layout.timeWidth, alignment: .leading)
+
+            HStack(spacing: 12) {
+                Image(systemName: "desktopcomputer").font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(AppVisualTheme.accent).frame(width: 42, height: 42)
+                    .background(AppVisualTheme.subtleSurface, in: .rect(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text("RDP").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: layout.hostWidth, alignment: .leading)
+
+            HStack(spacing: 8) {
+                Image(systemName: (record.source?.kind ?? .unknown).symbol)
+                    .frame(width: 18)
+                Text(record.source?.name ?? "舊版未記錄").lineLimit(1)
+            }
+            .font(.callout.weight(.medium))
+            .frame(width: layout.deviceWidth, alignment: .leading)
+            .help(record.source?.name ?? "舊版未記錄")
+            VStack(alignment: .leading, spacing: 4) {
+                Label(record.state.title, systemImage: symbol)
+                    .font(.callout.weight(.semibold)).foregroundStyle(color)
+                if let reason = record.reason {
+                    Text(reason.title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .frame(width: layout.resultWidth, alignment: .leading)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24).padding(.vertical, 14)
+        .background(AppVisualTheme.raisedSurface).contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeRange: String {
+        let format = Date.FormatStyle.dateTime.hour().minute().second().locale(Locale(identifier: "zh_Hant_TW"))
+        let end = record.endedAt?.formatted(format) ?? (record.state.ongoing ? "現在" : "—")
+        return record.startedAt.formatted(format) + "－" + end
+    }
+    private func duration(at time: Date) -> some View {
+        let text = record.duration(at: time).map { interval in
+            let seconds = Int(min(interval, Double(Int32.max)))
+            return String(format: "已登入 %d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
+        }
+        return Text(text ?? "持續時間 —").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+    }
+    private var symbol: String {
+        switch record.state {
+        case .connecting: "ellipsis.circle.fill"
+        case .connected: "circle.fill"
+        case .waiting, .unconfirmed: "questionmark.circle.fill"
+        case .completed: "checkmark.circle.fill"
+        case .failed: "xmark.circle.fill"
+        case .cancelled: "minus.circle.fill"
+        case .interrupted: "exclamationmark.circle.fill"
+        }
+    }
+    private var color: Color {
+        switch record.state {
+        case .connecting, .waiting, .unconfirmed, .interrupted: .orange
+        case .connected, .completed: .green
+        case .failed: .red
+        case .cancelled: .secondary
+        }
+    }
+}
+#endif
 
 private struct ConnectionAuditRow: View {
     let record: ConnectionAuditRecord
@@ -192,7 +328,7 @@ private struct ConnectionAuditRow: View {
             .frame(width: layout.hostWidth, alignment: .leading)
 
             HStack(spacing: 8) {
-                Image(systemName: "laptopcomputer")
+                Image(systemName: (record.sourceDeviceKind ?? .unknown).symbol)
                     .frame(width: 18)
                 Text(record.sourceDeviceName ?? "舊版未記錄")
                     .lineLimit(1)
@@ -342,6 +478,19 @@ private enum ConnectionAuditFilter: String, CaseIterable, Identifiable {
     case completed
     case failed
     case ongoing
+    #if MYTERM_RDP_P4
+    case unconfirmed
+
+    func matchesDesktop(_ state: RDPDesktopRecord.State) -> Bool {
+        switch self {
+        case .all: true
+        case .ongoing: state.ongoing
+        case .completed: state == .completed
+        case .failed: state == .failed || state == .cancelled || state == .interrupted
+        case .unconfirmed: state == .waiting || state == .unconfirmed
+        }
+    }
+    #endif
 
     var id: Self { self }
 
@@ -351,6 +500,9 @@ private enum ConnectionAuditFilter: String, CaseIterable, Identifiable {
         case .completed: "成功／已完成"
         case .failed: "失敗／取消"
         case .ongoing: "進行中"
+        #if MYTERM_RDP_P4
+        case .unconfirmed: "登入未確認"
+        #endif
         }
     }
 
@@ -360,6 +512,9 @@ private enum ConnectionAuditFilter: String, CaseIterable, Identifiable {
         case .completed: status == .completed
         case .failed: status == .failed || status == .cancelled || status == .interrupted
         case .ongoing: status.isOngoing
+        #if MYTERM_RDP_P4
+        case .unconfirmed: false
+        #endif
         }
     }
 }

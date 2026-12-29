@@ -6,6 +6,7 @@ trap 'rm -rf "$test_dir"' EXIT
 cd "$project_dir"
 swiftc -D MYTERM_SELF_TESTS \
     Sources/MySSHClient/Models/HostProfile.swift \
+    Sources/MySSHClient/Models/ConnectionLogSource.swift \
     Sources/MySSHClient/Models/ConnectionAuditRecord.swift \
     Sources/MySSHClient/Services/AppPaths.swift \
     Sources/MySSHClient/Services/SyncDeviceIdentityStore.swift \

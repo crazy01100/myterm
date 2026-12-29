@@ -4,6 +4,11 @@ import Foundation
 /// A single direct connection. No endpoint text from a file or a URL is passed through.
 struct RDPConnectionRequest: Equatable, Sendable {
     enum Display: String, CaseIterable, Sendable {
+        static let preferenceKey = "rdp.display.v1"
+        static var preferred: Self {
+            UserDefaults.standard.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .client
+        }
+
         case client = "依 Windows App 設定"
         case window = "視窗"
         case fullScreen = "全螢幕"

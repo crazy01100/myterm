@@ -23,7 +23,7 @@
     <!-- CFBundleShortVersionString、CFBundleVersion 與 MyTermBuildDate
          由 scripts/build-app.sh 在建置時注入，避免版本散落在多個檔案。 -->
     <key>LSMinimumSystemVersion</key>
-    <string>26.0</string>
+    <string>27.0</string>
     <key>LSArchitecturePriority</key>
     <array>
         <string>arm64</string>

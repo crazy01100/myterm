@@ -18,17 +18,28 @@ struct HostEditorDraft {
     private(set) var service: Service
     var name: String
     var hostname: String {
-        didSet { if hostname != oldValue { password = "" } }
+        didSet { if hostname != oldValue { clearInput() } }
     }
     var groupID: UUID?
     var notes: String
     var ssh: HostProfile {
-        didSet { if ssh.authenticationMethod != oldValue.authenticationMethod { password = "" } }
+        didSet { if ssh.authenticationMethod != oldValue.authenticationMethod { clearInput() } }
     }
     private var sshLogin: Login
     private var rdpLogin: Login
     private let rdpID: UUID
     var password = ""
+    var removeRDPPassword = false
+
+    mutating func clearInput() {
+        password = ""
+        removeRDPPassword = false
+    }
+
+    var newRDPPassword: Data? {
+        guard service == .rdp, hasDefaultUsername, !password.isEmpty, !removeRDPPassword else { return nil }
+        return Data(password.utf8)
+    }
 
     init(profile: HostProfile?, defaultGroupID: UUID? = nil, preferRDP: Bool = false) {
         let source = profile ?? HostProfile()
@@ -62,14 +73,14 @@ struct HostEditorDraft {
 
     mutating func select(_ next: Service) {
         guard isNew, service != next else { return }
-        password = ""
+        clearInput()
         service = next
     }
 
     var port: String {
         get { service == .ssh ? sshLogin.port : rdpLogin.port }
         set {
-            if port != newValue { password = "" }
+            if port != newValue { clearInput() }
             if service == .ssh { sshLogin.port = newValue } else { rdpLogin.port = newValue }
         }
     }
@@ -77,7 +88,7 @@ struct HostEditorDraft {
     var account: String {
         get { service == .ssh ? sshLogin.account : rdpLogin.account }
         set {
-            if account != newValue { password = "" }
+            if account != newValue { clearInput() }
             if service == .ssh { sshLogin.account = newValue } else { rdpLogin.account = newValue }
         }
     }

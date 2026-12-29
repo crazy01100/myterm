@@ -29,7 +29,7 @@ SOURCES = {'package.json', 'package-lock.json', 'Config/Security/node-tools.json
     'scripts/project-node.sh', 'scripts/node-toolchain.py', 'scripts/firebase-tools.sh',
     'scripts/firebase-command-policy.py', 'scripts/verify-firebase-tools.cjs',
     '.github/workflows/security-gate.yml', '.github/workflows/security-checks.yml',
-    '.github/workflows/deploy-update-site.yml'}
+    '.github/workflows/deploy-update-site.yml', '.github/workflows/native-rdp.yml'}
 NPM_SOURCES = {'package.json', 'lib/commands/ci.js',
     'node_modules/@npmcli/arborist/lib/arborist/rebuild.js',
     'node_modules/@npmcli/run-script/lib/run-script-pkg.js',

@@ -303,3 +303,49 @@ test("RDP 主機隔離集合：owner、版本、刪除與密文界線", async ()
   await assertFails(setDoc(doc(db, `users/rdp-alice/vault/${id}`), valid()));
   await assertSucceeds(setDoc(doc(db, `users/rdp-alice/vault/${id}`), validMetadataRecord("host")));
 });
+
+const desktopLogID = "60000000-3000-4000-8000-000000000001";
+const desktopLogPath = "users/desktop-owner/rdpConnectionLogs";
+function desktopLog() {
+  return { ...validConnectionAuditRecord(), recordType: "rdpConnectionAudit" };
+}
+
+test("原生 RDP 紀錄只接受本人建立、讀取及刪除，不能覆寫", async () => {
+  const db = testEnvironment.authenticatedContext("desktop-owner").firestore();
+  const ref = doc(db, desktopLogPath, desktopLogID);
+  await assertSucceeds(setDoc(ref, desktopLog()));
+  await assertSucceeds(getDoc(ref));
+  await assertSucceeds(getDocs(collection(db, desktopLogPath)));
+  await assertFails(updateDoc(ref, { ciphertext: Bytes.fromUint8Array(new Uint8Array([7])) }));
+  await assertFails(setDoc(ref, desktopLog()));
+  await assertSucceeds(deleteDoc(ref));
+});
+
+test("RDP 紀錄隔離匿名和其他帳號", async () => {
+  const db = testEnvironment.authenticatedContext("desktop-owner").firestore();
+  await assertSucceeds(setDoc(doc(db, desktopLogPath, desktopLogID), desktopLog()));
+  for (const client of [testEnvironment.unauthenticatedContext(), testEnvironment.authenticatedContext("other")]) {
+    const other = client.firestore();
+    const ref = doc(other, desktopLogPath, desktopLogID);
+    await assertFails(getDoc(ref));
+    await assertFails(getDocs(collection(other, desktopLogPath)));
+    await assertFails(setDoc(doc(other, desktopLogPath, "60000000-3000-4000-8000-000000000002"), desktopLog()));
+    await assertFails(deleteDoc(ref));
+  }
+});
+
+test("RDP 紀錄拒絕其他格式、明文、錯誤版本與錯誤集合", async () => {
+  const db = testEnvironment.authenticatedContext("desktop-owner").firestore();
+  const ref = doc(db, desktopLogPath, "60000000-3000-4000-8000-000000000003");
+  const bytes = n => Bytes.fromUint8Array(new Uint8Array(n));
+  for (const diff of [
+    { sourceDeviceName: "fixture" }, { password: "fixture" }, { recordType: "connectionAudit" },
+    { recordType: "rdpProfile" }, { ciphertext: bytes(0) }, { ciphertext: bytes(65537) },
+    { ciphertext: "fixture" }, { nonce: bytes(11) }, { authenticationTag: bytes(15) },
+    { formatVersion: 2 }, { keyVersion: 0 }
+  ]) await assertFails(setDoc(ref, { ...desktopLog(), ...diff }));
+  await assertFails(setDoc(doc(db, desktopLogPath, "invalid"), desktopLog()));
+  await assertFails(setDoc(doc(db, "users/desktop-owner/connectionLogs", desktopLogID), desktopLog()));
+  await assertFails(setDoc(doc(db, "users/desktop-owner/rdpProfiles", desktopLogID), desktopLog()));
+  await assertSucceeds(setDoc(ref, desktopLog()));
+});

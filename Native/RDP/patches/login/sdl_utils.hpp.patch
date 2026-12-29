@@ -1,0 +1,25 @@
+--- a/client/SDL/SDL3/sdl_utils.hpp
++++ b/client/SDL/SDL3/sdl_utils.hpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client
+@@ -66,17 +67,6 @@
+ 	SDL_EVENT_USER_SCARD_RESULT
+ };
+ 
+-typedef struct
+-{
+-	Uint32 type;
+-	Uint32 timestamp;
+-	char* title;
+-	char* user;
+-	char* domain;
+-	char* password;
+-	Sint32 result;
+-} SDL_UserAuthArg;
+-
+ [[nodiscard]] bool sdl_push_user_event(Uint32 type, ...);
+ 
+ [[nodiscard]] bool sdl_push_quit();

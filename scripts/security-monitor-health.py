@@ -95,7 +95,14 @@ def evaluate(workflow, runs, artifacts, *, now=None, max_hours=48):
     return result
 
 
-def retained_report(blob, *, expected_run=None):
+
+def rdp_module():
+    spec=importlib.util.spec_from_file_location('rdp',Path(__file__).with_name('security-rdp.py'))
+    component=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(component)
+    return component
+
+def retained_report(blob, *, expected_run=None, require_rdp=False):
     if len(blob)>8*1024*1024:
         raise ValueError('Health artifact exceeds limit')
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
@@ -118,6 +125,9 @@ def retained_report(blob, *, expected_run=None):
         for field in ('runId','runAttempt','headSHA'):
             if expected_run.get(field) is None or receipt.get(field)!=expected_run[field]:
                 raise ValueError('Notification receipt belongs to another run or attempt')
+    if require_rdp or 'rdpCoverage' in report or 'rdpDigest' in receipt:
+        if receipt.get('rdpDigest')!=rdp_module().validate(report):
+            raise ValueError('Native desktop monitor evidence mismatch')
     if 'riskTriage' in report:
         spec=importlib.util.spec_from_file_location('health_triage',Path(__file__).with_name('security-risk-triage.py'))
         triage=importlib.util.module_from_spec(spec);spec.loader.exec_module(triage)
@@ -158,7 +168,7 @@ def artifact_bytes(identifier):
                           check=True,capture_output=True,timeout=25).stdout
 
 
-def check(fetcher=fetch,download=artifact_bytes):
+def check(fetcher=fetch,download=artifact_bytes,*, require_rdp=False):
     workflow = fetcher(f'repos/{REPOSITORY}/actions/workflows/{WORKFLOW}')
     # Bounded search. A crowded history cannot become a false healthy result.
     runs = fetcher(f'repos/{REPOSITORY}/actions/workflows/{WORKFLOW}/runs?branch=main&per_page=100')['workflow_runs']
@@ -166,7 +176,7 @@ def check(fetcher=fetch,download=artifact_bytes):
     result=evaluate(workflow, runs, artifacts)
     if result['healthy']:
         try:
-            result.update(retained_report(download(result['artifactId']),expected_run=result))
+            result.update(retained_report(download(result['artifactId']),expected_run=result, require_rdp=require_rdp))
         except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile,subprocess.SubprocessError):
             result.update(healthy=False,status='incomplete-evidence',reason='Retained artifact does not prove a complete recent scan')
     return result
@@ -177,7 +187,7 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
     try:
-        result = check()
+        result = check(require_rdp=True)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         result = {'schemaVersion': 1, 'healthy': False, 'status': 'unavailable',
                   'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),

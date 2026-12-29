@@ -62,6 +62,7 @@ private struct PendingHostImport: Identifiable {
 
 struct SettingsView: View {
     @EnvironmentObject private var hostStore: HostStore
+    @EnvironmentObject private var rdpStore: RDPProfileStore
     @EnvironmentObject private var dataTransferCoordinator: DataTransferCoordinator
     @EnvironmentObject private var shortcutStore: AppShortcutStore
     @EnvironmentObject private var syncSettingsStore: SyncSettingsStore
@@ -98,6 +99,11 @@ struct SettingsView: View {
     @State private var showingUnifiedSyncSetup = false
     @State private var showingSyncDiagnostics = false
     @State private var showingSyncDiagnosticsDetails = false
+    #if MYTERM_RDP_P4
+    @AppStorage(RDPDesktopPreferences.native) private var useMyTermDesktop = false
+    @AppStorage(RDPDesktopPreferences.acceleration) private var accelerateDesktop = true
+    @AppStorage(RDPConnectionRequest.Display.preferenceKey) private var windowsDisplay = RDPConnectionRequest.Display.client
+    #endif
     @AppStorage(TerminalMessageHighlight.storageKey) private var messageHighlightEnabled = true
 
     var body: some View {
@@ -184,6 +190,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showingUnifiedSyncSetup) {
             UnifiedSyncActivationView(setupStore: unifiedSyncSetupStore)
                 .environmentObject(hostStore)
+                .environmentObject(rdpStore)
                 .environmentObject(syncSettingsStore)
                 .environmentObject(cloudAccountStore)
                 .environmentObject(vaultSetupStore)
@@ -308,7 +315,12 @@ struct SettingsView: View {
             }
 
             Section("跨裝置同步") {
-                Toggle("同步主機、群組、密碼、連線紀錄、常用指令與遠端書籤", isOn: Binding(
+                #if MYTERM_RDP_P4
+                let syncTitle = "同步主機、群組、密碼、已結束的 SSH 與 RDP 紀錄、常用指令及遠端書籤"
+                #else
+                let syncTitle = "同步主機、群組、SSH 與 RDP 密碼、已結束的 SSH 紀錄、常用指令及遠端書籤"
+                #endif
+                Toggle(syncTitle, isOn: Binding(
                     get: { syncSettingsStore.metadataSyncEnabled },
                     set: { enabled in
                         if enabled {
@@ -318,7 +330,7 @@ struct SettingsView: View {
                             }
                             unifiedSyncSetupStore.reset()
                             showingUnifiedSyncSetup = true
-                            unifiedSyncSetupStore.prepare(accountStore: cloudAccountStore)
+                            unifiedSyncSetupStore.prepare(accountStore: cloudAccountStore, rdpStore: rdpStore)
                         } else {
                             do {
                                 try syncSettingsStore.setMetadataSyncEnabled(false)
@@ -348,6 +360,11 @@ struct SettingsView: View {
                            outcome != .completed && outcome != .disabled {
                             Text("RDP " + outcome.message).font(.caption).foregroundStyle(.secondary)
                         }
+                        #if MYTERM_RDP_P4
+                        if let outcome = automaticSyncCoordinator.desktopLogsOutcome, outcome != .completed {
+                            Text("RDP 紀錄 " + outcome.message).font(.caption).foregroundStyle(.secondary)
+                        }
+                        #endif
                         Text(lastSyncDescription)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -926,6 +943,25 @@ struct SettingsView: View {
         }
     }
 
+    private func signOut() {
+        #if MYTERM_RDP_P4
+        let sessions = RDPDesktopSessions.shared
+        let attempts = sessions.interruptedBySignOut
+        if !attempts.isEmpty {
+            let generation = rdpStore.generation
+            let alert = NSAlert()
+            alert.messageText = "中斷遠端桌面並登出這台 Mac？"
+            alert.informativeText = "MyTerm 會中斷目前帳號的遠端桌面連線，不會登出遠端系統。"
+            alert.addButton(withTitle: "返回").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "中斷並登出")
+            guard alert.runModal() == .alertSecondButtonReturn,
+                  generation == rdpStore.generation,
+                  sessions.interruptedBySignOut.isSubset(of: attempts) else { return }
+        }
+        #endif
+        cloudAccountStore.signOut()
+    }
+
     @ViewBuilder
     private var cloudAccountView: some View {
         switch cloudAccountStore.state {
@@ -970,7 +1006,7 @@ struct SettingsView: View {
                 Image(systemName: "person.crop.circle.badge.checkmark")
                     .foregroundStyle(.green)
             }
-            Button("登出這台 Mac") { cloudAccountStore.signOut() }
+            Button("登出這台 Mac") { signOut() }
 
         case .failed(let message):
             Label("Google 登入未完成", systemImage: "exclamationmark.triangle")
@@ -986,7 +1022,7 @@ struct SettingsView: View {
                 if cloudAccountStore.canRetryGoogleSignIn {
                     Button("使用其他 Google 帳號") { cloudAccountStore.signInWithDifferentAccount() }
                 }
-                Button("清除本機登入狀態") { cloudAccountStore.signOut() }
+                Button("清除本機登入狀態") { signOut() }
             }
         }
     }
@@ -1004,6 +1040,21 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
             }
+            #if MYTERM_RDP_P4
+            if RDPDesktopEngine.supported {
+                Section("遠端桌面") {
+                    Picker("預設開啟方式", selection: $useMyTermDesktop) {
+                        Text("Windows App").tag(false)
+                        Text("MyTerm").tag(true)
+                    }
+                    if useMyTermDesktop {
+                        Toggle("MyTerm 硬體加速", isOn: $accelerateDesktop)
+                    } else {
+                        RDPDisplayPicker(display: $windowsDisplay)
+                    }
+                }
+            }
+            #endif
             Section("終端訊息") {
                 Toggle("訊息等級標籤分色", isOn: $messageHighlightEnabled)
             }
@@ -1603,6 +1654,7 @@ private struct SyncDiagnosticsView: View {
 private struct UnifiedSyncActivationView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var hostStore: HostStore
+    @EnvironmentObject private var rdpStore: RDPProfileStore
     @EnvironmentObject private var settings: SyncSettingsStore
     @EnvironmentObject private var accountStore: CloudAccountStore
     @EnvironmentObject private var vaultSetupStore: VaultSetupStore
@@ -1641,8 +1693,15 @@ private struct UnifiedSyncActivationView: View {
             footer
         }
         .padding(26)
-        .frame(width: 620, height: 500)
+        .frame(width: 620, height: 590)
         .interactiveDismissDisabled(preventsInteractiveDismiss)
+        .onDisappear {
+            clearSensitiveInput()
+            switch setupStore.state {
+            case .awaitingPassphrase, .needsCloudAdoption, .failed: setupStore.reset()
+            default: break
+            }
+        }
     }
 
     private var header: some View {
@@ -1653,9 +1712,41 @@ private struct UnifiedSyncActivationView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("啟用跨裝置同步")
                     .font(.title2.weight(.semibold))
-                Text("主機、群組、密碼與已結束連線紀錄會一起同步；私鑰檔案與 known_hosts 保留在本機。")
+                Group {
+                    #if MYTERM_RDP_P4
+                    Text("同步 SSH 與 RDP 主機、密碼及已結束的連線紀錄、群組、常用指令及遠端書籤。私鑰檔案與 known_hosts 保留在本機。")
+                    #else
+                    Text("同步 SSH 與 RDP 主機、群組、SSH 與 RDP 密碼、已結束的 SSH 連線紀錄、常用指令及遠端書籤。私鑰檔案與 known_hosts 保留在本機。")
+                    #endif
+                }
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mergeReview(includingSSH: Bool) -> some View {
+        if let destination = setupStore.destination {
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent("Google 帳號", value: destination)
+                let ssh = includingSSH ? hostStore.hosts : []
+                if !setupStore.localDesktops.isEmpty || !ssh.isEmpty {
+                    let count = setupStore.localDesktops.count
+                    DisclosureGroup(includingSSH ? "合併本機主機（SSH \(ssh.count) 台、RDP \(count) 台）" : "合併本機 RDP 主機（\(count) 台）") {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(setupStore.localDesktops) { profile in
+                                    LabeledContent("RDP · \(profile.displayName)", value: profile.detail)
+                                }
+                                ForEach(ssh) { host in
+                                    LabeledContent("SSH · \(host.displayName)", value: "\(host.hostname):\(host.port)")
+                                }
+                            }
+                        }
+                        .frame(height: 82)
+                    }
+                }
             }
         }
     }
@@ -1668,12 +1759,9 @@ private struct UnifiedSyncActivationView: View {
 
         case .awaitingPassphrase(let mode):
             VStack(alignment: .leading, spacing: 14) {
+                mergeReview(includingSSH: true)
                 Text(mode.title)
                     .font(.headline)
-                Text(mode == .create
-                    ? "這組密語會保護新建立的端對端加密主金鑰。"
-                    : "使用原本的同步密語，安全取回這個帳戶的端對端加密主金鑰。")
-                    .foregroundStyle(.secondary)
 
                 SecureField("同步密語", text: $passphrase)
                     .textFieldStyle(.roundedBorder)
@@ -1698,6 +1786,7 @@ private struct UnifiedSyncActivationView: View {
 
         case .needsCloudAdoption:
             VStack(alignment: .leading, spacing: 14) {
+                mergeReview(includingSSH: false)
                 Label("這台 Mac 留有較舊的本機資料", systemImage: "arrow.triangle.branch")
                     .font(.headline)
                     .foregroundStyle(.orange)
@@ -1705,7 +1794,7 @@ private struct UnifiedSyncActivationView: View {
                     .foregroundStyle(.secondary)
                 Label("建議採用雲端資料完成這台 Mac 的首次同步。MyTerm 會先備份本機主機與群組，保留可沿用的本機私鑰路徑；相同主機的密碼若不同，將採用雲端版本。", systemImage: "externaldrive.badge.timemachine")
                     .font(.callout)
-                Text("這個動作不會用這台 Mac 的舊主機資料覆蓋雲端版本。")
+                Text("採用雲端 SSH 資料不會覆蓋雲端版本。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1715,9 +1804,6 @@ private struct UnifiedSyncActivationView: View {
                 Label("跨裝置同步已成功啟用", systemImage: "checkmark.shield.fill")
                     .font(.headline)
                     .foregroundStyle(.green)
-                Text("MyTerm 已完成保管庫、雲端封套、首次資料合併、密碼同步與回讀驗證。之後會在本機變更、App 回到前景及定期檢查時自動同步。")
-                    .foregroundStyle(.secondary)
-
                 if let recoveryKey {
                     Text("請保存這把一次性復原金鑰")
                         .font(.headline)
@@ -1775,12 +1861,13 @@ private struct UnifiedSyncActivationView: View {
                     dismiss()
                 }
                 Spacer()
-                Button("啟用同步") {
+                Button(setupStore.localDesktops.isEmpty && hostStore.hosts.isEmpty ? "啟用同步" : "合併並啟用同步") {
                     let submitted = passphrase
                     clearSensitiveInput()
                     setupStore.activate(
                         passphrase: submitted,
                         hostStore: hostStore,
+                        rdpStore: rdpStore,
                         settings: settings,
                         accountStore: accountStore,
                         vaultSetupStore: vaultSetupStore
@@ -1807,7 +1894,7 @@ private struct UnifiedSyncActivationView: View {
                 Button("重新開始") {
                     clearSensitiveInput()
                     setupStore.reset()
-                    setupStore.prepare(accountStore: accountStore)
+                    setupStore.prepare(accountStore: accountStore, rdpStore: rdpStore)
                 }
                 .buttonStyle(.borderedProminent)
 
@@ -1817,9 +1904,10 @@ private struct UnifiedSyncActivationView: View {
                     dismiss()
                 }
                 Spacer()
-                Button("使用雲端資料並啟用同步") {
+                Button(setupStore.localDesktops.isEmpty ? "使用雲端資料並啟用同步" : "採用雲端 SSH、合併 RDP 並啟用同步") {
                     setupStore.adoptCloudData(
                         hostStore: hostStore,
+                        rdpStore: rdpStore,
                         settings: settings,
                         accountStore: accountStore,
                         vaultSetupStore: vaultSetupStore

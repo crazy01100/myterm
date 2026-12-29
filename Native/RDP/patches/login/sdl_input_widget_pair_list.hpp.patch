@@ -1,0 +1,34 @@
+--- a/client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.hpp
++++ b/client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.hpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -26,6 +27,7 @@
+ #include "sdl_widget_list.hpp"
+ #include "sdl_input_widget_pair.hpp"
+ #include "sdl_buttons.hpp"
++#include "myterm_login.hpp"
+ 
+ class SdlInputWidgetPairList : public SdlWidgetList
+ {
+@@ -42,6 +44,8 @@
+ 	SdlInputWidgetPairList& operator=(SdlInputWidgetPairList&& other) = delete;
+ 
+ 	[[nodiscard]] int run(std::vector<std::string>& result);
++    [[nodiscard]] std::optional<myterm::Answer> prompt(myterm::Exchange& exchange, Sint32 id,
++                                                       myterm::Secret initial);
+ 	void parent(SDL_Window* parent);
+ 
+   protected:
+@@ -55,7 +59,8 @@
+ 		INPUT_BUTTON_CANCEL = -2
+ 	};
+ 
+-	[[nodiscard]] ssize_t next(ssize_t current, bool backward = false);
++	[[nodiscard]] int interact(myterm::Exchange* exchange, Sint32 id);
++    [[nodiscard]] ssize_t next(ssize_t current, bool backward = false);
+ 	[[nodiscard]] bool valid(ssize_t current) const;
+ 	[[nodiscard]] std::shared_ptr<SdlInputWidgetPair> get(ssize_t index);
+ 

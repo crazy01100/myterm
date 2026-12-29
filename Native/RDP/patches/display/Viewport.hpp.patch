@@ -1,0 +1,39 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Viewport.hpp
+@@ -0,0 +1,36 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <optional>
++
++namespace fixedDesk {
++struct Point { double x, y; };
++struct Viewport {
++    int dx, dy, dw, dh;        // content pixels, excluding borders
++    int sw, sh, pw, ph;        // desktop and drawable pixels
++    int ww, wh;                // local window points
++    static std::optional<Viewport> fit(int sw,int sh,int pw,int ph,int ww,int wh) {
++        if (sw<=0 || sh<=0 || sw>3840 || sh>2160 || pw<=0 || ph<=0 || ww<=0 || wh<=0 ||
++            std::max({pw,ph,ww,wh})>16384) return {};
++        auto scale=std::min(double(pw)/sw,double(ph)/sh);
++        int w=std::max(1,int(std::lround(sw*scale)));
++        int h=std::max(1,int(std::lround(sh*scale)));
++        return Viewport{(pw-w)/2,(ph-h)/2,w,h,sw,sh,pw,ph,ww,wh};
++    }
++    Point local(Point p) const {
++        return {(dx+p.x*dw/sw)*ww/pw,(dy+p.y*dh/sh)*wh/ph};
++    }
++    Point delta(Point p) const {
++        return {p.x*pw/ww*sw/dw,p.y*ph/wh*sh/dh};
++    }
++    std::optional<Point> remote(Point p,bool captured=false) const {
++        const double x=p.x*pw/ww-dx, y=p.y*ph/wh-dy;
++        if (!std::isfinite(x) || !std::isfinite(y)) return {};
++        if (!captured && (x<0 || y<0 || x>=dw || y>=dh)) return {};
++        return Point{std::floor(std::clamp(x*sw/dw,0.,double(sw-1))),
++                     std::floor(std::clamp(y*sh/dh,0.,double(sh-1)))};
++    }
++};
++}

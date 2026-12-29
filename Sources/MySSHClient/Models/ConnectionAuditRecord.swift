@@ -26,6 +26,7 @@ struct ConnectionAuditRecord: Identifiable, Codable, Equatable {
     let connectionProtocol: String
     var sourceDeviceID: UUID?
     var sourceDeviceName: String?
+    var sourceDeviceKind: ConnectionLogSource.Kind?
     var platform: HostPlatform?
     let startedAt: Date
     var connectedAt: Date?
@@ -45,6 +46,7 @@ struct ConnectionAuditRecord: Identifiable, Codable, Equatable {
         username: String,
         sourceDeviceID: UUID? = nil,
         sourceDeviceName: String? = nil,
+        sourceDeviceKind: ConnectionLogSource.Kind? = nil,
         platform: HostPlatform?,
         startedAt: Date
     ) {
@@ -58,6 +60,7 @@ struct ConnectionAuditRecord: Identifiable, Codable, Equatable {
         connectionProtocol = "ssh"
         self.sourceDeviceID = sourceDeviceID
         self.sourceDeviceName = sourceDeviceName
+        self.sourceDeviceKind = sourceDeviceKind
         self.platform = platform
         self.startedAt = startedAt
         status = .connecting
@@ -105,6 +108,7 @@ struct ConnectionAuditIndex {
         at date: Date,
         sourceDeviceID: UUID? = nil,
         sourceDeviceName: String? = nil,
+        sourceDeviceKind: ConnectionLogSource.Kind? = nil,
         recordID: UUID = UUID()
     ) -> UUID {
         if let existing = records.last(where: {
@@ -122,6 +126,7 @@ struct ConnectionAuditIndex {
             username: username,
             sourceDeviceID: sourceDeviceID,
             sourceDeviceName: sourceDeviceName,
+            sourceDeviceKind: sourceDeviceKind,
             platform: host.detectedPlatform,
             startedAt: date
         )

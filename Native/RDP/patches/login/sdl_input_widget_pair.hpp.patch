@@ -1,0 +1,50 @@
+--- a/client/SDL/SDL3/dialogs/sdl_input_widget_pair.hpp
++++ b/client/SDL/SDL3/dialogs/sdl_input_widget_pair.hpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -25,6 +26,7 @@
+ #include <SDL3/SDL.h>
+ #include "sdl_widget.hpp"
+ #include "sdl_input_widget.hpp"
++#include "myterm_secret.hpp"
+ 
+ class SdlInputWidgetPair
+ {
+@@ -48,19 +50,22 @@
+ 	bool set_mouseover(bool mouseOver);
+ 	bool set_highlight(bool highlight);
+ 
+-	[[nodiscard]] bool set_str(const std::string& text);
++	[[nodiscard]] bool set_str(std::string_view text);
+ 	[[nodiscard]] bool remove_str(size_t count);
+-	[[nodiscard]] bool append_str(const std::string& text);
++	[[nodiscard]] bool append_str(std::string_view text);
+ 
+ 	[[nodiscard]] const SDL_FRect& input_rect() const;
+-	[[nodiscard]] std::string value() const;
++	[[nodiscard]] const std::string& value() const noexcept { return _text; }
++    [[nodiscard]] myterm::Secret takeSecret() noexcept { return std::move(secret_); }
++    [[nodiscard]] bool setInitial(myterm::Secret initial);
+ 
+ 	[[nodiscard]] bool readonly() const;
+ 
+ 	[[nodiscard]] bool update();
+ 
+   protected:
+-	[[nodiscard]] bool update_input_text(const std::string& txt);
++	[[nodiscard]] bool update_input_text(std::string_view txt);
++    bool redrawMask();
+ 
+ 	Uint32 _vpadding = 5;
+ 	Uint32 _hpadding = 10;
+@@ -69,5 +74,6 @@
+ 	Uint32 _flags{};
+ 	SdlWidget _label;
+ 	SdlInputWidget _input;
+-	std::string _text;
++	std::string _text; // Non-secret fields only.
++    myterm::Secret secret_;
+ };

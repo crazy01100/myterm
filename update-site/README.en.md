@@ -21,6 +21,8 @@ The deployment workflow is limited to the original repository; select `main` for
 
 ## Development-tool risk decisions
 
+Starting with version 2, deployment checks [licenses and credits](../THIRD_PARTY_NOTICES.en.md) directly in the signed ZIP after signature verification. Missing or mismatched notices stop deployment.
+
 Shared entries check the general source policy, current tools and purpose-specific risks. Closed cases retain their history without dedicated rechecks. Redeployment verifies pinned tools, signed assets and current release evidence; prior publication is not a substitute for current validation. See [security maintenance](../SECURITY_MAINTENANCE.en.md).
 
 Before Python security operations, run `scripts/setup-security-tools.sh` to bootstrap pip and both certifi copies from pinned official wheels/hashes. Monitoring covers source pins and current managed environments. These tools are not bundled in the App, so no App update is required. Reviewed CA trust is scoped to project security entries without changing system trust; see [security maintenance](../SECURITY_MAINTENANCE.en.md).

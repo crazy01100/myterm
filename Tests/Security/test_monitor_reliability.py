@@ -70,9 +70,12 @@ class MonitorHealthTests(unittest.TestCase):
             'findings':[{'severity':'high'}], 'toolchainCoverage':{'schemaVersion':1,'checksComplete':True,
             'errors':[],'inventoryDigest':'b'*64,'coverage':[{'checksComplete':True}],
             'supplierLimitations':[],'status':'complete'}}
+        from rdp_fixture import with_rdp, native
+        with_rdp(report)
         raw=json.dumps(report).encode()
         receipt={'schemaVersion':1,'complete':True,'reportSHA256':hashlib.sha256(raw).hexdigest(),
                  'riskIssues':'success','noticeIssues':'success','runId':1,'runAttempt':2,'headSHA':'a'*40}
+        receipt['rdpDigest']=native.validate(report)
         def archive():
             out=io.BytesIO()
             with zipfile.ZipFile(out,'w') as z:
@@ -80,7 +83,7 @@ class MonitorHealthTests(unittest.TestCase):
             return out.getvalue()
         expected={'runId':1,'runAttempt':2,'headSHA':'a'*40}
         self.assertIn('scanCheckedAt',h.retained_report(archive(),expected_run=expected)) # Findings are not failure.
-        for field,value in [('reportSHA256','c'*64),('runAttempt',1),('headSHA','d'*40),('noticeIssues','failure')]:
+        for field,value in [('rdpDigest','d'*64),('reportSHA256','c'*64),('runAttempt',1),('headSHA','d'*40),('noticeIssues','failure')]:
             original=receipt[field];receipt[field]=value
             with self.subTest(field=field),self.assertRaises(ValueError):h.retained_report(archive(),expected_run=expected)
             receipt[field]=original

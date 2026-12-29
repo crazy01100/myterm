@@ -161,6 +161,10 @@ final class HostStore: ObservableObject {
         return hosts.first { $0.id == id }
     }
 
+    #if MYTERM_RDP_P4
+    func lastSSHConnection(for id: UUID) -> Date? { connectionRecency.lastConnectedAt(for: id) }
+    #endif
+
     func hostsByMostRecentConnection(_ candidates: [HostProfile]) -> [HostProfile] {
         connectionRecency.sortingByMostRecentConnection(candidates, canonicalHosts: hosts)
     }

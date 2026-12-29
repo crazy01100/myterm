@@ -1,0 +1,9 @@
+(version 1)
+(allow default)
+; The only TCP stream is inherited. No new network sockets, redirects or listeners.
+(deny network*)
+(deny process-fork)
+(deny file-write* (require-not (require-any (subpath (param "LOCAL")) (literal "/dev/null"))))
+(deny file-read-data (require-all (subpath "/Users") (require-not (require-any (subpath (param "LOCAL")) (subpath (param "GUI")) (subpath (param "LIBS")) (subpath (param "PFX"))))))
+(deny file-read-data (subpath "/opt") (subpath "/Volumes") (subpath "/usr/local") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/Library/Keychains") (subpath "/private/var/db/krb5kdc") (literal "/private/etc/krb5.conf"))
+(deny mach-lookup (global-name "com.apple.GSSCred") (global-name "com.apple.Kerberos.kcm") (global-name "com.apple.HeimCred") (global-name "com.apple.securityd") (global-name "com.apple.SecurityServer"))

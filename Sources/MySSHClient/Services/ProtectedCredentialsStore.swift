@@ -7,16 +7,20 @@ import Foundation
 final class ProtectedCredentialsStore: ObservableObject {
     typealias PasswordReader = (UUID, @escaping (Result<Data?, Error>) -> Void) -> (() -> Void)?
     @Published private(set) var policy = ProtectedCredentialsPolicy()
-    @Published private(set) var selectedHost: HostProfile?
+    @Published private(set) var selectedHost: ProtectedCredentialRow?
     @Published private(set) var revealedPassword: String?
     @Published private(set) var isReading = false
     @Published private(set) var message: String?
     @Published private(set) var searchText = ""
-    @Published private(set) var visibleHosts: [HostProfile] = []
+    @Published private(set) var visibleHosts: [ProtectedCredentialRow] = []
     @Published private(set) var passwordIsMissing = false
     private let authentication: LocalUserAuthenticating
     private let clipboard: SensitiveClipboardStore
-    private let readPassword: PasswordReader
+    private let readSSHPassword: PasswordReader
+    private weak var desktop: RDPProfileStore?
+    private var desktopObservation: AnyCancellable?
+    private var desktopGeneration: UUID?
+    private let desktopQueue: DispatchQueue
     private let now: () -> TimeInterval
     private var hosts: [HostProfile] = []
     private var currentHost: ((UUID) -> HostProfile?)?
@@ -33,11 +37,14 @@ final class ProtectedCredentialsStore: ObservableObject {
 
     init(authentication: LocalUserAuthenticating, clipboard: SensitiveClipboardStore,
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         schedulesTimer: Bool = true, readPassword: @escaping PasswordReader) {
+         schedulesTimer: Bool = true,
+         desktopQueue: DispatchQueue = DispatchQueue(label: "MyTerm.credentials.rdp", qos: .userInitiated),
+         readPassword: @escaping PasswordReader) {
         self.authentication = authentication
         self.clipboard = clipboard
         self.now = now
-        self.readPassword = readPassword
+        self.readSSHPassword = readPassword
+        self.desktopQueue = desktopQueue
         if schedulesTimer {
             let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
@@ -128,13 +135,41 @@ final class ProtectedCredentialsStore: ObservableObject {
         policy.recordInteraction(at: now())
     }
 
+    func bindDesktop(_ desktop: RDPProfileStore) {
+        self.desktop = desktop
+        clipboard.observeDesktop(desktop)
+        desktopObservation = desktop.credentialSourceDidChange.sink { [weak self] in
+            self?.desktopDidChange()
+        }
+        desktopDidChange()
+    }
+
+    private func desktopDidChange() {
+        let previous = desktopGeneration
+        desktopGeneration = desktop?.generation
+        if let previous, previous != desktopGeneration {
+            lock(event: "遠端桌面帳號已變更")
+            return
+        }
+        refreshSelection()
+    }
+
     func updateHosts(_ hosts: [HostProfile]) {
         self.hosts = hosts
-        refreshVisibleHosts()
         clipboard.reconcile(hosts: hosts)
+        refreshSelection()
+    }
+
+    private func refreshSelection() {
+        refreshVisibleHosts()
         guard let selectedHost else { return }
-        guard let current = hosts.first(where: { $0.id == selectedHost.id }),
-              ProtectedCredentialIdentity(current) == ProtectedCredentialIdentity(selectedHost) else {
+        // Use the delivered SSH snapshot here. HostStore publishes in willSet.
+        let current: ProtectedCredentialRow?
+        switch selectedHost.id {
+        case .ssh(let id): current = hosts.first { $0.id == id }.map(ProtectedCredentialRow.init)
+        case .rdp(let id): current = desktop?.protectedCredential(id)
+        }
+        guard let current, current.identity == selectedHost.identity else {
             lock(event: "主機身分變動")
             return
         }
@@ -150,23 +185,31 @@ final class ProtectedCredentialsStore: ObservableObject {
         if let selectedHost, !visibleHosts.contains(where: { $0.id == selectedHost.id }) { clearSelection() }
     }
 
+    private var rows: [ProtectedCredentialRow] {
+        let ssh = hosts.map(ProtectedCredentialRow.init)
+        guard let desktop, desktop.credentialsAvailable else { return ssh }
+        return ssh + desktop.partition.entries.compactMap {
+            ProtectedCredentialRow($0, owner: desktop.scope, generation: desktop.generation)
+        }
+    }
+
     private func refreshVisibleHosts() {
-        visibleHosts = policy.authorizationID == nil ? [] : ProtectedCredentialsList.filtered(hosts, query: searchText)
+        visibleHosts = policy.authorizationID == nil ? [] : ProtectedCredentialsList.filtered(rows, query: searchText)
     }
 
     func passwordDidChange(hostID: UUID) {
-        clipboard.invalidate(hostID: hostID)
-        if selectedHost?.id == hostID { lock(event: "登入密碼變動") }
+        clipboard.invalidate(.ssh(hostID))
+        if selectedHost?.id == .ssh(hostID) { lock(event: "登入密碼變動") }
     }
 
-    func select(hostID: UUID) {
-        guard requireAccess(), visibleHosts.contains(where: { $0.id == hostID }),
-              let host = latestHost(hostID) else { return }
+    func select(_ key: ProtectedCredentialKey) {
+        guard requireAccess(), let row = visibleHosts.first(where: { $0.id == key }),
+              let host = latestHost(key), row.identity == host.identity else { return }
         cancelRead()
         hidePassword()
         message = nil
         selectedHost = host
-        selectedRevision = revision(hostID)
+        selectedRevision = sshRevision(key)
         passwordIsMissing = false
         policy.recordInteraction(at: now())
     }
@@ -184,7 +227,7 @@ final class ProtectedCredentialsStore: ObservableObject {
     func metadataForCopy(_ field: MetadataField) -> String? {
         guard requireAccess(), let host = selectedHost else { return nil }
         policy.recordInteraction(at: now())
-        return field == .account ? host.username : "\(host.hostname):\(host.port)"
+        return field == .account ? host.username : host.endpoint
     }
 
     func tick() {
@@ -196,24 +239,24 @@ final class ProtectedCredentialsStore: ObservableObject {
 
     private func readSelected(copying: Bool) {
         guard requireAccess(), !isReading, let selectedHost else { return }
-        let identity = ProtectedCredentialIdentity(selectedHost)
+        let identity = selectedHost.identity
         guard identity.canReadPassword else { message = "此主機目前不提供登入密碼查看。"; return }
         policy.recordInteraction(at: now())
         let authorization = policy.authorizationID
-        let sourceRevision = revision(identity.hostID)
+        let sourceRevision = sshRevision(identity.key)
         let operation = UUID()
         operationID = operation
         isReading = true
         message = nil
-        let cancellation = readPassword(identity.hostID) { [weak self] result in
+        let cancellation = readPassword(identity) { [weak self] result in
             // Readers must deliver on the main actor, allowing a final atomic UI authorization check.
             guard let self else { return }
             guard self.operationID == operation else { return }
             self.cancelRead()
             guard self.requireAccess(), self.policy.authorizationID == authorization,
-                  self.selectedHost.map(ProtectedCredentialIdentity.init) == identity,
-                  self.latestHost(identity.hostID).map(ProtectedCredentialIdentity.init) == identity,
-                  self.revision(identity.hostID) == sourceRevision else { return }
+                  self.selectedHost?.identity == identity,
+                  self.latestHost(identity.key)?.identity == identity,
+                  self.sshRevision(identity.key) == sourceRevision else { return }
             switch result {
             case .success(var data):
                 defer { if data != nil { data!.resetBytes(in: data!.indices) } }
@@ -249,16 +292,49 @@ final class ProtectedCredentialsStore: ObservableObject {
         return selectedIdentityIsCurrent()
     }
 
-    private func latestHost(_ id: UUID) -> HostProfile? {
-        if let currentHost { return currentHost(id) }
-        return hosts.first { $0.id == id }
+    private func readPassword(_ identity: ProtectedCredentialIdentity,
+                              complete: @escaping (Result<Data?, Error>) -> Void) -> (() -> Void)? {
+        switch identity.key {
+        case .ssh(let id):
+            return readSSHPassword(id, complete)
+        case .rdp(let id):
+            do {
+                guard let desktop, let source = identity.desktop,
+                      desktop.protectedCredential(id)?.identity == identity,
+                      let entry = desktop.partition.entries.first(where: { $0.id == id }),
+                      let profile = entry.value else { throw RDPStoreError.changed }
+                let selection = RDPSelection(profile: profile, generation: source.generation, version: entry.version)
+                let load = try desktop.savedPasswordReader(for: selection, passwordID: source.passwordID)
+                let request = ProtectedCredentialReadRequest.start(hostID: id, queue: desktopQueue,
+                                                                   load: { _ in try load() }, complete: complete)
+                return { request.cancel() }
+            } catch {
+                complete(.failure(error))
+                return nil
+            }
+        }
+    }
+
+    private func sshRevision(_ key: ProtectedCredentialKey) -> UInt64? {
+        guard case .ssh(let id) = key else { return nil }
+        return revision(id)
+    }
+
+    private func latestHost(_ key: ProtectedCredentialKey) -> ProtectedCredentialRow? {
+        switch key {
+        case .ssh(let id):
+            if let currentHost { return currentHost(id).map(ProtectedCredentialRow.init) }
+            return hosts.first { $0.id == id }.map(ProtectedCredentialRow.init)
+        case .rdp(let id):
+            return desktop?.protectedCredential(id)
+        }
     }
 
     private func selectedIdentityIsCurrent() -> Bool {
         guard let selectedHost else { return true }
-        guard latestHost(selectedHost.id).map(ProtectedCredentialIdentity.init) == ProtectedCredentialIdentity(selectedHost),
-              selectedRevision == revision(selectedHost.id) else {
-            clipboard.invalidate(hostID: selectedHost.id)
+        guard latestHost(selectedHost.id)?.identity == selectedHost.identity,
+              selectedRevision == sshRevision(selectedHost.id) else {
+            clipboard.invalidate(selectedHost.id)
             lock(event: "登入資訊已更新")
             return false
         }
@@ -288,4 +364,11 @@ final class ProtectedCredentialsStore: ObservableObject {
     }
 
     deinit { timer?.invalidate() }
+}
+
+extension RDPProfileStore {
+    func protectedCredential(_ id: UUID) -> ProtectedCredentialRow? {
+        guard credentialsAvailable, let entry = partition.entries.first(where: { $0.id == id }) else { return nil }
+        return ProtectedCredentialRow(entry, owner: scope, generation: generation)
+    }
 }

@@ -66,6 +66,7 @@ sparkle_framework="$app_path/Contents/Frameworks/Sparkle.framework"
 [[ -x "$executable" ]] || { echo "Executable missing or not executable: $executable" >&2; exit 1; }
 [[ -d "$sparkle_framework" ]] || { echo "Sparkle.framework is missing: $sparkle_framework" >&2; exit 1; }
 "$project_dir/scripts/verify-packaged-resources.sh" --app "$app_path"
+"$project_dir/scripts/project-python.sh" -I -B "$project_dir/scripts/security-app-licenses.py" verify "$app_path"
 [[ -x "$sparkle_framework/Versions/Current/Autoupdate" ]] || {
     echo "Sparkle Autoupdate helper is missing or not executable." >&2
     exit 1
@@ -143,8 +144,8 @@ architectures="$(/usr/bin/lipo -archs "$executable")"
     echo "Build mismatch: expected $expected_build, got $actual_build" >&2
     exit 1
 }
-[[ "$minimum_system" == "26.0" ]] || {
-    echo "Minimum macOS mismatch: expected 26.0, got $minimum_system" >&2
+[[ "$minimum_system" == "27.0" ]] || {
+    echo "Minimum macOS mismatch: expected 27.0, got $minimum_system" >&2
     exit 1
 }
 [[ "$architectures" == "arm64" ]] || {
@@ -174,6 +175,15 @@ if ! /usr/bin/otool -l "$executable" \
     echo "Executable does not contain the required Sparkle Frameworks rpath." >&2
     exit 1
 fi
+[[ "$(/usr/bin/otool -l "$executable" | /usr/bin/awk '$1=="minos" {print $2}')" == "$minimum_system" ]] || {
+    echo "Executable deployment target differs from Info.plist" >&2
+    exit 1
+}
+native_requirement=optional
+if [[ "${MYTERM_NATIVE_RDP:-${MYTERM_RDP_P4:-0}}" == 1 && "$update_lab_key" != 1 ]]; then
+    native_requirement=required
+fi
+"$project_dir/scripts/project-python.sh" -I -B "$project_dir/Native/RDP/package.py" verify "$app_path" "$native_requirement"
 "$project_dir/scripts/check-release-safety.sh" --app "$app_path"
 
 echo "Verified MyTerm $actual_version (Build $actual_build), macOS $minimum_system+, $architectures."

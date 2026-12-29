@@ -3,7 +3,7 @@
 
 myterm_probe_swiftui() {
     SDKROOT="$1" /usr/bin/xcrun swiftc -typecheck -swift-version 5 -sdk "$1" \
-        -target arm64-apple-macosx26.0 - <<'SWIFT'
+        -target arm64-apple-macosx27.0 - <<'SWIFT'
 import SwiftUI
 struct StateProbe: View {
     @State private var shown = false
@@ -35,7 +35,7 @@ myterm_select_sdk() {
 }
 
 myterm_swiftc() {
-    /usr/bin/xcrun swiftc -sdk "${SDKROOT:?Select an SDK first}" -target arm64-apple-macosx26.0 "$@"
+    /usr/bin/xcrun swiftc -sdk "${SDKROOT:?Select an SDK first}" -target arm64-apple-macosx27.0 "$@"
 }
 
 myterm_product_directory() {
@@ -48,10 +48,21 @@ myterm_product_directory() {
     print -r -- "${result:A}"
 }
 
+# The compiler and the bundle must agree. Offline mode controls cloud resources only.
+myterm_native_rdp_enabled() {
+    [[ "${channel:-}" == (development|candidate) && "${MYTERM_NATIVE_RDP:-${MYTERM_RDP_P4:-0}}" == 1 ]]
+}
+
 myterm_swift_build() {
     local config="$1" scratch="$2" products
     local -a args=(-c "$config" --arch arm64 --sdk "${SDKROOT:?Select an SDK first}"
                    --scratch-path "$scratch" --disable-automatic-resolution)
+    if myterm_native_rdp_enabled &&
+        [[ "$config" == release && "$scratch" == "${project_dir:-}/.build-app" ]]; then
+        [[ -f "$rdp_pin" && ! -L "$rdp_pin" ]] || return 1
+        args+=(-Xswiftc -DMYTERM_RDP_P4 -Xlinker -sectcreate -Xlinker __TEXT
+               -Xlinker __rdp_seal -Xlinker "$rdp_pin")
+    fi
     if [[ -n "${3:-}" ]]; then
         args+=(--target "$3")
     fi
@@ -69,7 +80,7 @@ myterm_verify_release_products() {
     if [[ ! -x "$exe" || ! -f "$exe" || -L "$exe" ||
           -e "$dir/MySSHClient_MySSHClient.bundle" || -L "$dir/MySSHClient_MySSHClient.bundle" ||
           "$(/usr/bin/lipo -archs "$exe")" != arm64 ||
-          "$(/usr/bin/otool -l "$exe" | /usr/bin/awk '$1 == "minos" {print $2}')" != 26.0 ||
+          "$(/usr/bin/otool -l "$exe" | /usr/bin/awk '$1 == "minos" {print $2}')" != 27.0 ||
           "$(/usr/bin/otool -L "$exe" | /usr/bin/awk '/Sparkle\.framework/ {print $1}')" != @rpath/Sparkle.framework/* ]]; then
         print -u2 -- "Unexpected Release binary, platform, linkage or resources in $dir"
         return 1

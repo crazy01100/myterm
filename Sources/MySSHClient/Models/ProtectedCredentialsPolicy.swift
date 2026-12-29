@@ -67,9 +67,31 @@ enum ProtectedCredentialsFocusPolicy {
     }
 }
 
+enum ProtectedCredentialKey: Hashable {
+    case ssh(UUID)
+    case rdp(UUID)
+
+    var label: String {
+        switch self {
+        case .ssh: "SSH"
+        case .rdp: "RDP"
+        }
+    }
+}
+
 /// Only connection identity participates; a name/group/recency change is not a
 /// different credential, whereas changing account or authentication method is.
 struct ProtectedCredentialIdentity: Equatable {
+    struct Desktop: Equatable {
+        let owner: String
+        let generation: UUID
+        let target: UUID?
+        let passwordID: UUID?
+    }
+
+    let desktop: Desktop?
+    var key: ProtectedCredentialKey { desktop == nil ? .ssh(hostID) : .rdp(hostID) }
+
     let hostID: UUID
     let hostname: String
     let port: Int
@@ -77,6 +99,7 @@ struct ProtectedCredentialIdentity: Equatable {
     let method: AuthenticationMethod
 
     init(_ host: HostProfile) {
+        desktop = nil
         hostID = host.id
         hostname = host.hostname
         port = host.port
@@ -84,22 +107,62 @@ struct ProtectedCredentialIdentity: Equatable {
         method = host.authenticationMethod
     }
 
+    init(_ host: RDPProfile, owner: String, generation: UUID, passwordID: UUID?) {
+        desktop = Desktop(owner: owner, generation: generation, target: host.logTargetGeneration, passwordID: passwordID)
+        hostID = host.id
+        hostname = host.hostname
+        port = host.port
+        username = host.account
+        method = .password
+    }
+
     var canReadPassword: Bool { method == .password && !username.isEmpty }
 }
 
+/// Display metadata only. Never keep a vault item, password, or host notes here.
+struct ProtectedCredentialRow: Identifiable, Equatable {
+    let identity: ProtectedCredentialIdentity
+    let displayName: String
+    let addressDescription: String
+    let endpoint: String
+    let platform: HostPlatform?
+    var id: ProtectedCredentialKey { identity.key }
+    var username: String { identity.username }
+    var authenticationMethod: AuthenticationMethod { identity.method }
+
+    init(_ host: HostProfile) {
+        identity = ProtectedCredentialIdentity(host)
+        displayName = host.displayName
+        addressDescription = host.addressDescription
+        endpoint = "\(host.hostname):\(host.port)"
+        platform = host.detectedPlatform
+    }
+
+    init?(_ entry: RDPEntry, owner: String, generation: UUID) {
+        guard !entry.conflict, let host = entry.value, entry.id == host.id else { return nil }
+        identity = ProtectedCredentialIdentity(host, owner: owner, generation: generation, passwordID: entry.passwordID)
+        displayName = host.displayName
+        addressDescription = host.detail
+        endpoint = host.endpoint
+        platform = nil
+    }
+}
+
 enum ProtectedCredentialsList {
-    static func filtered(_ hosts: [HostProfile], query: String) -> [HostProfile] {
+    static func filtered(_ hosts: [ProtectedCredentialRow], query: String) -> [ProtectedCredentialRow] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return hosts.filter {
             query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query)
-                || $0.hostname.localizedCaseInsensitiveContains(query)
+                || $0.id.label.localizedCaseInsensitiveContains(query)
+                || $0.endpoint.localizedCaseInsensitiveContains(query)
                 || $0.username.localizedCaseInsensitiveContains(query)
-                || String($0.port).contains(query)
         }.sorted {
             let name = $0.displayName.localizedStandardCompare($1.displayName)
             if name != .orderedSame { return name == .orderedAscending }
             let address = $0.addressDescription.localizedStandardCompare($1.addressDescription)
-            return address == .orderedSame ? $0.id.uuidString < $1.id.uuidString : address == .orderedAscending
+            if address != .orderedSame { return address == .orderedAscending }
+            if $0.id.label != $1.id.label { return $0.id.label < $1.id.label }
+            return $0.identity.hostID.uuidString < $1.identity.hostID.uuidString
         }
     }
 }

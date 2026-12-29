@@ -35,15 +35,25 @@ struct FirestoreConnectionAuditBackend: Sendable {
     static let pageSize = 100
     static let maximumPageCount = 100
 
+    enum Collection: String, Sendable {
+        case ssh = "connectionLogs"
+        case desktop = "rdpConnectionLogs"
+
+        var type: SyncRecordType { self == .ssh ? .connectionAudit : .rdpConnectionAudit }
+    }
+
+    let collection: Collection
     let projectID: String
     let session: URLSession
     let apiRoot: URL
 
     init(
         projectID: String,
+        collection: Collection = .ssh,
         session: URLSession = .shared,
         apiRoot: URL = URL(string: "https://firestore.googleapis.com/v1")!
     ) {
+        self.collection = collection
         self.projectID = projectID
         self.session = session
         self.apiRoot = apiRoot
@@ -53,6 +63,7 @@ struct FirestoreConnectionAuditBackend: Sendable {
         var records: [EncryptedSyncRecord] = []
         var serverDate: Date?
         var pageToken: String?
+        var seen = Set<String>()
         for _ in 0..<Self.maximumPageCount {
             let request = try listRequest(ownerUID: ownerUID, idToken: idToken, pageToken: pageToken)
             let (data, response) = try await session.data(for: request)
@@ -63,12 +74,13 @@ struct FirestoreConnectionAuditBackend: Sendable {
                 throw FirestoreConnectionAuditBackendError.invalidResponse
             }
             guard response.statusCode == 200 else { throw mapStatus(response.statusCode) }
-            let page = try decodePage(data)
+            let page = try decodePage(data, ownerUID: ownerUID)
             records.append(contentsOf: page.records)
             if serverDate == nil {
                 serverDate = Self.parseHTTPDate(response.value(forHTTPHeaderField: "Date"))
             }
             pageToken = page.nextPageToken
+            if let pageToken, !seen.insert(pageToken).inserted { throw FirestoreConnectionAuditBackendError.invalidResponse }
             if pageToken == nil {
                 return FirestoreConnectionAuditSnapshot(records: records, serverDate: serverDate)
             }
@@ -91,11 +103,24 @@ struct FirestoreConnectionAuditBackend: Sendable {
             throw FirestoreConnectionAuditBackendError.invalidResponse
         }
         guard response.statusCode == 200 else { throw mapStatus(response.statusCode) }
-        let saved = try decodeRecord(data)
-        guard saved.id == record.id else {
+        let saved = try decodeRecord(data, ownerUID: ownerUID)
+        guard saved.id == record.id, collection == .ssh || saved == record else {
             throw FirestoreConnectionAuditBackendError.invalidResponse
         }
         return saved
+    }
+
+    func existing(_ id: UUID, ownerUID: String, idToken: String) async throws -> EncryptedSyncRecord {
+        var request = URLRequest(url: try recordURL(ownerUID: ownerUID, recordID: id))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw FirestoreConnectionAuditBackendError.invalidResponse
+        }
+        let value = try decodeRecord(data, ownerUID: ownerUID)
+        guard value.id == id else { throw FirestoreConnectionAuditBackendError.invalidResponse }
+        return value
     }
 
     func delete(recordID: UUID, ownerUID: String, idToken: String) async throws {
@@ -156,29 +181,40 @@ struct FirestoreConnectionAuditBackend: Sendable {
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(idToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
     }
 
-    func decodeRecord(_ data: Data) throws -> EncryptedSyncRecord {
+    private func decode(_ document: ConnectionAuditFirestoreDocument, _ owner: String?) throws -> EncryptedSyncRecord {
+        let value = try document.record(type: collection.type)
+        if collection == .desktop {
+            guard let owner, document.name == "projects/\(projectID)/databases/(default)/documents/users/\(owner)/\(collection.rawValue)/\(value.id.uuidString.lowercased())" else {
+                throw FirestoreConnectionAuditBackendError.invalidResponse
+            }
+        }
+        return value
+    }
+
+    func decodeRecord(_ data: Data, ownerUID: String? = nil) throws -> EncryptedSyncRecord {
         guard data.count <= Self.maximumCiphertextSize * 2,
               let document = try? JSONDecoder().decode(ConnectionAuditFirestoreDocument.self, from: data) else {
             throw FirestoreConnectionAuditBackendError.invalidResponse
         }
-        return try document.record()
+        return try decode(document, ownerUID)
     }
 
-    func decodePage(_ data: Data) throws -> (records: [EncryptedSyncRecord], nextPageToken: String?) {
+    func decodePage(_ data: Data, ownerUID: String? = nil) throws -> (records: [EncryptedSyncRecord], nextPageToken: String?) {
         guard data.count <= Self.maximumResponseSize,
               let response = try? JSONDecoder().decode(ConnectionAuditFirestoreListResponse.self, from: data) else {
             throw FirestoreConnectionAuditBackendError.invalidResponse
         }
-        return (try response.documents.map { try $0.record() }, response.nextPageToken)
+        return (try response.documents.map { try decode($0, ownerUID) }, response.nextPageToken)
     }
 
     private func validate(_ record: EncryptedSyncRecord) throws {
-        guard record.recordType == .connectionAudit,
+        guard record.recordType == collection.type,
               record.ciphertext.count > 0,
               record.ciphertext.count <= Self.maximumCiphertextSize,
               record.nonce.count == 12,
@@ -203,7 +239,7 @@ struct FirestoreConnectionAuditBackend: Sendable {
             .appending(path: "documents")
             .appending(path: "users")
             .appending(path: ownerUID)
-            .appending(path: "connectionLogs")
+            .appending(path: collection.rawValue)
     }
 
     private func recordURL(ownerUID: String, recordID: UUID) throws -> URL {
@@ -265,10 +301,10 @@ private struct ConnectionAuditFirestoreDocument: Codable {
     let name: String?
     let fields: Fields
 
-    func record() throws -> EncryptedSyncRecord {
+    func record(type: SyncRecordType) throws -> EncryptedSyncRecord {
         guard let name,
               let id = UUID(uuidString: String(name.split(separator: "/").last ?? "")),
-              fields.recordType.stringValue == SyncRecordType.connectionAudit.rawValue,
+              fields.recordType.stringValue == type.rawValue,
               let ciphertext = Data(base64Encoded: fields.ciphertext.bytesValue),
               let nonce = Data(base64Encoded: fields.nonce.bytesValue),
               let authenticationTag = Data(base64Encoded: fields.authenticationTag.bytesValue),
@@ -277,6 +313,7 @@ private struct ConnectionAuditFirestoreDocument: Codable {
             throw FirestoreConnectionAuditBackendError.invalidResponse
         }
         let record = ConnectionAuditSyncCodec.cloudRecord(
+            type: type,
             id: id,
             ciphertext: ciphertext,
             nonce: nonce,

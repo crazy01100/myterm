@@ -1,0 +1,17 @@
+--- a/client/SDL/SDL3/dialogs/CMakeLists.txt
++++ b/client/SDL/SDL3/dialogs/CMakeLists.txt
+@@ -1,3 +1,4 @@
++# MyTerm private RDP client, macOS certificate panel. See MyTerm-Changes.txt.
+ # FreeRDP: A Remote Desktop Protocol Implementation
+ # FreeRDP SDL Client
+ #
+@@ -85,3 +86,9 @@
+ if(SDL_DIALOG_TEST)
+   add_subdirectory(test)
+ endif()
++
++if(APPLE)
++  target_sources(sdl3-dialogs PRIVATE CertificatePanel.mm)
++  set_source_files_properties(CertificatePanel.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
++  target_link_libraries(sdl3-dialogs PRIVATE "-framework AppKit")
++endif()

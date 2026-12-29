@@ -48,6 +48,7 @@ myterm_swiftc -swift-version 5 -parse-as-library \
 myterm_swiftc -D MYTERM_SELF_TESTS \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Models/QuickSSHRequest.swift \
+    Sources/MySSHClient/Models/ConnectionLogSource.swift \
     Sources/MySSHClient/Models/ConnectionAuditRecord.swift \
     Sources/MySSHClient/Models/HostGroupMove.swift \
     Sources/MySSHClient/Models/HostTransferDocument.swift \

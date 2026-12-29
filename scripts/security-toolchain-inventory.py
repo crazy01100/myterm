@@ -462,16 +462,21 @@ def collect_app(root):
     if urls!={p['location'] for p in pins}:
         raise ValueError('Swift package declarations differ from locked inventory')
     native=document(root/'Config/Security/native-components.json',root)
+    desktops=document(root/'Native/RDP/manifest.json',root)
     vendor=read(root/'Vendor/SwiftTerm/UPSTREAM.md',root).decode()
     revision=re.search(r'Revision: `([a-f0-9]{40})`',vendor)
     if revision is None:raise ValueError('Missing vendored SwiftTerm source')
     evidence=[{'component':p['identity'],'version':p['state']['version'],'revision':p['state']['revision'],
                'provider':'existing runtime advisory collector'} for p in pins]
+    evidence.extend({'component':'RDP/'+item['name'],'version':item['version'],
+                     'role':item['usage'],'provider':'Native RDP sources and advisories',
+                     'archiveSHA256':desktops['sources'][item['source']]['sha256']}
+                    for item in desktops['components'])
     evidence.extend([{'component':'SwiftTerm','revision':revision[1],'provider':'existing vendored runtime collector'},
                      {'component':'libsodium','version':native['libsodium']['version'],'provider':'existing native runtime collector'},
                      {'component':'Sparkle publishing tools','relationship':'same locked artifact','nativeCoverage':'additional binary identities require review'}])
     evidence.append({'sourceSHA256':{name:hashlib.sha256(read(root/name,root)).hexdigest() for name in (
-        'Package.swift','Package.resolved','Vendor/SwiftTerm/UPSTREAM.md','Config/Security/native-components.json')}})
+        'Package.swift','Package.resolved','Vendor/SwiftTerm/UPSTREAM.md','Config/Security/native-components.json','Native/RDP/manifest.json','Config/Security/rdp-sources.json')}})
     return [],evidence
 
 

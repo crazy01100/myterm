@@ -4,7 +4,7 @@ import SwiftUI
 struct MySSHClientApp: App {
     @NSApplicationDelegateAdaptor(SFTPEditQuitGuard.self) private var editQuitGuard
     @StateObject private var hostStore = HostStore()
-    @StateObject private var rdpStore = RDPProfileStore()
+    @StateObject private var rdpStore: RDPProfileStore
     @StateObject private var knownHostsStore = KnownHostsStore()
     @StateObject private var sessionManager = SessionManager()
     @StateObject private var connectionAuditStore = ConnectionAuditStore()
@@ -14,7 +14,7 @@ struct MySSHClientApp: App {
     @StateObject private var bookmarkStore = SFTPBookmarkStore()
     @StateObject private var snippetStore = CommandSnippetStore()
     @StateObject private var syncSettingsStore = SyncSettingsStore()
-    @StateObject private var cloudAccountStore = CloudAccountStore()
+    @StateObject private var cloudAccountStore: CloudAccountStore
     @StateObject private var vaultSetupStore = VaultSetupStore()
     @StateObject private var automaticMetadataSyncStore = AutomaticMetadataSyncStore()
     @StateObject private var automaticSyncCoordinator = AutomaticSyncCoordinator()
@@ -23,6 +23,9 @@ struct MySSHClientApp: App {
     @StateObject private var appearanceStore = AppAppearanceStore()
 
     init() {
+        let account = CloudAccountStore()
+        _cloudAccountStore = StateObject(wrappedValue: account)
+        _rdpStore = StateObject(wrappedValue: RDPProfileStore(vault: .local, initialScope: account.offlineRDPScope))
         do {
             try AppPaths.removeStaleSSHConnectionLogs()
         } catch {
@@ -45,6 +48,9 @@ struct MySSHClientApp: App {
             )
                 .environmentObject(hostStore)
                 .environmentObject(rdpStore)
+                #if MYTERM_RDP_P4
+                .environmentObject(rdpStore.desktopHistory)
+                #endif
                 .environmentObject(knownHostsStore)
                 .environmentObject(sessionManager)
                 .environmentObject(connectionAuditStore)
@@ -81,6 +87,7 @@ struct MySSHClientApp: App {
         Settings {
             SettingsView()
                 .environmentObject(hostStore)
+                .environmentObject(rdpStore)
                 .environmentObject(dataTransferCoordinator)
                 .environmentObject(snippetStore)
                 .environmentObject(bookmarkStore)
@@ -212,6 +219,16 @@ private struct AppRootView: View {
             .onReceive(NotificationCenter.default.publisher(for: .myTermPasswordDidChange)) { _ in
                 requestSync(.localChange)
             }
+            #if MYTERM_RDP_P4
+            .onReceive(rdpStore.desktopHistory.didFinalize) { _ in
+                // Completion may be caused by rebinding the account. Leave the
+                // publisher stack before requesting a new coordinator round.
+                let generation = rdpStore.generation
+                DispatchQueue.main.async {
+                    if rdpStore.syncEnabled && generation == rdpStore.generation { requestSync(.localChange) }
+                }
+            }
+            #endif
             .onChange(of: rdpStore.localChanges) { _, _ in requestSync(.localChange) }
             .onChange(of: bookmarkStore.changeRevision) { _, _ in requestSync(.localChange) }
             .onChange(of: snippetStore.changeRevision) { _, _ in requestSync(.localChange) }
@@ -230,6 +247,11 @@ private struct AppRootView: View {
                         accountStore: cloudAccountStore
                     )
                     requestSync(.foreground)
+                }
+            }
+            .onChange(of: cloudAccountStore.offlineRDPScope) { _, _ in
+                if cloudAccountStore.state.signedInAccount == nil {
+                    rdpStore.bind(cloudAccountStore.offlineRDPScope, enabled: false, recovering: true)
                 }
             }
             .onChange(of: cloudAccountStore.state) { _, _ in
@@ -285,9 +307,22 @@ private struct AppRootView: View {
     }
 
     private func configureSync() {
+        #if MYTERM_RDP_P4
+        rdpStore.desktopHistory.sourceProvider = { [connectionAuditStore] in connectionAuditStore.logSource }
+        let logWorker: AutomaticSyncCoordinator.Operation? = { _ in
+            await AutomaticRDPSync.synchronizeLogs(store: rdpStore, settings: syncSettingsStore,
+                                                  account: cloudAccountStore, vault: vaultSetupStore)
+        }
+        #else
+        let logWorker: AutomaticSyncCoordinator.Operation? = nil
+        #endif
         automaticSyncCoordinator.configure(context: {
             let uid = cloudAccountStore.state.signedInAccount?.uid ?? "signed-out"
-            return .init(scope: MetadataSyncBaselineStore.ownerDigest(uid), enabled: syncSettingsStore.metadataSyncEnabled)
+            let logScope = cloudAccountStore.state.signedInAccount.flatMap { account in
+                cloudAccountStore.firebaseProjectID.map { RDPSync.scope(project: $0, uid: account.uid) }
+            }
+            return .init(scope: MetadataSyncBaselineStore.ownerDigest(uid), enabled: syncSettingsStore.metadataSyncEnabled,
+                         logScope: logScope)
         }, prepare: {
             if let uid = cloudAccountStore.state.signedInAccount?.uid, let project = cloudAccountStore.firebaseProjectID {
                 snippetStore.bindScope(SnippetSyncPolicy.scope(project: project, uid: uid))
@@ -296,7 +331,7 @@ private struct AppRootView: View {
             } else {
                 snippetStore.bindScope(nil)
                 bookmarkStore.bindScope(nil, preserveOffline: cloudAccountStore.canRetrySessionRestore)
-                rdpStore.bind(nil, enabled: false, recovering: cloudAccountStore.canRetrySessionRestore)
+                rdpStore.bind(cloudAccountStore.offlineRDPScope, enabled: false, recovering: true)
             }
             vaultSetupStore.prepareForAutomaticSync(account: cloudAccountStore.state.signedInAccount)
             automaticMetadataSyncStore.updateAvailability(settings: syncSettingsStore, accountStore: cloudAccountStore)
@@ -319,7 +354,7 @@ private struct AppRootView: View {
         }, rdp: { _ in
             await AutomaticRDPSync.synchronize(store: rdpStore, settings: syncSettingsStore,
                                                account: cloudAccountStore, vault: vaultSetupStore)
-        })
+        }, desktopLogs: logWorker)
     }
 }
 

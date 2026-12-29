@@ -57,6 +57,10 @@ def target(row):
     return None
 
 
+def native_applicability():
+    return load('security-native-applicability')
+
+
 def configuration(root):
     policy = json.loads((root/CONFIG).read_text())
     rules = policy.get('rules', [])

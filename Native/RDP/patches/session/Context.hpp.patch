@@ -1,0 +1,31 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Context.hpp
+@@ -0,0 +1,28 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++#pragma once
++#include "Display.hpp"
++// P3 uses one desktop in each client process, never RemoteApp or multimon.
++namespace desk {
++static fixedDesk::Held held;
++static int width=0,height=0;
++static bool active(SDL_WindowID id) {
++    auto* w=SDL_GetWindowFromID(id);
++    return w && !held.suspended && !fixedDesk::hidden(w) && SDL_GetKeyboardFocus()==w;
++}
++static std::optional<fixedDesk::Viewport> box(SDL_WindowID id){
++    return fixedDesk::viewport(SDL_GetWindowFromID(id),width,height);
++}
++static bool map(SDL_WindowID id,const SDL_FPoint& pos,SDL_FPoint& out,SDL_FPoint* delta,bool clamp) {
++    auto b=box(id);
++    if(!b) return false;
++    auto q=b->remote({pos.x,pos.y},clamp);
++    if(!q) return false;
++    if(delta){
++        auto d=b->delta({delta->x,delta->y});
++        *delta={float(d.x),float(d.y)};
++    }
++    out={float(q->x),float(q->y)};
++    held.last=out;
++    return true;
++}
++}

@@ -80,6 +80,13 @@ struct ContentView: View {
                            preferRDP: request.preferRDP)
         }
         .modifier(RDPConnectionPresentation(flow: rdpFlow))
+        #if MYTERM_RDP_P4
+        .onReceive(rdpStore.desktopHistory.$index) { _ in
+            // Published emits before the new index is visible to the existing data source.
+            DispatchQueue.main.async { quickActions.refresh() }
+        }
+        .onReceive(RDPDesktopSessions.shared.objectWillChange) { _ in quickActions.refresh() }
+        #endif
         .onChange(of: rdpStore.partition) { _, _ in quickActions.refresh() }
         .onChange(of: rdpStore.generation) { _, _ in
             rdpFlow.cancel()
@@ -823,21 +830,39 @@ struct ContentView: View {
                             endpoint: session.host.flatMap { QuickSSHRequest.forEndpoint(username: session.username ?? "", hostname: $0.hostname, port: $0.port) },
                             platform: session.sshOrigin == .savedHost ? hostStore.profile(id: session.host?.id)?.detectedPlatform : nil)
         }
-        let hosts = hostStore.hostsByMostRecentConnection(hostStore.hosts).map { host in
+        func sshItem(_ host: HostProfile) -> QuickActionItem {
             QuickActionItem(id: .host(host.id), section: .hosts, title: host.displayName,
                             detail: "\(host.username.isEmpty ? "連線時選擇帳號" : host.username)@\(host.hostname):\(host.port) · \(hostStore.groupName(for: host))",
                             hint: "連線", symbol: "server.rack", keywords: "ssh", hostID: host.id,
                             endpoint: QuickSSHRequest.forEndpoint(username: host.username, hostname: host.hostname, port: host.port),
                             platform: host.detectedPlatform)
         }
-        let desktops = rdpStore.selections.map { item in
+        func desktopItem(_ item: RDPSelection) -> QuickActionItem {
             let p = item.profile
+            #if MYTERM_RDP_P4
+            let hint = RDPDesktopSessions.shared.phase(item).map { "RDP · \($0.label)" } ?? "RDP"
+            #else
+            let hint = "RDP"
+            #endif
             return QuickActionItem(id: .rdp(p.id, generation: item.generation, version: item.version),
                 section: .hosts, title: p.displayName,
-                detail: p.detail + " · " + (p.groupID.map { hostStore.groupPath(for: $0) } ?? "未分類"),
-                hint: "RDP", symbol: "desktopcomputer", keywords: p.searchKeywords)
+                detail: p.detail + " · " + hostStore.rdpGroupPath(for: p.groupID),
+                hint: hint, symbol: "desktopcomputer", keywords: p.searchKeywords)
         }
-        return openItems + hosts + desktops + QuickActionItem.operations
+        let hosts = hostStore.hostsByMostRecentConnection(hostStore.hosts)
+        #if MYTERM_RDP_P4
+        let saved = LibraryHostCard.merged(ssh: hosts, rdp: rdpStore.selections,
+                                           lastSSH: hostStore.lastSSHConnection,
+                                           history: rdpStore.desktopHistory.index)
+        return openItems + saved.map { card in
+            switch card {
+            case .ssh(let host): sshItem(host)
+            case .rdp(let item): desktopItem(item)
+            }
+        } + QuickActionItem.operations
+        #else
+        return openItems + hosts.map(sshItem) + rdpStore.selections.map(desktopItem) + QuickActionItem.operations
+        #endif
     }
 
     private func performQuickAction(_ destination: QuickActionDestination) {

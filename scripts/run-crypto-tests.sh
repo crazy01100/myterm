@@ -40,6 +40,7 @@ myterm_swiftc \
     Sources/MySSHClient/Models/HostProfile.swift \
     Sources/MySSHClient/Models/HostGroupMove.swift \
     Sources/MySSHClient/Models/HostTransferDocument.swift \
+    Sources/MySSHClient/Models/ConnectionLogSource.swift \
     Sources/MySSHClient/Models/ConnectionAuditRecord.swift \
     Sources/MySSHClient/Models/InventoryDocument.swift \
     Sources/MySSHClient/Models/FirestoreMetadataSnapshot.swift \

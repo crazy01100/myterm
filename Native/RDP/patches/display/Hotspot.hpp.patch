@@ -1,0 +1,27 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Hotspot.hpp
+@@ -0,0 +1,24 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++#pragma once
++#include "Viewport.hpp"
++#include <cstdint>
++
++namespace fixedDesk {
++struct CursorGeometry { int x,y,width,height; };
++
++// A cursor hotspot is a point inside the sprite, not a desktop position.
++// Convert directly from remote pixels to window points. Never add dx/dy.
++// The protocol dimensions are 16-bit. Use exact integer products so that
++// subtracting translated, rounded floating point values cannot move the tip.
++inline std::optional<CursorGeometry> cursorGeometry(const Viewport& box,
++    uint32_t x,uint32_t y,uint32_t w,uint32_t h) {
++    if (!w || !h || w>UINT16_MAX || h>UINT16_MAX || x>=w || y>=h) return {};
++    const int64_t nx=int64_t(box.dw)*box.ww, ny=int64_t(box.dh)*box.wh;
++    const int64_t dx=int64_t(box.sw)*box.pw, dy=int64_t(box.sh)*box.ph;
++    if(nx<=0 || ny<=0 || dx<=0 || dy<=0)return {};
++    // Preserve the client's hotspot floor and size ceil convention.
++    const auto width=(w*nx+dx-1)/dx, height=(h*ny+dy-1)/dy;
++    if(width>INT32_MAX || height>INT32_MAX)return {};
++    return CursorGeometry{int(x*nx/dx),int(y*ny/dy),int(width),int(height)};
++}
++}

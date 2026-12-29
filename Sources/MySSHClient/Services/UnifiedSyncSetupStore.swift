@@ -51,8 +51,44 @@ final class UnifiedSyncSetupStore: ObservableObject {
     private var activationTask: Task<Void, Never>?
     private var preparedRemoteEnvelope: LocalVaultEnvelopeDocument?
 
-    func prepare(accountStore: CloudAccountStore) {
+    private struct Review {
+        let owner: String
+        let session: Int
+        let accountName: String
+        let merge: RDPProfileStore.SetupMerge
+    }
+
+    private var review: Review?
+    var destination: String? { review?.accountName }
+    var localDesktops: [RDPProfile] { review?.merge.profiles ?? [] }
+
+    private func validateReview(_ accountStore: CloudAccountStore, _ rdpStore: RDPProfileStore) throws -> Review {
+        try Task.checkCancellation()
+        guard let review, let account = accountStore.state.signedInAccount,
+              let project = accountStore.firebaseProjectID,
+              review.session == accountStore.credentialGeneration,
+              review.owner == RDPSync.scope(project: project, uid: account.uid) else {
+            throw UnifiedSyncSetupError.signedOut
+        }
+        try rdpStore.validateSetupMerge(review.merge, owner: review.owner)
+        return review
+    }
+
+    // Both setup paths finish SSH verification first. Only the reviewed cards
+    // become pending in this account. The normal RDP worker handles the first exchange.
+    private func finishSetup(accountStore: CloudAccountStore, settings: SyncSettingsStore,
+                             rdpStore: RDPProfileStore, uid: String) throws {
+        let reviewed = try validateReview(accountStore, rdpStore)
+        try settings.enableAfterMerge(ownerUID: uid) {
+            try rdpStore.applySetupMerge(reviewed.merge, owner: reviewed.owner)
+        }
+        rdpStore.bind(reviewed.owner, enabled: true)
+        review = nil
+    }
+
+    func prepare(accountStore: CloudAccountStore, rdpStore: RDPProfileStore) {
         guard preparationTask == nil, activationTask == nil else { return }
+        review = nil
         state = .checking
         preparationTask = Task { [weak self, weak accountStore] in
             guard let self, let accountStore else { return }
@@ -61,14 +97,23 @@ final class UnifiedSyncSetupStore: ObservableObject {
                       let projectID = accountStore.firebaseProjectID else {
                     throw UnifiedSyncSetupError.signedOut
                 }
+                let session = accountStore.credentialGeneration
+                let owner = RDPSync.scope(project: projectID, uid: account.uid)
                 let token = try await accountStore.validIDToken()
                 let remote = try await FirestoreVaultBackend(projectID: projectID).fetchEnvelope(
                     ownerUID: account.uid,
                     idToken: token
                 )
+                try Task.checkCancellation()
+                guard accountStore.credentialGeneration == session,
+                      accountStore.state.signedInAccount?.uid == account.uid,
+                      accountStore.firebaseProjectID == projectID else { throw UnifiedSyncSetupError.signedOut }
+                self.review = Review(owner: owner, session: session, accountName: account.email ?? account.title,
+                                     merge: try rdpStore.prepareSetupMerge(owner: owner))
                 self.preparedRemoteEnvelope = remote
                 self.state = .awaitingPassphrase(remote == nil ? .create : .restore)
             } catch {
+                guard !Task.isCancelled else { return }
                 self.state = .failed(error.localizedDescription)
             }
             self.preparationTask = nil
@@ -78,6 +123,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
     func activate(
         passphrase: String,
         hostStore: HostStore,
+        rdpStore: RDPProfileStore,
         settings: SyncSettingsStore,
         accountStore: CloudAccountStore,
         vaultSetupStore: VaultSetupStore
@@ -92,12 +138,14 @@ final class UnifiedSyncSetupStore: ObservableObject {
                       let projectID = accountStore.firebaseProjectID else {
                     throw UnifiedSyncSetupError.signedOut
                 }
+                _ = try self.validateReview(accountStore, rdpStore)
                 let token = try await accountStore.validIDToken()
                 let envelopeBackend = FirestoreVaultBackend(projectID: projectID)
                 let latestRemoteEnvelope = try await envelopeBackend.fetchEnvelope(
                     ownerUID: account.uid,
                     idToken: token
                 )
+                _ = try self.validateReview(accountStore, rdpStore)
                 guard latestRemoteEnvelope == self.preparedRemoteEnvelope else {
                     throw UnifiedSyncSetupError.cloudChanged
                 }
@@ -165,6 +213,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
                     recoveryKey = creation.recoveryKey
                 }
 
+                _ = try self.validateReview(accountStore, rdpStore)
                 self.state = .working("正在安全合併主機與群組…")
                 let metadataBackend = FirestoreMetadataBackend(projectID: projectID)
                 let deviceID = try SyncDeviceIdentityStore().loadOrCreate()
@@ -177,6 +226,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
                     masterKey: masterKey,
                     deviceID: deviceID
                 )
+                _ = try self.validateReview(accountStore, rdpStore)
                 if Set(metadataResult.document.groups) != Set(hostStore.groups)
                     || Set(metadataResult.document.hosts) != Set(hostStore.hosts) {
                     _ = try hostStore.applyVerifiedCloudMerge(metadataResult.document)
@@ -224,12 +274,14 @@ final class UnifiedSyncSetupStore: ObservableObject {
                     throw UnifiedSyncSetupError.verificationFailed
                 }
 
-                try settings.setMetadataSyncEnabled(true)
+                try self.finishSetup(accountStore: accountStore, settings: settings,
+                                     rdpStore: rdpStore, uid: account.uid)
                 vaultSetupStore.refresh(account: account)
                 await vaultSetupStore.checkCloudEnvelope(projectID: projectID, idToken: token)
                 self.state = .completed(recoveryKey: recoveryKey)
             } catch {
-                try? settings.setMetadataSyncEnabled(false)
+                // No flag changed before finishSetup. Never disable another account on a stale callback.
+                guard !Task.isCancelled else { return }
                 if error as? UnifiedSyncSetupError == .incompatibleInventory {
                     self.state = .needsCloudAdoption
                 } else {
@@ -242,6 +294,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
 
     func adoptCloudData(
         hostStore: HostStore,
+        rdpStore: RDPProfileStore,
         settings: SyncSettingsStore,
         accountStore: CloudAccountStore,
         vaultSetupStore: VaultSetupStore
@@ -255,6 +308,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
                       let projectID = accountStore.firebaseProjectID else {
                     throw UnifiedSyncSetupError.signedOut
                 }
+                _ = try self.validateReview(accountStore, rdpStore)
                 let token = try await accountStore.validIDToken()
                 let envelopeBackend = FirestoreVaultBackend(projectID: projectID)
                 guard let remoteEnvelope = try await envelopeBackend.fetchEnvelope(
@@ -275,6 +329,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
                     ownerUID: account.uid,
                     idToken: token
                 )
+                _ = try self.validateReview(accountStore, rdpStore)
                 let activeRemoteMetadata = remoteMetadata.filter { !$0.deleted }
                 var cloudDocument = try Self.cloudInventory(
                     records: remoteMetadata,
@@ -354,12 +409,14 @@ final class UnifiedSyncSetupStore: ObservableObject {
                     throw UnifiedSyncSetupError.verificationFailed
                 }
 
-                try settings.setMetadataSyncEnabled(true)
+                try self.finishSetup(accountStore: accountStore, settings: settings,
+                                     rdpStore: rdpStore, uid: account.uid)
                 vaultSetupStore.refresh(account: account)
                 await vaultSetupStore.checkCloudEnvelope(projectID: projectID, idToken: token)
                 self.state = .completed(recoveryKey: nil)
             } catch {
-                try? settings.setMetadataSyncEnabled(false)
+                // No flag changed before finishSetup. Never disable another account on a stale callback.
+                guard !Task.isCancelled else { return }
                 self.state = .failed(error.localizedDescription)
             }
             self.activationTask = nil
@@ -372,6 +429,7 @@ final class UnifiedSyncSetupStore: ObservableObject {
         preparationTask = nil
         activationTask = nil
         preparedRemoteEnvelope = nil
+        review = nil
         state = .idle
     }
 

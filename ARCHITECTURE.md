@@ -53,9 +53,9 @@ MyTerm 的核心功能不依賴雲端。登入 Google 時會經過 Google OAuth 
 
 ### 受保護登入資訊
 
-`ContentView` 在頂部主機前提供固定「登入資訊」入口及獨立內容選取，不將它加入 Terminal 分頁排序。`ProtectedCredentialsView` 依真實可見性切換鎖定畫面與主機搜尋／詳細資料；清單僅使用 `HostStore` 中繼資料。`ProtectedCredentialsPolicy` 保存每頁獨立的單調期限及認證世代，`LocalUserAuthentication` 封裝新的 LAContext；`ProtectedCredentialsWindowObserver` 區分系統認證代理的焦點交接與真實 App／視窗切換、鎖屏及睡眠。成功回覆與授權生效分離，晚到或過期結果不使頁面重新解鎖。
+`ContentView` 在頂部主機前提供固定「登入資訊」入口及獨立內容選取，不將它加入 Terminal 分頁排序。`ProtectedCredentialsView` 依真實可見性切換鎖定畫面與主機搜尋／詳細資料；清單以協定與主機 UUID 識別項目。`ProtectedCredentialRow` 只取用 `HostStore` 與 `RDPProfileStore` 目前分區的中繼資料，排除已刪除及衝突的遠端桌面。`ProtectedCredentialsPolicy` 保存每頁獨立的單調期限及認證世代，`LocalUserAuthentication` 封裝新的 LAContext；`ProtectedCredentialsWindowObserver` 區分系統認證代理的焦點交接與真實 App／視窗切換、鎖屏及睡眠。成功回覆與授權生效分離，晚到或過期結果不使頁面重新解鎖。
 
-`ProtectedCredentialsLiveSource` 注入目前主機來源與 `KeychainStore.passwordData(for:)`；`ProtectedCredentialReadRequest` 在背景讀取，只取消尚未開始的作業並丟棄已取消的結果，不強制中斷系統 Keychain 呼叫。`CredentialChangeTracker` 在密碼變更通知的發送執行緒同步更新非機密世代；`ProtectedCredentialsStore` 在取用及回覆時再次核對目前主機、密碼世代、選取與頁面授權。實際畫面變更通知另外在主執行緒清除舊顯示；搜尋不讀密碼，顯示及複製資料不進 inventory、同步或診斷。
+`ProtectedCredentialsLiveSource` 綁定兩個主機來源。SSH 透過 `KeychainStore.passwordData(for:)` 讀取。RDP 透過 `RDPProfileStore.savedPasswordReader` 在主執行緒核對卡片，背景讀取保管庫後只回傳對應的密碼。分區切換或寫入完成後，頁面與剪貼簿分別核對分區、世代、卡片、目標、帳號及密碼版本。`ProtectedCredentialReadRequest` 在背景讀取，只取消尚未開始的作業並丟棄已取消的結果，不強制中斷系統 Keychain 呼叫。`CredentialChangeTracker` 在密碼變更通知的發送執行緒同步更新非機密世代；`ProtectedCredentialsStore` 在取用及回覆時再次核對目前主機、密碼世代、選取與頁面授權。實際畫面變更通知另外在主執行緒清除舊顯示；搜尋不讀密碼，顯示及複製資料不進 inventory、同步或診斷。
 
 `SensitiveClipboardStore` 為 App 生命週期共用的密碼剪貼簿所有權管理器，使用 `currentHostOnly`、隨機標記與變更計數，原始密碼不另存於清理收據。離頁後仍完成到期清理，主機／密碼變更觀察也獨立於頁面。這個頁面不改 Vault schema、根金鑰 ACL 或快取、同步格式及 SSH／SFTP 自動登入；完整安全界線見 [安全設計](SECURITY.md#受保護的登入資訊頁)。
 
@@ -148,7 +148,7 @@ MyTerm 的核心功能不依賴雲端。登入 Google 時會經過 Google OAuth 
 
 ## 端對端加密同步
 
-`AutomaticSyncCoordinator` 是日常同步排程入口，先由 `VaultSetupStore.prepareForAutomaticSync` 在帳號還原後初始化既有本機保管庫，不依賴 Settings scene 出現。協調層並行同步主機與密碼、Logs、常用指令、遠端書籤及 RDP 設定，等待五項結果。衝突等待確認不阻止 Logs，但不能算整輪成功。主機／密碼及 Logs 仍保留原有加密與資料集合。
+`AutomaticSyncCoordinator` 是日常同步排程入口，先由 `VaultSetupStore.prepareForAutomaticSync` 在帳號還原後初始化既有本機保管庫，不依賴 Settings scene 出現。協調層並行同步主機與密碼、Logs、常用指令、遠端書籤及 RDP 設定，等待各分項結果。包含原生桌面的版本額外等待 RDP 紀錄。衝突等待確認不阻止 Logs，但不能算整輪成功。主機／密碼及 Logs 仍保留原有加密與資料集合。
 
 AppKit 作用中／非作用中事件控制唯一的前景 5 分鐘同步週期，另接受啟動、喚醒、本機變動及過期 Logs 頁面的要求。本機變動合併約 1.2 秒；執行中合併下一輪要求，不反覆延後目前工作。暫時失敗等待既有週期或明確的回前景／喚醒／手動入口，不設短間隔退避計時器；失敗後的一般資料／狀態變更不會形成緊密重試。整輪 120 秒逾時只取消並等待各同步分項釋放，不另排重試。停用／帳號變更取消舊世代；worker 在網路回應與本機套用邊界檢查取消，舊世代不能發布新帳號的成功結果。
 
@@ -169,15 +169,33 @@ Firestore 不保存明文主機內容、Logs 內容、來源裝置名稱、同�
 
 主機與群組刪除會以帶有 revision、裝置識別與 AES-256-GCM 驗證的 tombstone 傳播；遠端刪除套用前會先建立本機還原備份。
 
-Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件，不沿用主機 metadata snapshot 或 tombstone。每次同步先取 Firestore HTTP 回應的伺服器時間，排除超過 30 天的本機資料，再上傳尚未存在的最終紀錄並整理過期密文；因此離線裝置重新上線也不能復活到期紀錄。介面不提供單筆刪除或清除全部，雲端刪除權限只供這項固定期限整理使用。
+SSH Logs 使用 `users/<UID>/connectionLogs/<record UUID>` 的獨立不可變文件，不沿用主機 metadata snapshot 或 tombstone。每次同步先取 Firestore HTTP 回應的伺服器時間，排除超過 30 天的本機資料，再上傳尚未存在的最終紀錄並整理過期密文；因此離線裝置重新上線也不能復活到期紀錄。介面不提供單筆刪除或清除全部，雲端刪除權限只供這項固定期限整理使用。
+
+包含原生桌面的版本另由 RDPLogSync 同步帳號分區的終態紀錄，使用獨立的 rdpConnectionLogs 集合與 rdpConnectionAudit 類型。共用 FirestoreConnectionAuditBackend 及既有保管庫加密，傳輸內容綁定專案、帳號、類型和紀錄 UUID。紀錄不可覆寫。相同識別碼必須核對解密內容。RDPDesktopHistoryStore 先完成私有檔案寫入，協調器才採認該分項成功。SSH 和 RDP 兩項在同一輪均成功才更新帳號的 Logs 時間。主機資料及其他分項另計整輪結果。
+
+ConnectionLogSource 擷取發起端的裝置名稱、識別碼與類型。RDP 紀錄另含卡片名稱快照、時間、狀態、原因代碼及目標比對值。主機變更目的地或遠端帳號時換發目標版本。只有相同卡片與目標的已確認登入時間能更新本機排序，取較新值。主機或紀錄先抵達都可重新比對。排序索引不另外上傳，過期清理保留已建立的排序。新裝置只能從仍可取得的紀錄重建。
 
 ## RDP 主機與外部桌面
 
-新增主機使用同一個 HostEditorView。HostEditorDraft 共用名稱、位址、群組與備註，按協定區分帳號、連接埠與設定。變更目的地、SSH 帳號、驗證方式或切離 SSH 時清除待存的密碼。儲存只呼叫所選協定的資料庫，既有卡片不能直接互轉。
+`CloudSessionKeychainStore` 在本機加密保管庫中，將登入更新憑證與 RDP 分區識別、憑證摘要一併保存並讀回驗證。`CloudAccountStore` 在啟動時從同一份保管庫資料核對專案與工作階段，`RDPProfileStore` 在建立時直接選取已存在的分區和對應的連線紀錄。清單不依賴 Firestore 下載。主機檔的 `lastScope` 不具備選取帳號的權限。
+
+登入還原期間或暫時離線時，只有本機資料可用。`signedInAccount`、同步資格和伺服器驗證仍依線上登入結果判定。相同帳號恢復時保留原有選取與連線操作。登出、切換或已知失效會撤銷舊分區的存取，舊請求無法恢復權限。
+
+首次啟用時，UnifiedSyncSetupStore 在同一個視窗顯示 Google 帳號、SSH 主機與待合併的本機 RDP 主機。保管庫、SSH 資料與密碼驗證完成後，重新核對登入工作階段、目標專案與 UID、RDP 分區世代及清單。RDPProfileStore 將已確認的設定一次寫入帳號分區，之後才開啟同步。採用雲端 SSH 資料也沿用此流程。RDP 首次上傳與讀回由正常同步排程執行。未移入的舊卡片留在本機，僅當前帳號分區的衝突、待傳變更或失敗會影響 RDP 分項結果。
+
+新增主機使用同一個 HostEditorView。HostEditorDraft 共用名稱、位址、群組與備註，按協定區分帳號、連接埠與設定。變更目的地、帳號、驗證方式或切換協定 時清除待存的密碼。儲存只呼叫所選協定的資料庫，既有卡片不能直接互轉。
 
 主機庫共用分類與搜尋，識別時區分協定及 UUID。SSH 沿用平台辨識，RDP 在列表和快速操作使用通用桌面圖示，不從用戶端名稱推測主機系統。RDPProfileStore 在各通道的 `Remote Desktops/profiles.json` 以私有限權檔案保存非機密主機資料、同步基準、衝突與群組移除意圖。主機刪除不影響 SSH 密碼或外部工作階段。雲端只有獨立的 `users/{uid}/rdpProfiles/{uuid}` 集合。沿用保管庫金鑰及依專案、帳號、紀錄類型與修訂綁定的加密。建立時要求文件不存在，後續只接受對應的 updateTime。寫入後讀回比對，衝突保留雙方，已刪除 UUID 不復活。
 
 RDPConnectionFlow 在啟動前重新核對卡片與帳號世代。WindowsAppLauncher 驗證 Microsoft 簽章後，將暫存連線文件交給指定用戶端。外部桌面的登入、連線狀態、憑證及輸入由 Windows App 管理。交接成功不代表驗證成功，也不影響 SSH 排序。
+
+`Native/RDP` 固定來源封存檔、補丁與建置配方。獨立桌面元件內附五個動態函式庫，OpenSSL 與 FreeType 採靜態連結。主程式將 `Desktop.json` 摘要寫入已簽章的 `__TEXT,__rdp_seal` 區段。傳遞連線要求前核對元件簽章、檔案、隔離設定及實際程序。缺件或不符即停止，使用者可另選 Windows App。
+
+包含原生桌面的版本由 RDPDesktopSessions 綁定視窗與卡片。桌面元件直接查詢螢幕尺寸，標題使用啟動時的名稱或位址。元件接受遠端 TLS 憑證後才透過獨立的本機通道提出單次認證要求。主程式複核程序、目的地與版本後，取用對應密碼或以 RDPDesktopLogin 顯示原生面板。一般事件、啟動參數及暫存連線檔不傳遞密碼。
+
+FreeRDP 要求使用者確認憑證時，桌面元件會複製必要欄位，再以事件編號通知主執行緒顯示 AppKit 視窗。展開或收合只改變顯示內容。只有明確按下「僅此次繼續」才會回傳本次接受，取消及異常結束均不接受。
+
+RDPLocalPasswordVault 將 RDPPasswordVault 接到 LocalSecretVaultStore。密碼綁定帳號分區、卡片、目的地、遠端帳號與隨機版本。先寫入並驗證新密碼，再切換主機檔的版本參照，最後清理失效版本。RDPSync 在同一份受驗證密文中保存卡片與可選密碼。密碼變更參與衝突比對，裝置上的憑證指紋與拒絕狀態不會上傳。
 
 ## SSH 密碼流程
 
@@ -188,6 +206,8 @@ RDPConnectionFlow 在啟動前重新核對卡片與帳號世代。WindowsAppLaun
 - `sudo`／`su` 等後續提示與 SSH 登入回呼分離；MyTerm 只允許使用者在已辨識提示中手動一鍵填入。
 
 ## 更新與發布
+
+建置時由 `security-app-licenses.py` 依[授權清單](Config/Security/app-licenses.json)核對來源與相依版本，在簽署主程式前放入授權。原生桌面保有自己的簽章與聲明。App 及解壓後的副本都核對原文。第 2 版起，`verify-signed-release.py` 另從已驗簽的 ZIP 直接核對授權。未公開公告的原始觀測與交付判定分開保存，詳見[原生元件適用性](SECURITY_MAINTENANCE.md#原生元件適用性)。
 
 ```text
 開發 Mac
@@ -229,7 +249,7 @@ RDPConnectionFlow 在啟動前重新核對卡片與帳號世代。WindowsAppLaun
 
 ## 目前限制
 
-- 只支援 macOS 26 與 Apple Silicon arm64。
+- 需要 Apple Silicon arm64 與 macOS 27 或更新版本。
 - 私鑰、私鑰路徑及 `known_hosts` 不跨裝置同步。
 - `sudo`／`su` 需要按鈕或快捷鍵，不會自動送出密碼。
 - Logs 只記錄由主機庫或快速操作的臨時連線建立的互動式 SSH 連線中繼資料；不包含本機 Terminal、SFTP、Serial、輸入命令或終端機輸出，也無法補回功能啟用前的歷史紀錄。跨裝置只同步已結束紀錄，不顯示其他裝置的連線中狀態或即時計時。
