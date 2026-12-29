@@ -16,7 +16,7 @@ def copy_sources(root):
     shutil.copyfile(ROOT/native.POLICY,root/native.POLICY)
 
 
-def with_rdp(report):
+def with_rdp(report, *, scan_openssl=None):
     manifest,_=native.source()
     source=manifest['sources']['FreeRDP']
     def gh(path):
@@ -27,9 +27,12 @@ def with_rdp(report):
         return []
     def notices(repo):
         return [{'ghsa_id':'GHSA-mv25-f4p2-5mxx','withdrawn_at':'2026-01-01'}] if repo=='FreeRDP/FreeRDP' else []
-    vendor=SimpleNamespace(scan_openssl=lambda _:dict(findings=[],queriedAdvisories=1))
-    fixture=dict(checkedAt=report['checkedAt'],findings=[],upstreamReleases={})
+    vendor=SimpleNamespace(scan_openssl=scan_openssl or (lambda _:dict(findings=[],queriedAdvisories=1)))
+    fixture=dict(checkedAt=report['checkedAt'],findings=[],upstreamReleases={},
+                 observedEnvironment=report.get('observedEnvironment','ci'))
     native.scan(native.inventory(manifest),'current-source',fixture,{},gh,notices,None,vendor)
+    if scan_openssl is not None:
+        report['findings'].extend(fixture['findings'])
     report['rdpCoverage']=fixture['rdpCoverage']
     report['rdpCoverage']['current-source']['checkedAt']=report['checkedAt']
     return report

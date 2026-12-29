@@ -354,8 +354,15 @@ def scan_actions(report,cache):
             'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'status':'complete'})
 
 
+def load(name):
+    spec=importlib.util.spec_from_file_location(name, ROOT/'scripts'/f'{name}.py')
+    result=importlib.util.module_from_spec(spec);spec.loader.exec_module(result);return result
+
+
 def run(include_release=None, *, delivery_inventory=None):
     report={'schemaVersion':1,'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'findings':[],'errors':[],'upstreamReleases':{}}
+    # Runtime sources are collected before the tool inventory, on the same runner.
+    report['observedEnvironment']=load('security-toolchain-inventory').execution_environment()
     report['sparkleReleaseRequested'] = bool(include_release)
     report['picomatchReviewRequested'] = True
     report['collectionEvidence']={'schemaVersion':1,
@@ -478,13 +485,12 @@ def query_toolchain_github(npm_components, environment):
             'componentDigest':provider_digest(npm_components),'findings':findings}
 
 def scan_toolchain(report):
-    def load(name):
-        spec=importlib.util.spec_from_file_location(name, ROOT/'scripts'/f'{name}.py')
-        result=importlib.util.module_from_spec(spec);spec.loader.exec_module(result);return result
     inventory_module=load('security-toolchain-inventory')
     advisory_module=load('security-toolchain-advisories')
     coverage_module=load('security-toolchain-report')
     observed=inventory_module.inventory(ROOT, purpose='audit')
+    if report.setdefault('observedEnvironment',observed['environment'])!=observed['environment']:
+        raise ValueError('Execution environment changed during collection')
     report['opensslLoadedEvidence']=[{'role': e['role'], 'vendorVersion': e.get('vendorVersion'),
         'loaded': e.get('loadedEvidence')} for c in observed.get('coverage', []) if c.get('id')=='python'
         for e in c.get('evidence', []) if e.get('component')=='openssl']
@@ -585,7 +591,6 @@ def scan_toolchain(report):
     for source in report['nativeAdvisories'].get('sources',[]):
         report['originCoverage'][source['origin']]={'collector':source['collector'],
             'closureEligible':domains.get(source['collector'],{}).get('closureEligible',False)}
-    report['observedEnvironment']=observed['environment']
     report['observedOrigins']=sorted({c['origin'] for c in observed['components']} |
                                    {s['origin'] for s in report['nativeAdvisories'].get('sources',[])})
     if report.get('firestoreVendorQuery',{}).get('status')=='complete':

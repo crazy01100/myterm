@@ -284,14 +284,20 @@ def scan(items, scope, report, cache, gh, advisories, affected, native):
             require(b'-DWITH_KRB5=OFF' in recipe and b'-DWITH_KRB5=ON' not in recipe,'Kerberos selection changed')
             receipt['kerberosEnabled']=False
         if name=='OpenSSL':
-            key=('rdp-openssl',version)
+            environment=report.get('observedEnvironment')
+            require(environment in ('local','ci','deployment'),'missing or unknown execution environment')
+            key=('rdp-openssl',environment,version)
             if key not in cache:
-                cache[key]=native.scan_openssl({'environment':'native-rdp','coverage':[{'id':'app','evidence':[
+                cache[key]=native.scan_openssl({'environment':environment,'coverage':[{'id':'app','evidence':[
                     {'component':'openssl','vendorVersion':version,'role':'native-rdp'}]}]})
             result=cache[key]
             receipt['officialCNA']=result['queriedAdvisories']
             require(receipt['officialCNA']>0,'missing OpenSSL coverage')
             for finding in result['findings']:
+                require(finding.get('version')==version and finding.get('dependencyPaths')==['native-rdp/openssl']
+                        and finding.get('environmentObservations')==[
+                            dict(environment=environment,origin='native-rdp/openssl',versions=[version])],
+                        'OpenSSL observation does not match native inventory')
                 evidence=dict(finding)
                 notice=evidence.pop('nativeNotice')
                 receipt.setdefault('observations',{})[finding['id']]=notice

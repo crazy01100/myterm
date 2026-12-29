@@ -644,10 +644,14 @@ def configuration(root):
     return policy
 
 
+def execution_environment():
+    return 'ci' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local'
+
+
 def inventory(root=ROOT, purpose='audit'):
     root = root.resolve()
     policy = configuration(root)
-    report = {'schemaVersion': 1, 'purpose': purpose, 'environment': 'ci' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local',
+    report = {'schemaVersion': 1, 'purpose': purpose, 'environment': execution_environment(),
               'policyStatus': policy['status'], 'components': [], 'coverage': [], 'errors': [],
               'advisoryStatus': 'not-run', 'complete': False}
     collectors = {'python': collect_python, 'node': collect_node, 'npm-project': collect_project_npm,
