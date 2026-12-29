@@ -230,13 +230,13 @@
     "scripts/security-release-policy.py": "1b9d4b645cd449280ca0069178909ea43ac6807587cbf36a1a86363461b6af32",
     "scripts/security-ci-gate.py": "2b2b58e98bda37d033d2342f9e1fdef3c4cf21da3043a504ff64031a6f9444cb",
     "scripts/security-sparkle-applicability.py": "aceaef1950214b6473f015f2853548c1df31bf94c75302d6e09045a573c66c78",
-    "Config/Security/applicability/sparkle-package-update.json": "2cd083c5e47a66805ba3f5642436fe1b269a12e798e65436c7eda20711f0d9ba",
+    "Config/Security/applicability/sparkle-package-update.json": "83adc1c6818daee592ddaac35fe122e611ce91ae0f805a467b071d01ff2de6ea",
     "scripts/security-picomatch-applicability.py": "d2474021fd0a3250f5d399b7d12cecb8d49f815cc66cb0b163304f9e491be5dc",
     "scripts/security-project-applicability.py": "124fddc51b3ea1f2204b5fcb206a4fc4aff5e1c6ead2eea25ff37449b88e3758",
     "Config/Security/project-applicability.json": "d00835ccd1d4f96ace0ef7d3ec53165da48fc0826909587d0a8d81776830cb2c",
     "Config/Security/applicability/picomatch-build-patterns.json": "0b44cfe26377c92a24f09c8b553d1f4b7af228c38a1a75f9db55b3825c5816eb",
     "scripts/security-vendor-notices.py": "50db4b9b1cd50c1231c29fa19c38abf8b2d2eaad1b85534699a5937ae2ccd726",
-    "Config/Security/applicability/sparkle-sandbox-launcher.json": "02461a5b039b2fd57db8f06815f934170f42f385f62e769572418b08742ebf2e",
+    "Config/Security/applicability/sparkle-sandbox-launcher.json": "c6a5245183c7769045ae5dad30b99c2c36e36b4d2f7edecc178bfaa321e6030e",
     "Config/Security/python-runtime.json": "ef6a5312daf9da72e8c799209e3204a3493b7a35d8f04b94601938028afb4fa8",
     "scripts/security-monitor-receipt.py": "63bf8260c1616efa67cbca449a5afbd92d95ef585b39dc3778a3ad42f0df9b6c",
     "scripts/security-python-maintenance.py": "8a79222409a300f363a6356f76b523875b0dbb5b034b51adbb25524503e9a5c7",
@@ -284,7 +284,7 @@
         "python-runtime/cpython",
         "security-tools/cpython"
       ],
-      "consumersSHA256": "5663cefdfd62aeeb5e470d273b0cfa15331b24b2a55000e29989bf2438ce3815",
+      "consumersSHA256": "ff3712fd541ef24c90244fd6558d9fcef2c4efa8845ec04ed621aa7620bd12a9",
       "stdlibSHA256": {
         "ssl.py": [
           "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",
