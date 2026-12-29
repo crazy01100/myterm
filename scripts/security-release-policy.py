@@ -97,6 +97,7 @@ def verify_sources(root, data):
                 'scripts/node-toolchain.py', 'scripts/security-audit.py', 'scripts/project-node.sh'}
     required.update({'Config/Security/app-licenses.json','scripts/security-app-licenses.py',
                      'Config/Security/rdp-sources.json','scripts/security-rdp.py',
+                     'scripts/project-gh.sh','scripts/security-public-advisory.py',
                      'scripts/dependency-inventory.py','scripts/security-native-advisories.py',
                      'scripts/security-monitor-health.py','scripts/security-monitor-receipt.py',
                      'scripts/swift-build-common.sh','Native/RDP/manifest.json',

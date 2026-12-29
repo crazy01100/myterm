@@ -514,6 +514,8 @@ Firestore Rules測試的Java另由`Config/Security/java-runtime.json`固定官�
 
 GitHub CLI 使用專案隔離入口：先執行 `./scripts/project-python.sh -I -B scripts/project-gh-runtime.py setup`，再以 `./scripts/project-gh.sh` 取代本專案操作中的全域 `gh`。官方封裝與全部安裝檔案由 `Config/Security/github-cli.json` 固定；入口每次檢查內容與權限，缺少或漂移不回退至 PATH。macOS arm64 與 CI Linux 的封裝各自驗證。監測、來源審閱、資產下載及發布／清理腳本共用此入口；沿用既有認證，不重寫 Homebrew、全域 CLI 或登入設定。獨立健康檢查只準備這個固定工具，不安裝專案 pip/npm 相依或執行回歸。
 
+`scripts/project-gh.sh public-advisory-status` 僅查詢 GitHub 儲存庫與全域安全公告的公開狀態。入口先驗證專案 CLI，再透過專案 Python 的受控 HTTPS 讀取固定的官方網址，不帶操作者或工作流程的權杖。其他 GitHub 操作維持原有 CLI 與權限。
+
 
 GitHub CLI 與 Java 的官方封裝下載只對 curl 原有暫時錯誤額外重試最多兩次，通常間隔兩秒，重試啟動視窗為 60 秒；既有外層硬期限分別維持 125／185 秒，單次傳輸限制為 120／180 秒。60 秒不是整段下載的硬期限。固定網址、HTTPS、大小、hash、manifest 與安裝後驗證不變；下載失敗或驗證不符仍停止，不改鏡像、不換版本，也不因完整性失敗再重試。
 

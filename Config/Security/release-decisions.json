@@ -227,7 +227,7 @@
     "scripts/security-monitor-state.py": "60e90b063ce0cc3e376a55467d8eb162f6d66e90f8f8ad3967955d0c5c4bfa7e",
     "Config/Security/risk-triage.json": "8033b8867dd4e1330d11b184812fb52cd68772508cfc978c90419e835be7b957",
     "scripts/security-source-review.py": "59c3178d940451bc9eb9304909ab995515cd483c4042a995d570c68e56b07b0f",
-    "scripts/security-release-policy.py": "725fd72815586b308b1da2c236d7fe70cbbf487cd15bcbdb11ce30a34a6e31f9",
+    "scripts/security-release-policy.py": "1b9d4b645cd449280ca0069178909ea43ac6807587cbf36a1a86363461b6af32",
     "scripts/security-ci-gate.py": "2b2b58e98bda37d033d2342f9e1fdef3c4cf21da3043a504ff64031a6f9444cb",
     "scripts/security-sparkle-applicability.py": "aceaef1950214b6473f015f2853548c1df31bf94c75302d6e09045a573c66c78",
     "Config/Security/applicability/sparkle-package-update.json": "2cd083c5e47a66805ba3f5642436fe1b269a12e798e65436c7eda20711f0d9ba",
@@ -252,7 +252,7 @@
     ".github/workflows/native-rdp.yml": "13233dd9d3ce3cc6d31bc067e47d66ecac414ed68522be41605343df93b12c03",
     "scripts/build-app.sh": "4cbde3df5ca93c7b6429a5beb7b0644810236dbf3ac1d9763c3a85c850b992d0",
     "scripts/security-monitor-health.py": "c22b807494b24f68e841e6f90c3948a45c818d333757acc19c8067320302d12e",
-    "scripts/security-rdp.py": "5f659709b3d48bc68d7b34fce2ec0cac25df2a56f2b7d36e4a4ecbc222a02843",
+    "scripts/security-rdp.py": "274a0e48b78e2d9e60b0ad73c314c0821d7d030854850f03fff6c2eef103b47d",
     "scripts/security-toolchain-inventory.py": "f6ef211a519e3db5cef375979f69b71568c3b2e88f0b5270471ce4bbaed95939",
     "scripts/dependency-inventory.py": "c9fe24f1c186e31f5d8b41878a0734e8ed6094a446a3bba4f6a625da97ee4a03",
     "scripts/swift-build-common.sh": "401c06c5f1e23e5747435a5a367e456188923ebca3026e5d3ac9ee21d49641bb",
@@ -264,7 +264,9 @@
     "scripts/security-native-applicability.py": "ba73ce35aca392f4cec05067051da813f4774f6797cf6405530b42331dfdc9b6",
     "Config/Security/native-applicability.json": "0a208a6c7d33e095becb5b3cbb4e9ff0f35e8324f05687bbfdac80926d583ee0",
     "scripts/security-app-licenses.py": "aa3f6a0ea49fa4c3669037366ef3edbe2230349565dbbeb44952e3e980949f11",
-    "Config/Security/app-licenses.json": "f2f5dda9a06de48ed3e785481e1a5de8d97b779d2920cb562205952507a7c14b"
+    "Config/Security/app-licenses.json": "f2f5dda9a06de48ed3e785481e1a5de8d97b779d2920cb562205952507a7c14b",
+    "scripts/project-gh.sh": "2829055f6df1a632170f87009b7d3e77235426f032e77e045bcf516f93664778",
+    "scripts/security-public-advisory.py": "e73608205b12d3658dd618d54eb5f88f00b7873964b88ac914dc49ca54a6102e"
   },
   "workflows": [
     ".github/workflows/deploy-update-site.yml",
@@ -282,7 +284,7 @@
         "python-runtime/cpython",
         "security-tools/cpython"
       ],
-      "consumersSHA256": "1fed6f85c31134effd39294dd368e81e22128b0f36469ce5eaa46353ce80979c",
+      "consumersSHA256": "6db765f7030a0b853a3f0562144f3e574579242f9f9ec3123a6102a843cc6eaa",
       "stdlibSHA256": {
         "ssl.py": [
           "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",

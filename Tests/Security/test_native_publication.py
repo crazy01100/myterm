@@ -1,10 +1,15 @@
 """Synthetic release/feed transitions. No external connections."""
 import base64
+from email.message import Message
+import io
+import runpy
+import subprocess
+import urllib.error
 import copy
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from rdp_fixture import native
 from test_native_applicability import ROOT, a, sample, use
@@ -117,13 +122,79 @@ class PublicationTests(unittest.TestCase):
         for state in ['published','withdrawn']:
             self.assertEqual(native.release_references([release],version,[dict(ghsa_id=IDENTIFIER,state=state)])[1],{})
 
-    def test_lookup_failure_is_not_a_missing_advisory(self):
-        for code, exit_code, payload in [(404,1,'404'),(403,1,'403'),(404,0,'404'),(500,1,'404'),(404,1,'403')]:
-            response = SimpleNamespace(returncode=exit_code,stdout=(
-                'HTTP/2.0 '+str(code)+'\r\n\r\n'+json.dumps(dict(status=payload,message='Not Found'))).encode())
+    def test_cli_requires_matching_status_outcome_and_exit(self):
+        for code, exit_code, payload in [(404,0,'not-found'), (200,0,'published'), (403,1,'http'),
+                                         (404,1,'not-found'), (500,0,'not-found'), (404,0,'published')]:
+            response = SimpleNamespace(returncode=exit_code, stdout=json.dumps(
+                dict(status=code, result=payload)).encode())
             with patch.object(native.subprocess,'run',return_value=response):
-                if (code,exit_code,payload)==(404,1,'404'):
-                    self.assertEqual(native.advisory_status('fixture',IDENTIFIER),404)
+                path='repos/example/project/security-advisories/'+IDENTIFIER
+                if (code,exit_code,payload) in [(404,0,'not-found'),(200,0,'published')]:
+                    self.assertEqual(native.advisory_status(path,IDENTIFIER),code)
                 else:
-                    with self.assertRaises(ValueError):
-                        native.advisory_status('fixture',IDENTIFIER)
+                    with self.assertRaisesRegex(ValueError,'repository advisory HTTP '+str(code)):
+                        native.advisory_status(path,IDENTIFIER)
+
+    def test_sanitized_diagnostics(self):
+        for payload in (b'not-json',b'{"status":403,"result":"private response"}'):
+            response=SimpleNamespace(returncode=1,stdout=payload,stderr=b'private header')
+            with patch.object(native.subprocess,'run',return_value=response):
+                with self.assertRaisesRegex(ValueError,'global advisory') as caught:
+                    native.advisory_status('advisories/'+IDENTIFIER,IDENTIFIER)
+                self.assertNotIn('private',str(caught.exception))
+        with patch.object(native.subprocess,'run',side_effect=subprocess.TimeoutExpired('private',45)):
+            with self.assertRaisesRegex(ValueError,'global advisory timeout'):
+                native.advisory_status('advisories/'+IDENTIFIER,IDENTIFIER)
+
+
+class PublicAdvisoryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.reader = runpy.run_path(str(ROOT/'scripts/security-public-advisory.py'))
+
+    def response(self,code,body,*,extra=None,url=None,kind='application/json'):
+        path='repos/fixture/public/security-advisories/'+IDENTIFIER
+        target='https://api.github.com/'+path
+        headers=Message()
+        headers['Content-Type']=kind
+        if extra:
+            headers[extra[0]]=extra[1]
+        error=urllib.error.HTTPError(url or target,code,'private',headers,io.BytesIO(body))
+        opener=Mock()
+        opener.open.side_effect=error
+        result=self.reader['check'](path,opener)
+        opener.open.assert_called_once()
+        req=opener.open.call_args.args[0]
+        self.assertEqual(req.get_method(),'GET')
+        self.assertEqual(req.full_url,target)
+        self.assertFalse(req.has_header('Authorization'))
+        return result
+
+    def test_only_explicit_absence_and_public_identity(self):
+        missing=b'{"message":"Not Found","status":"404"}'
+        self.assertEqual(self.response(404,missing),(404,'not-found'))
+        self.assertEqual(self.response(200,json.dumps(dict(ghsa_id=IDENTIFIER)).encode()),(200,'published'))
+        for code in (301,302,401,403,429,500,502,503):
+            self.assertEqual(self.response(code,missing),(code,'http'))
+        for bad in [b'', b'{}', b'{"message":"Not Found"}', b'{"message":"Not Found","status":403}',
+                    b'{"status":404,"status":404,"message":"Not Found"}',
+                    b'{"status":404,"message":"Not Found","errors":["denied"]}']:
+            self.assertNotEqual(self.response(404,bad),(404,'not-found'))
+        self.assertEqual(self.response(404,missing,extra=('Retry-After','5'))[1],'headers')
+        self.assertEqual(self.response(404,missing,extra=('Content-Length','998'))[1],'length')
+        self.assertEqual(self.response(404,missing,kind='text/plain')[1],'headers')
+        self.assertEqual(self.response(404,missing,url='https://example.invalid/')[1],'http')
+        self.assertEqual(self.response(200,b'{"ghsa_id":"different"}')[1],'payload')
+
+    def test_only_public_routes_and_no_redirection_or_retries(self):
+        opener=Mock()
+        for path in ['repos/test/../security-advisories/'+IDENTIFIER,
+                     'advisories/'+IDENTIFIER+'?debug=1', 'https://example.invalid/',
+                     'repos/test/project/issues', 'advisories/not-an-id']:
+            with self.assertRaises(ValueError):
+                self.reader['check'](path,opener)
+        opener.open.assert_not_called()
+        self.assertIsNone(self.reader['NoRedirects']().redirect_request(None,None,301,None,None,None))
+        opener.open.side_effect=TimeoutError('private details')
+        self.assertEqual(self.reader['check']('advisories/'+IDENTIFIER,opener),(0,'timeout'))
+        opener.open.assert_called_once()

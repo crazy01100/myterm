@@ -128,18 +128,29 @@ def release_references(releases, version, notices):
 
 
 def advisory_status(path, identifier):
-    """Absence in a paginated feed alone is insufficient. Only a real 404 counts."""
-    result = subprocess.run([str(ROOT/'scripts/project-gh.sh'), 'api', '--include',
-                             '--method', 'GET', path], capture_output=True, timeout=60)
-    headers, sep, body = result.stdout.replace(b'\r\n', b'\n').partition(b'\n\n')
-    require(sep and len(body) <= 4*1024*1024, 'advisory response incomplete')
-    status = headers.splitlines()[0].split()[1:2]
-    payload = json.loads(body)
-    if status == [b'404'] and result.returncode == 1 and payload.get('message') == 'Not Found' and str(payload.get('status')) == '404':
-        return 404
-    require(status == [b'200'] and result.returncode == 0 and payload.get('ghsa_id') == identifier,
-            'advisory lookup failed')
-    return 200
+    """Only the public lookup can establish absence. Never log its body, headers or stderr."""
+    scope = 'repository' if path.startswith('repos/') else 'global'
+    if not path.endswith('/'+identifier):
+        raise ValueError(f'{scope} advisory identity mismatch')
+    try:
+        result = subprocess.run([str(ROOT/'scripts/project-gh.sh'), 'public-advisory-status', path],
+                                capture_output=True, timeout=45)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'{scope} advisory timeout') from None
+    try:
+        payload = json.loads(result.stdout)
+        if not isinstance(payload,dict) or set(payload) != {'status','result'}:
+            raise ValueError
+        status, reason = payload['status'], payload['result']
+        if type(status) is not int or not 0 <= status <= 599 or not isinstance(reason,str):
+            raise ValueError
+    except (ValueError,RecursionError):
+        raise ValueError(f'{scope} advisory invalid response') from None
+    if result.returncode == 0 and (status,reason) in ((404,'not-found'),(200,'published')):
+        return status
+    if reason not in ('http','headers','length','timeout','payload','transport'):
+        reason = 'invalid'
+    raise ValueError(f'{scope} advisory HTTP {status} ({reason})')
 
 
 def references_only(text, repo, ids):
@@ -187,7 +198,8 @@ def publication_evidence(gh, cache, releases, receipt):
             cache[lookup] = [advisory_status(path, ref) for path in
                              (f'repos/{repo}/security-advisories/{ref}', f'advisories/{ref}')]
         # A public record missing from the repository feed is a coverage conflict.
-        require(cache[lookup] == [404, 404], 'public advisory missing from feed '+ref)
+        for scope, status in zip(('repository', 'global'), cache[lookup], strict=True):
+            require(status == 404, scope+' advisory published but missing from feed '+ref)
         records[ref] = dict(release=digest(release['body']), changeLog=digest(entry),
                             publishedAt=release['published_at'], lookup=cache[lookup],
                             tag=version, commit=revision, feed=receipt['feedDigest'])
