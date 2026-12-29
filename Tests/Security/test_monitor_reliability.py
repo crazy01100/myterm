@@ -135,6 +135,107 @@ class ReceiptTests(unittest.TestCase):
                 archive.writestr(f.name,f.read_bytes())
         return buf.getvalue()
 
+    def test_native_environment_is_not_a_component_role(self):
+        from rdp_fixture import with_rdp
+        from test_monitor_merge_scope import a as audit
+
+        inventory=load('security-toolchain-inventory')
+        for actions,expected in (('true','ci'),('false','local')):
+            with patch.dict(os.environ,{'GITHUB_ACTIONS':actions}):
+                self.assertEqual(inventory.execution_environment(),expected)
+        for env in ('ci','local','deployment'):
+            report=dict(observedEnvironment=env,checkedAt='fixture',findings=[])
+            def scan(request):
+                self.assertEqual(request['environment'],env)
+                self.assertEqual(request['coverage'][0]['evidence'][0]['role'],'native-rdp')
+                return dict(findings=[],queriedAdvisories=1)
+            with_rdp(report,scan_openssl=scan)
+        for env in ('native-rdp',None,'unknown'):
+            with self.assertRaisesRegex(ValueError,'execution environment'):
+                with_rdp(dict(observedEnvironment=env,checkedAt='fixture'),scan_openssl=self.fail)
+        with patch.object(inventory,'inventory',return_value=dict(environment='ci')), \
+                patch.object(audit,'load',return_value=inventory), \
+                self.assertRaisesRegex(ValueError,'environment changed'):
+            audit.scan_toolchain(dict(observedEnvironment='local'))
+
+    def test_native_openssl_from_collection_to_same_attempt_health(self):
+        from rdp_fixture import with_rdp
+        from test_monitor_integration import ReadbackGitHub, m as notices
+        from test_monitor_merge_scope import a as audit, report_for
+        from test_security_issues import s as issues
+
+        provider=load('security-native-advisories')
+        def fetch(url):
+            if not url.endswith('.json'):
+                return '<a href="#CVE-2099-1234">fixture</a>'
+            product=dict(vendor='OpenSSL',product='OpenSSL',defaultStatus='unaffected',
+                         versions=[dict(version='3.0.0',lessThan='4.0.0',status='affected')])
+            return dict(cveMetadata=dict(cveId='CVE-2099-1234',state='PUBLISHED'),
+                        containers=dict(cna=dict(title='Fixture',affected=[product])))
+
+        tool=provider.scan_openssl(dict(environment='ci',coverage=[dict(id='python',evidence=[
+            dict(component='openssl',role='python-runtime',vendorVersion='3.5.9')])]),fetch)['findings'][0]
+        tool['queryComplete']=True
+        report=report_for(expanded=[tool])
+        report.update(schemaVersion=1,trackingVersion=1,gateEvaluation=dict(purpose='monitor'),
+                      checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),releaseTag='v1.0.0',
+                      sourceReview=dict(sourceVerified=True,grantsRiskException=False,
+                                        policySHA256='b'*64,checkoutCommit=ENV['GITHUB_SHA']),
+                      observedEnvironment='ci',observedOrigins=tool['dependencyPaths'])
+        report['toolchainCoverage'].update(schemaVersion=1,status='complete',coverage=[dict(checksComplete=True)],
+                                           inventoryDigest='c'*64,supplierLimitations=[],errors=[])
+        with_rdp(report,scan_openssl=lambda inventory:provider.scan_openssl(inventory,fetch))
+        app=report['findings'][-1]
+        app['queryComplete']=True
+        self.assertEqual(app['environmentObservations'],[dict(environment='ci',origin='native-rdp/openssl',
+                                                               versions=[app['version']])])
+        self.assertEqual(app['nativeRecord']['origin'],'native-rdp/openssl')
+        self.assertEqual(tool['environmentObservations'][0]['origin'],'python-runtime/openssl')
+        for change in (dict(environment='local'),dict(origin='python-runtime/openssl'),dict(versions=['0.0.0'])):
+            def changed(inventory):
+                result=provider.scan_openssl(inventory,fetch)
+                result['findings'][0]['environmentObservations'][0].update(change)
+                return result
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'OpenSSL observation'):
+                with_rdp(dict(checkedAt=report['checkedAt'],observedEnvironment='ci'),scan_openssl=changed)
+        collectors=report['collectionEvidence']['collectors']
+        next(c for c in collectors if c['collector']=='app-source')['findings']=[audit.risk_projection(app)]
+        audit.record_collection(report,'released-app',len(report['findings']),True)
+        # Keep required reviewed notices present alongside the synthetic new observation.
+        use=audit.project_applicability().native_applicability()
+        components={c['component']:c for c in report['rdpCoverage']['current-source']['components']}
+        for rule in use.configuration(ROOT)['reviews']:
+            components[rule['component']].setdefault('observations',{})[rule['id']]=rule['notice']
+        use.record(report,ROOT)
+        triage=audit.risk_triage()
+        report['riskTriage']=triage.build(report,ROOT)
+        invalid=copy.deepcopy(report)
+        invalid['findings'][-1]['environmentObservations'][0]['environment']='native-rdp'
+        with self.assertRaisesRegex(ValueError,'Invalid environment observation'):
+            issues.validate_report(invalid)
+        api=ReadbackGitHub()
+        stored=notices.synchronize(report,api,apply=True,environ=ENV)
+        bindings={}
+        actions=issues.synchronize(report,api,apply=True,environ=ENV,bindings_out=bindings)
+        self.assertEqual(len(api.issues),1)
+        state=notices.monitor_state.read_state(api.issues[0]['body'])
+        self.assertEqual(set(state['candidateKeys']),{triage.key(app),triage.key(tool)})
+        self.path.write_text(json.dumps(report))
+        shared=dict(runId=1,runAttempt=2,applied=True,candidateDigest=state['candidateDigest'],
+                    reportSHA256=hashlib.sha256(self.path.read_bytes()).hexdigest())
+        self.path.with_name('security-monitor-status-result.json').write_text(json.dumps(dict(stored,**shared)))
+        risk=self.path.with_name('security-issues-result.json')
+        risk.write_text(json.dumps(dict(shared,changes=actions,issueBindings=bindings)))
+        receipt=r.build(self.path,ENV)
+        self.assertTrue(receipt['complete'])
+        self.path.with_name('security-monitor-receipt.json').write_text(json.dumps(receipt))
+        expected=dict(runId=1,runAttempt=2,headSHA=ENV['GITHUB_SHA'])
+        h.retained_report(self.archive(),expected_run=expected,require_rdp=True)
+        with self.assertRaises(ValueError):
+            h.retained_report(self.archive(),expected_run=dict(expected,runAttempt=1),require_rdp=True)
+        risk.unlink()
+        self.assertFalse(r.build(self.path,ENV)['complete'])
+
     def test_receipt_detects_cross_attempt_and_replaced_issue_binding(self):
         risk=self.tracked_publication()
         h.retained_report(self.archive(),expected_run=self.expected)

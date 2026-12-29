@@ -213,7 +213,7 @@
     "scripts/project-python.sh": "86ccaae67ab3b64182278ec53c7b563cd01bdeaac00c929e5e73cccfecd098d9",
     "scripts/publish-release.sh": "bdd82f34ad3ae3b9aa66d3e16bbb4a811720640088620ba7ea9878f581d9553d",
     "scripts/release.sh": "89b7ae6f3146635156c4db418b661aaf144785cd24dc53dabcc1cab9d0d66c6d",
-    "scripts/security-audit.py": "8111171c7ed8753cf4494ed2e10065fc02349f8a13e173081457cc31593eb654",
+    "scripts/security-audit.py": "c3ab1ddf4eeca327170693e3752c963b5088cfa07da83e221c52ac0077537664",
     "scripts/security-python.sh": "82648c06ccd1c98db0ad4d67622f37ae712eecc47cdf800830b980c03e8ceadd",
     "scripts/update-lab-key.py": "1465b13e70e8e5532218a394178fd946b9a252f4301b62dfede1ef41c7277334",
     "scripts/verify-app.sh": "ad4ae7d5ad8bf2cf01576031c1cbc3c151b560f2b1e3fcfa8f22a0a369e2be76",
@@ -252,8 +252,8 @@
     ".github/workflows/native-rdp.yml": "13233dd9d3ce3cc6d31bc067e47d66ecac414ed68522be41605343df93b12c03",
     "scripts/build-app.sh": "4cbde3df5ca93c7b6429a5beb7b0644810236dbf3ac1d9763c3a85c850b992d0",
     "scripts/security-monitor-health.py": "c22b807494b24f68e841e6f90c3948a45c818d333757acc19c8067320302d12e",
-    "scripts/security-rdp.py": "274a0e48b78e2d9e60b0ad73c314c0821d7d030854850f03fff6c2eef103b47d",
-    "scripts/security-toolchain-inventory.py": "f6ef211a519e3db5cef375979f69b71568c3b2e88f0b5270471ce4bbaed95939",
+    "scripts/security-rdp.py": "9b7a1c0ea082645c02dc0a23d16ae2489055ac96dda20cdaaedee0d9ae74a580",
+    "scripts/security-toolchain-inventory.py": "ebfcf9ab7acad29f9f6d482d62c0a06b0599628a9c701013b9c3b564ac5957b3",
     "scripts/dependency-inventory.py": "c9fe24f1c186e31f5d8b41878a0734e8ed6094a446a3bba4f6a625da97ee4a03",
     "scripts/swift-build-common.sh": "401c06c5f1e23e5747435a5a367e456188923ebca3026e5d3ac9ee21d49641bb",
     "Config/Security/rdp-sources.json": "5889411f8f5527d7ac436d90d4d37b2741692481986b2931bf1b618e4781b74a",
@@ -284,7 +284,7 @@
         "python-runtime/cpython",
         "security-tools/cpython"
       ],
-      "consumersSHA256": "6db765f7030a0b853a3f0562144f3e574579242f9f9ec3123a6102a843cc6eaa",
+      "consumersSHA256": "54ad39eaa63ff228f00662a131c8c99f0e7144e06c8ce16c35bac630e0e6dc8d",
       "stdlibSHA256": {
         "ssl.py": [
           "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",
