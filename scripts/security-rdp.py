@@ -148,7 +148,8 @@ def advisory_status(path, identifier):
         raise ValueError(f'{scope} advisory invalid response') from None
     if result.returncode == 0 and (status,reason) in ((404,'not-found'),(200,'published')):
         return status
-    if reason not in ('http','headers','length','timeout','payload','transport'):
+    if reason not in ('http','headers','length','timeout','payload','transport',
+                      'quota-exhausted','secondary-rate-limit','rate-limit','access-denied','retry-after'):
         reason = 'invalid'
     raise ValueError(f'{scope} advisory HTTP {status} ({reason})')
 

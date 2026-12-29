@@ -170,6 +170,27 @@ class PublicAdvisoryTests(unittest.TestCase):
         self.assertFalse(req.has_header('Authorization'))
         return result
 
+    def test_refusals_only_report_fixed_signals_and_block(self):
+        for code, message, extra, reason in [
+                (403, 'private failure', ('X-RateLimit-Remaining','0'), 'quota-exhausted'),
+                (403, 'API rate limit exceeded for private client', None, 'rate-limit'),
+                (403, 'You have exceeded a secondary rate limit.', None, 'secondary-rate-limit'),
+                (403, 'Resource not accessible by integration', None, 'access-denied'),
+                (429, 'private server', ('Retry-After','30'), 'retry-after'),
+                (403, 'private failure', None, 'http')]:
+            with self.subTest(reason=reason):
+                status, result = self.response(code, json.dumps({'message':message}).encode(), extra=extra)
+                self.assertEqual((status, result), (code, reason))
+                reply = SimpleNamespace(returncode=1, stdout=json.dumps(
+                    dict(status=status, result=result)).encode())
+                with patch.object(native.subprocess, 'run', return_value=reply) as call:
+                    with self.assertRaises(ValueError) as caught:
+                        native.advisory_status('repos/example/project/security-advisories/'+IDENTIFIER, IDENTIFIER)
+                    self.assertEqual(str(caught.exception),f'repository advisory HTTP {code} ({reason})')
+                    call.assert_called_once()
+        self.assertEqual(self.response(403, b'{"message":"Not Found","status":404}'), (403,'http'))
+        self.assertEqual(self.response(403, b'broken json'), (403,'http'))
+
     def test_only_explicit_absence_and_public_identity(self):
         missing=b'{"message":"Not Found","status":"404"}'
         self.assertEqual(self.response(404,missing),(404,'not-found'))
