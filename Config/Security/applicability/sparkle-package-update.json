@@ -24,7 +24,7 @@
     "Sources/MySSHClient/Services/AppUpdaterStore.swift": "185603bb926833eac16997ed2c2da3385f1fade8b60a4210c80ef5011ce858eb",
     "Vendor/SwiftTerm/Package.swift": "b0e6652be9a69d12ab032b3c07e9cb6a438583272ba01194b3fe6a094c694f4c",
     "Vendor/SwiftTerm/Sources/SwiftTerm/Apple/Metal/Shaders.metal": "5f9f1d64f238821d11e4eda5f33c933d85d4e7f124a2c3bd8a930f8726b2fc12",
-    "scripts/bind-release-metadata.py": "757d4d714f874b0a02c3c7787ef7bb45fb5011aeb06af3c233e506da0ab92783",
+    "scripts/bind-release-metadata.py": "394a0d115db61abdf91d946a44b2a41bf671e8df50f1c2d7a8d4f98a43f6e4af",
     "scripts/build-app.sh": "4cbde3df5ca93c7b6429a5beb7b0644810236dbf3ac1d9763c3a85c850b992d0",
     "scripts/package-app.sh": "8dcbfe070e5b54785ed5446a06f780329a25243992fab0ca998fa873331093e4",
     "scripts/prepare-release-assets.sh": "734a01db109730c55797c5c93b1835d923ca4876958ee9575c9c0eb865c5ac1f",
