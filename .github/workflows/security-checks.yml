@@ -63,11 +63,13 @@ jobs:
           ./scripts/project-python.sh scripts/security-source-review.py --purpose monitor --task "github-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --output build/security-source-review.json
           ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
       - name: Restore previous monitor state
+        id: restore
         if: always() && steps.dependencies.outcome == 'success'
         run: ./scripts/project-python.sh scripts/restore-security-monitor.py build/previous-security-report.json
       - name: Scan source and released App
         id: scan
-        if: always() && steps.dependencies.outcome == 'success'
+        # A failed restore must not look like a first scan to the Issue writers.
+        if: success() && steps.restore.outcome == 'success'
         run: |
           ./scripts/project-python.sh scripts/security-audit.py --monitor \
             --include-release "$GITHUB_REPOSITORY" \

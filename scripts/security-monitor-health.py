@@ -8,7 +8,9 @@ import json
 import io
 import zipfile
 from pathlib import Path
+import re
 import subprocess
+import tempfile
 
 REPOSITORY = 'crazy01100/myterm'
 WORKFLOW = 'security-checks.yml'
@@ -102,7 +104,66 @@ def rdp_module():
     spec.loader.exec_module(component)
     return component
 
-def retained_report(blob, *, expected_run=None, require_rdp=False):
+def historical_rdp_digest(report, commit):
+    """Use today's verifier on the successful main run's data, never its code."""
+    if (not isinstance(commit, str) or not re.fullmatch('[0-9a-f]{40}', commit)
+            or report.get('sourceReview', {}).get('checkoutCommit') != commit):
+        raise ValueError('Historical native commit mismatch')
+
+    def git(*args, data=None):
+        return subprocess.run(['git', '--no-replace-objects', *args],
+                              cwd=Path(__file__).resolve().parents[1], input=data,
+                              check=True, capture_output=True, timeout=30).stdout
+
+    # Monitoring checks out full history. Never fetch a ref chosen by a report.
+    if git('rev-parse', '--verify', commit + '^{commit}').strip() != commit.encode():
+        raise ValueError('Expected a historical commit')
+    git('merge-base', '--is-ancestor', commit, 'HEAD')
+    # Only data read by security-rdp.source and security-native-applicability.
+    # Read raw blobs without checkout hooks, filters, symlinks or executable bits.
+    inputs = ('Native/RDP', 'Config/Security/rdp-sources.json',
+              'Config/Security/native-applicability.json', 'Config/Security/app-licenses.json',
+              'Sources/MySSHClient', 'Package.swift', 'Resources/Info.plist',
+              'scripts/build-app.sh', 'scripts/swift-build-common.sh',
+              'scripts/prepare-release-build.sh', 'scripts/verify-app.sh',
+              'scripts/security-app-licenses.py')
+    listing = git('ls-tree', '-rlz', commit, '--', *inputs)
+    files = []
+    total = 0
+    for row in listing.removesuffix(b'\0').split(b'\0'):
+        info, raw_name = row.split(b'\t', 1)
+        name = raw_name.decode('utf-8')
+        if name.startswith('Sources/MySSHClient/') and not name.endswith('.swift'):
+            continue
+        mode, kind, oid, size = info.split()
+        if (mode not in (b'100644', b'100755') or kind != b'blob'
+                or not re.fullmatch(b'[0-9a-f]{40}', oid)
+                or not (name in inputs or name.startswith(('Native/RDP/', 'Sources/MySSHClient/')))
+                or any(part in ('', '.', '..') for part in name.split('/'))):
+            raise ValueError('Unexpected historical input')
+        total += int(size)
+        if total > 32 * 1024 * 1024 or len(files) >= 4096:
+            raise ValueError('Historical native inputs exceed limit')
+        files.append((name, oid, int(size)))
+    blobs = io.BytesIO(git('cat-file', '--batch', data=b''.join(oid + b'\n' for _, oid, _ in files)))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        for name, oid, size in files:
+            if blobs.readline().split() != [oid, b'blob', str(size).encode()]:
+                raise ValueError('Historical blob mismatch')
+            raw = blobs.read(size)
+            if len(raw) != size or blobs.read(1) != b'\n':
+                raise ValueError('Truncated historical blob')
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('xb') as output:
+                output.write(raw)
+        if blobs.read(1):
+            raise ValueError('Unexpected historical blob data')
+        return rdp_module().validate(report, root)
+
+
+def retained_report(blob, *, expected_run=None, require_rdp=False, restore=False):
     if len(blob)>8*1024*1024:
         raise ValueError('Health artifact exceeds limit')
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
@@ -126,7 +187,13 @@ def retained_report(blob, *, expected_run=None, require_rdp=False):
             if expected_run.get(field) is None or receipt.get(field)!=expected_run[field]:
                 raise ValueError('Notification receipt belongs to another run or attempt')
     if require_rdp or 'rdpCoverage' in report or 'rdpDigest' in receipt:
-        if receipt.get('rdpDigest')!=rdp_module().validate(report):
+        if restore:
+            if require_rdp or not expected_run:
+                raise ValueError('Only an identified prior run can restore native history')
+            native_digest = historical_rdp_digest(report, expected_run['headSHA'])
+        else:
+            native_digest = rdp_module().validate(report)
+        if receipt.get('rdpDigest')!=native_digest:
             raise ValueError('Native desktop monitor evidence mismatch')
     if 'riskTriage' in report:
         spec=importlib.util.spec_from_file_location('health_triage',Path(__file__).with_name('security-risk-triage.py'))

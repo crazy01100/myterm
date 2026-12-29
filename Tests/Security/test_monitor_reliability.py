@@ -11,6 +11,7 @@ import unittest
 import zipfile
 import os
 import runpy
+import subprocess
 from unittest.mock import patch
 from test_security_issues import FakeGitHub
 
@@ -24,6 +25,16 @@ ENV={'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':'crazy01100/myterm','GITHUB_REF
      'SCAN_OUTCOME':'success','RISK_ISSUES_OUTCOME':'success','NOTICE_ISSUES_OUTCOME':'success'}
 
 class MonitorHealthTests(unittest.TestCase):
+    def test_failed_restore_cannot_start_a_fresh_scan_or_publish(self):
+        workflow = (ROOT/'.github/workflows/security-checks.yml').read_text()
+        restore, rest = workflow.split('      - name: Scan source and released App\n')
+        self.assertIn('        id: restore\n', restore)
+        self.assertIn("        if: success() && steps.restore.outcome == 'success'", rest.split('run:')[0])
+        for step in ('notice_issues', 'risk_issues'):
+            condition = rest.split('        id: '+step+'\n')[1].splitlines()[0]
+            self.assertIn("&& steps.scan.outcome != 'skipped'", condition)
+        self.assertIn('      - name: Save monitor evidence\n        if: always()', rest)
+
     def setUp(self):
         self.now=dt.datetime.now(dt.timezone.utc)
         self.workflow={'path':'.github/workflows/security-checks.yml','state':'active'}
@@ -87,6 +98,96 @@ class MonitorHealthTests(unittest.TestCase):
             original=receipt[field];receipt[field]=value
             with self.subTest(field=field),self.assertRaises(ValueError):h.retained_report(archive(),expected_run=expected)
             receipt[field]=original
+
+class HistoricalNativeTests(unittest.TestCase):
+    """Synthetic main with a different set of reviewed native inputs on each commit."""
+
+    def setUp(self):
+        from rdp_fixture import copy_sources, native, with_rdp
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        copy_sources(self.root)
+        (self.root/'scripts').mkdir()
+        self.git('init', '-q', '-b', 'main')
+        # The data snapshot must never import a verifier from the previous commit.
+        (self.root/'scripts/security-rdp.py').write_text('raise AssertionError("old code")\n')
+        recipe = self.root/'Native/RDP/recipe/ssl.sh'
+        recipe.write_bytes(recipe.read_bytes() + b'\n# historical recipe\n')
+        lock = self.root/native.POLICY
+        config = json.loads(lock.read_bytes())
+        config['files']['recipe/ssl.sh'] = hashlib.sha256(recipe.read_bytes()).hexdigest()
+        lock.write_text(json.dumps(config))
+        self.git('add', '.')
+        self.git('commit', '-qm', 'previous')
+        self.old = self.git('rev-parse', 'HEAD')
+        self.git('commit', '-q', '--allow-empty', '-m', 'current')
+        self.expected = dict(runId=42, runAttempt=1, headSHA=self.old)
+        self.report = dict(checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),
+                           sourceReview=dict(checkoutCommit=self.old),
+                           scanStatus='complete', errors=[], releaseTag='v1', findings=[],
+                           toolchainCoverage=dict(schemaVersion=1, checksComplete=True, errors=[],
+                               coverage=[dict(checksComplete=True)], inventoryDigest='b'*64,
+                               status='complete', supplierLimitations=[]))
+        with_rdp(self.report)
+        self.report['rdpCoverage']['current-source']['sourceDigest'] = native.source(self.root)[1]
+        self.receipt = dict(self.expected, schemaVersion=1, complete=True, riskIssues='success',
+                            noticeIssues='success', rdpDigest=native.validate(self.report, self.root))
+        self.enterContext(patch.object(h, '__file__', str(self.root/'scripts/security-monitor-health.py')))
+        self.enterContext(patch.object(h, 'rdp_module', return_value=native))
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-c', 'user.name=Fixture', '-c',
+                    'user.email=test@example.invalid', *args], cwd=self.root,
+                    env={'PATH':os.environ['PATH'], 'HOME':str(self.root),
+                         'GIT_CONFIG_NOSYSTEM':'1'}, text=True).strip()
+
+    def archive(self):
+        raw = json.dumps(self.report).encode()
+        blob = io.BytesIO()
+        with zipfile.ZipFile(blob, 'w') as archive:
+            archive.writestr('security-report.json', raw)
+            archive.writestr('security-monitor-receipt.json', json.dumps(
+                dict(self.receipt, reportSHA256=hashlib.sha256(raw).hexdigest())))
+        return blob.getvalue()
+
+    def test_historical_inputs_only_for_restore(self):
+        data = self.archive()
+        self.assertIn('scanCheckedAt', h.retained_report(data, expected_run=self.expected, restore=True))
+        for kwargs in ({}, dict(expected_run=self.expected, require_rdp=True), dict(restore=True),
+                       dict(restore=True, expected_run=self.expected, require_rdp=True)):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                h.retained_report(data, **kwargs)
+
+    def test_commit_and_receipt_identity_must_match(self):
+        for key, value in [('runAttempt', 2), ('runId', 44), ('headSHA', self.git('rev-parse','HEAD'))]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                h.retained_report(self.archive(), expected_run={**self.expected,key:value}, restore=True)
+        self.report['sourceReview']['checkoutCommit'] = 'f'*40
+        with self.assertRaisesRegex(ValueError, 'commit mismatch'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_native_proof_and_receipt_still_required(self):
+        with patch.dict(self.receipt, rdpDigest='b'*64):
+            with self.assertRaisesRegex(ValueError, 'evidence mismatch'):
+                h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+        self.report['rdpCoverage']['current-source']['patches'] = 25
+        with self.assertRaisesRegex(ValueError, 'incomplete coverage'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_non_ancestor_and_redirected_inputs_rejected(self):
+        self.git('switch', '-qc', 'other')
+        (self.root/'Native/RDP/link').symlink_to('manifest.json')
+        self.git('add','Native/RDP/link')
+        self.git('commit','-qm','redirected')
+        other = self.git('rev-parse','HEAD')
+        self.report['sourceReview']['checkoutCommit'] = other
+        with self.assertRaisesRegex(ValueError, 'Unexpected historical input'):
+            h.historical_rdp_digest(self.report, other)
+        self.git('switch','-q','main')
+        with self.assertRaises(subprocess.CalledProcessError):
+            h.historical_rdp_digest(self.report, other)
+
 
 class ReceiptTests(unittest.TestCase):
     def setUp(self):

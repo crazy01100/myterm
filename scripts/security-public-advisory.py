@@ -26,6 +26,29 @@ def unique(pairs):
     return dict(pairs)
 
 
+def refusal_reason(response):
+    """Classify a denial without logging response data or authorizing a retry."""
+    if response.headers.get('X-RateLimit-Remaining') == '0':
+        return 'quota-exhausted'
+    if response.headers.get_content_type() == 'application/json':
+        try:
+            payload = json.loads(response.read(8192), object_pairs_hook=unique)
+        except (ValueError, RecursionError):
+            payload = None
+        message = payload.get('message') if isinstance(payload, dict) else None
+        if isinstance(message, str):
+            text = message.lower()
+            if 'secondary rate limit' in text:
+                return 'secondary-rate-limit'
+            if text.startswith('api rate limit exceeded'):
+                return 'rate-limit'
+            if text.startswith(('resource not accessible', 'requires authentication')):
+                return 'access-denied'
+    if response.headers.get('Retry-After') is not None:
+        return 'retry-after'
+    return 'http'
+
+
 def check(path, opener):
     route = ROUTE.fullmatch(path)
     if not route or any(part in ('.', '..') for part in path.split('/')):
@@ -41,7 +64,11 @@ def check(path, opener):
             response = error
         with response:
             status = response.getcode()
-            if response.geturl() != url or status not in (200, 404):
+            if response.geturl() != url:
+                return status, 'http'
+            if status in (403, 429):
+                return status, refusal_reason(response)
+            if status not in (200, 404):
                 return status, 'http'
             if (response.headers.get_content_type() != 'application/json'
                     or response.headers.get('Retry-After') is not None):

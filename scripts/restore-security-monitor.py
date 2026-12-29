@@ -36,7 +36,8 @@ if items:
        or run['head_repository'].get('full_name')!=repo or run['head_branch']!='main'
        or run['id']!=run_id):
     raise ValueError('Untrusted prior monitor artifact')
-   health.retained_report(blob,expected_run={'runId':run_id,'runAttempt':run['run_attempt'],'headSHA':run['head_sha']})
+   health.retained_report(blob, expected_run={'runId':run_id, 'runAttempt':run['run_attempt'],
+                                               'headSHA':run['head_sha']}, restore=True)
    result=json.loads(archive.read('security-issues-result.json'))
    report['verifiedIssueBindings']=result['issueBindings']
  output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(report))
