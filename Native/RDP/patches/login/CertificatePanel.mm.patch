@@ -1,0 +1,277 @@
+--- /dev/null
++++ b/client/SDL/SDL3/dialogs/CertificatePanel.mm
+@@ -0,0 +1,274 @@
++// MyTerm private RDP client, macOS presentation only. See MyTerm-Changes.txt.
++#import <AppKit/AppKit.h>
++#include "CertificatePanel.hpp"
++#include <cmath>
++
++namespace {
++NSString* clean(const std::string& bytes) {
++    NSString* s = [[NSString alloc] initWithBytes:bytes.data() length:bytes.size()
++                                         encoding:NSUTF8StringEncoding];
++    if (!s.length) return @"";
++    NSMutableString* result = [NSMutableString stringWithCapacity:s.length];
++    for (NSUInteger i=0; i<s.length; ++i) {
++        const unichar c = [s characterAtIndex:i];
++        if (c<32 || (c>=0x7f && c<=0x9f) || c==0x061c || (c>=0x200b && c<=0x200f) ||
++            (c>=0x2028 && c<=0x202e) || (c>=0x2066 && c<=0x206f) || c==0xfeff)
++            [result appendString:@" "];
++        else [result appendFormat:@"%C",c];
++    }
++    return [result stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++}
++
++NSString* fingerprint(const std::string& raw) {
++    // The legacy callback may supply colon-separated bytes. Never truncate a hash.
++    if (raw.size()!=64 && raw.size()!=95) return nil;
++    NSMutableString* result = [NSMutableString string];
++    for (size_t i=0; i<raw.size(); ++i) {
++        char c = raw[i];
++        if (raw.size()==95 && i%3==2) { if (c!=':') return nil; continue; }
++        if (c>='a' && c<='f') c=static_cast<char>(c-'a'+'A');
++        if (!(c>='0' && c<='9') && !(c>='A' && c<='F')) return nil;
++        [result appendFormat:@"%c",c];
++    }
++    return result;
++}
++
++NSDate* asDate(const std::string& value) {
++    NSString* s = clean(value);
++    if (![s hasSuffix:@" GMT"]) return nil;
++    NSDateFormatter* f = [NSDateFormatter new];
++    f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
++    f.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
++    f.dateFormat = @"MMM d HH:mm:ss yyyy 'GMT'";
++    f.lenient = NO;
++    return [f dateFromString:[s stringByReplacingOccurrencesOfString:@"  " withString:@" "]];
++}
++
++NSString* localTime(NSDate* date) {
++    if (!date) return @"未提供";
++    NSDateFormatter* f = [NSDateFormatter new];
++    f.locale = [NSLocale localeWithLocaleIdentifier:@"zh_Hant_TW"];
++    f.timeZone = NSTimeZone.localTimeZone;
++    f.dateFormat = @"yyyy/MM/dd HH:mm:ss (ZZZZ)";
++    return [f stringFromDate:date];
++}
++
++NSTextField* textRow(NSView* parent, NSString* text, CGFloat x, CGFloat top, CGFloat width,
++                     NSFont* font, NSColor* color, BOOL selectable=NO) {
++    NSTextField* label = [NSTextField wrappingLabelWithString:text.length ? text : @"未提供"];
++    label.font = font;
++    label.textColor = color;
++    label.selectable = selectable;
++    label.editable = NO;
++    label.lineBreakMode = NSLineBreakByCharWrapping;
++    label.maximumNumberOfLines = 0;
++    label.preferredMaxLayoutWidth = width;
++    CGFloat height = std::ceil([label.cell cellSizeForBounds:NSMakeRect(0,0,width,10000)].height)+2;
++    label.frame = NSMakeRect(x,top,width,height);
++    [parent addSubview:label];
++    return label;
++}
++
++NSButton* button(NSView* parent, NSString* title, id target, SEL action) {
++    NSButton* b = [NSButton buttonWithTitle:title target:target action:action];
++    b.bezelStyle = NSBezelStylePush;
++    b.font = [NSFont systemFontOfSize:13];
++    [parent addSubview:b];
++    return b;
++}
++}
++
++@interface MTFlippedView : NSView
++@end
++@implementation MTFlippedView
++- (BOOL)isFlipped { return YES; }
++@end
++
++@interface MTCertificatePanel : NSPanel
++@end
++@implementation MTCertificatePanel
++- (BOOL)canBecomeKeyWindow { return YES; }
++@end
++
++@interface MTCertificateReview : NSObject <NSWindowDelegate>
++@property(nonatomic,strong) MTCertificatePanel* panel;
++@property(nonatomic,strong) NSButton *toggle, *cancelButton, *continueButton;
++@property(nonatomic,strong) NSScrollView* details;
++@property(nonatomic,assign) CGFloat summaryHeight, expandedHeight;
++@property(nonatomic,assign) BOOL finished;
++- (instancetype)initWithNotice:(const myterm::CertificateNotice&)info;
++- (myterm::Choice)present;
++@end
++
++@implementation MTCertificateReview
++- (instancetype)initWithNotice:(const myterm::CertificateNotice&)info {
++    self = [super init];
++    if (!self) return nil;
++    NSString* digest = fingerprint(info.current.fingerprint);
++    NSString* host = clean(info.host);
++    if (!digest || !host.length || !info.port || info.port>65535 ||
++        ![host isEqualToString:[NSString stringWithUTF8String:info.host.c_str()]]) return nil;
++    if ([host containsString:@":"] && ![host hasPrefix:@"["])
++        host = [NSString stringWithFormat:@"[%@]",host];
++    NSString* endpoint = [NSString stringWithFormat:@"%@:%u",host,info.port];
++    NSString* name = clean(info.card);
++    NSString* suffix = @" — MyTerm · RDP";
++    if ([name hasSuffix:suffix]) name = [name substringToIndex:name.length-suffix.length];
++    if ([name isEqualToString:host] || [name isEqualToString:endpoint]) name = @"";
++    NSString* destination = name.length ? [NSString stringWithFormat:@"%@  ·  %@",name,endpoint] : endpoint;
++    NSDate* start = asDate(info.current.start);
++    NSDate* end = asDate(info.current.end);
++    BOOL expired = end && end.timeIntervalSinceNow < 0;
++    BOOL future = start && start.timeIntervalSinceNow > 0;
++    NSString* heading = info.changed ? @"遠端桌面的憑證已變更" : @"無法驗證遠端桌面的身分";
++    NSString* reason = @"無法驗證這台主機的憑證，連線可能不安全。";
++    if (info.mismatch) reason = @"憑證上的名稱與連線目標不符，連線可能不安全。";
++    if (expired) reason = @"這台主機的憑證已過期，連線可能不安全。";
++    if (future) reason = @"這台主機的憑證尚未生效，連線可能不安全。";
++    if (info.changed) reason = @"憑證與先前的紀錄不同。請先核對新指紋，再決定是否繼續。";
++    const CGFloat width = 554, inset = 24, left = 102, bodyWidth = width-left-inset;
++    NSRect initial = NSMakeRect(0,0,width,190);
++    _panel = [[MTCertificatePanel alloc] initWithContentRect:initial
++        styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView)
++        backing:NSBackingStoreBuffered defer:NO];
++    _panel.title = heading;
++    _panel.titleVisibility = NSWindowTitleHidden;
++    _panel.titlebarAppearsTransparent = YES;
++    _panel.movableByWindowBackground = YES;
++    _panel.releasedWhenClosed = NO;
++    _panel.hidesOnDeactivate = NO;
++    _panel.delegate = self;
++    MTFlippedView* root = [[MTFlippedView alloc] initWithFrame:initial];
++    _panel.contentView = root;
++    NSImageView* lock = [[NSImageView alloc] initWithFrame:NSMakeRect(inset,29,57,58)];
++    lock.image = [NSImage imageWithSystemSymbolName:@"lock.trianglebadge.exclamationmark.fill"
++                        accessibilityDescription:@"憑證警告"] ?:
++                 [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:@"憑證警告"];
++    lock.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:43 weight:NSFontWeightMedium];
++    lock.contentTintColor = NSColor.systemOrangeColor;
++    [root addSubview:lock];
++    NSImageView* badge = [[NSImageView alloc] initWithFrame:NSMakeRect(57,64,30,30)];
++    NSURL* url = [NSBundle.mainBundle URLForResource:@"AppIcon" withExtension:@"icns"];
++    if (url) badge.image = [[NSImage alloc] initWithContentsOfURL:url];
++    if (!badge.image) return nil;
++    badge.imageScaling = NSImageScaleProportionallyUpOrDown;
++    [badge setAccessibilityLabel:@"MyTerm"];
++    [root addSubview:badge];
++
++    NSFont* regular = [NSFont systemFontOfSize:13];
++    NSFont* semibold = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
++    NSColor* ink = NSColor.labelColor;
++    NSTextField* title = textRow(root,heading,left,24,bodyWidth,[NSFont boldSystemFontOfSize:16],ink);
++    NSTextField* target = textRow(root,destination,left,NSMaxY(title.frame)+5,bodyWidth,semibold,ink);
++    NSString* message = info.changed ? reason : [reason stringByAppendingString:@"是否繼續本次連線？"];
++    NSTextField* prompt = textRow(root,message,left,NSMaxY(target.frame)+5,bodyWidth,regular,ink);
++    const CGFloat top = MAX(110,NSMaxY(prompt.frame)+17);
++    _summaryHeight = top+55;
++    MTFlippedView* rows = [[MTFlippedView alloc] initWithFrame:NSMakeRect(0,0,width-2*inset-20,10)];
++    CGFloat y=14;
++    auto add = [&](NSString* key, NSString* value, bool mono=false) {
++        NSTextField* k=textRow(rows,key,14,y,102,regular,NSColor.secondaryLabelColor);
++        NSTextField* v=textRow(rows,value,124,y,NSWidth(rows.bounds)-138,
++            mono ? [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium] : regular,ink,YES);
++        [v setAccessibilityLabel:key];
++        y=MAX(NSMaxY(k.frame),NSMaxY(v.frame))+8;
++    };
++    auto addDigest = [&](NSString* key, NSString* hash) {
++        NSString* value = hash ? [NSString stringWithFormat:@"%@\n%@",[hash substringToIndex:32],[hash substringFromIndex:32]] : @"未提供";
++        add(key,value,true);
++    };
++    add(@"驗證狀態",info.changed ? @"憑證已變更" : (expired ? @"已過期" : (future ? @"尚未生效" : (info.mismatch ? @"主機名稱不符" : @"無法驗證"))));
++    addDigest(@"SHA-256 指紋",digest);
++    if (info.changed) addDigest(@"先前的指紋",fingerprint(info.previous.fingerprint));
++    add(@"一般名稱",clean(info.commonName));
++    add(@"主體",clean(info.current.subject));
++    add(@"簽發者",clean(info.current.issuer));
++    add(@"生效時間",localTime(start));
++    add(@"到期時間",localTime(end));
++    if (info.changed) {
++        add(@"先前的主體",clean(info.previous.subject));
++        add(@"先前的簽發者",clean(info.previous.issuer));
++    }
++    [rows setFrameSize:NSMakeSize(NSWidth(rows.frame),y+6)];
++    CGFloat available = (NSScreen.mainScreen ?: NSScreen.screens.firstObject).visibleFrame.size.height;
++    CGFloat height = MIN(y+8, MIN(310,MAX(105,available-_summaryHeight-60)));
++    _details = [[NSScrollView alloc] initWithFrame:NSMakeRect(inset,top,width-2*inset,height)];
++    _details.hasVerticalScroller = YES;
++    _details.autohidesScrollers = YES;
++    _details.drawsBackground = YES;
++    _details.backgroundColor = NSColor.textBackgroundColor;
++    _details.wantsLayer = YES;
++    _details.layer.cornerRadius = 10;
++    _details.documentView = rows;
++    _details.hidden = YES;
++    [root addSubview:_details];
++    _expandedHeight = _summaryHeight+height+14;
++    _toggle = button(root,@"顯示憑證",self,@selector(disclose:));
++    _toggle.imagePosition = NSImageLeading;
++    _toggle.imageHugsTitle = YES;
++    _cancelButton = button(root,@"取消",self,@selector(cancel:));
++    _cancelButton.keyEquivalent = @"\r";
++    _continueButton = button(root,@"僅此次繼續",self,@selector(acceptOnce:));
++    [_panel setDefaultButtonCell:_cancelButton.cell];
++    [self layoutReview];
++    [_panel center];
++    return self;
++}
++- (void)layoutReview {
++    const BOOL compact = _details.hidden;
++    CGFloat h=compact?_summaryHeight:_expandedHeight;
++    NSRect frame = _panel.frame;
++    frame.origin.y=NSMaxY(frame)-h;
++    frame.size.height=h;
++    NSRect area=(_panel.screen ?: NSScreen.mainScreen).visibleFrame;
++    if (NSHeight(area)>0) frame.origin.y=MAX(NSMinY(area),MIN(frame.origin.y,NSMaxY(area)-h));
++    [_panel setFrame:frame display:YES];
++    CGFloat w=NSWidth(_panel.contentView.bounds);
++    _toggle.title=compact?@"顯示憑證":@"隱藏憑證";
++    _toggle.image=[NSImage imageWithSystemSymbolName:compact?@"chevron.right":@"chevron.down" accessibilityDescription:nil];
++    _toggle.frame=NSMakeRect(18,h-48,126,32);
++    _cancelButton.frame=NSMakeRect(w-218,h-48,84,32);
++    _continueButton.frame=NSMakeRect(w-132,h-48,114,32);
++}
++- (void)disclose:(id)sender {
++    if (_finished) return;
++    [_panel makeFirstResponder:nil];
++    _details.hidden=!_details.hidden;
++    [self layoutReview];
++}
++- (void)complete:(NSModalResponse)value {
++    if (_finished || NSApp.modalWindow!=_panel) return;
++    _finished=YES;
++    [NSApp stopModalWithCode:value];
++}
++- (void)acceptOnce:(id)sender { [self complete:NSModalResponseOK]; }
++- (void)cancel:(id)sender { [self complete:NSModalResponseCancel]; }
++- (BOOL)windowShouldClose:(NSWindow*)sender { [self cancel:nil]; return NO; }
++- (myterm::Choice)present {
++    // This prompt runs independently of the hidden SDL connection window. An unexpected
++    // modal termination, quit, or stale callback cannot become acceptance.
++    if (_finished || NSApp.modalWindow) return myterm::Choice::failure;
++    [NSApp activate];
++    [_panel makeFirstResponder:_cancelButton];
++    id keys=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent* e){
++        if (NSApp.modalWindow==self.panel && (e.keyCode==53 || e.keyCode==36 || e.keyCode==76 ||
++            ((e.modifierFlags & NSEventModifierFlagCommand) && [e.charactersIgnoringModifiers.lowercaseString isEqualToString:@"w"]))) {
++            [self cancel:nil]; return nil;
++        }
++        return e;
++    }];
++    NSModalResponse result;
++    @try { result=[NSApp runModalForWindow:_panel]; }
++    @finally { if(keys) [NSEvent removeMonitor:keys]; [_panel orderOut:nil]; _panel.delegate=nil; }
++    if (!_finished) return myterm::Choice::failure;
++    return result==NSModalResponseOK ? myterm::Choice::once : myterm::Choice::cancel;
++}
++@end
++
++myterm::Choice myterm::showCertificate(const myterm::CertificateNotice& notice) {
++    @autoreleasepool {
++        if (!NSThread.isMainThread) return Choice::failure;
++        MTCertificateReview* review=[[MTCertificateReview alloc] initWithNotice:notice];
++        return review ? [review present] : Choice::failure;
++    }
++}

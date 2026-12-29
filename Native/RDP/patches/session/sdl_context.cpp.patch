@@ -1,0 +1,260 @@
+--- a/client/SDL/SDL3/sdl_context.cpp
++++ b/client/SDL/SDL3/sdl_context.cpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client
+@@ -43,6 +44,8 @@
+ #include <freerdp/client/geometry.h>
+ #include <freerdp/gdi/gdi.h>
+ #include <freerdp/client/monitor.h>
++#include "Observer.hpp"
++#include "Context.hpp"
+ 
+ static constexpr auto sdl_allow_screensaver = "sdl-allow-screensaver";
+ static constexpr auto sdl_connection_dialog = "sdl-connection-dialog";
+@@ -69,7 +72,7 @@
+ 	instance->LogonErrorInfo = sdl_logon_error_info;
+ 	instance->PresentGatewayMessage = sdl_present_gateway_message;
+ 	instance->ChooseSmartcard = sdl_choose_smartcard;
+-	instance->RetryDialog = sdl_retry_dialog;
++	instance->RetryDialog = nullptr;
+ 	instance->GetAccessToken = client_failsafe_get_access_token;
+ 
+ 	/* TODO: Client display set up */
+@@ -337,25 +340,9 @@
+ 
+ 	sdl->_credentialsRead = false;
+ 
+-	/* Settings are consistent at this point, the dialog can be created. */
+-	auto prefs = SdlPref::instance();
+-	auto dialog = prefs->get_bool("SDL_ConnectionDialog", true);
+-	if (sdl->_connectionDialog && prefs->is_commandline_override_allowed())
+-		dialog = *sdl->_connectionDialog;
+-	if (dialog && !freerdp_settings_get_bool(settings, FreeRDP_AuthenticationOnly))
+-	{
+-		sdl->getDialog().create(instance->context);
+-		/* Name the server as the session window will (/t), when one was given. Through a
+-		 * local proxy the server name is only the proxy's address. */
+-		const char* title = freerdp_settings_get_string(settings, FreeRDP_WindowTitle);
+-		if (!title || (strlen(title) == 0))
+-			title = freerdp_settings_get_server_name(settings);
+-		sdl->getDialog().setTitle("Connecting to '%s'", title);
+-		sdl->getDialog().showInfo("The connection is being established\n\nPlease wait...");
+-	}
+-
+-	/* TODO: Any code your client requires */
+-	return TRUE;
++	// MyTerm presents progress and cancellation on the originating card.
++    // Keep certificate dialogs and the post-authentication desktop separate.
++    return TRUE;
+ }
+ 
+ /* Called after a RDP connection was successfully established.
+@@ -824,7 +811,9 @@
+ 	WINPR_ASSERT(instance);
+ 
+ 	_rdpThreadRunning = true;
+-	BOOL rc = freerdp_connect(instance);
++	if (!MyTermObservation::begin(instance, accountHint))return sdl::error::CONN_FAILED;
++    BOOL rc = freerdp_connect(instance);
++    MyTermObservation::connection(rc, context());
+ 
+ 	rdpSettings* settings = context()->settings;
+ 	WINPR_ASSERT(settings);
+@@ -997,7 +986,8 @@
+ 		free(msg);
+ 	}
+ 
+-	freerdp_disconnect(instance);
++	MyTermObservation::emit(MyTermObservation::Note::Lost);
++    freerdp_disconnect(instance);
+ 
+ 	return exit_code;
+ }
+@@ -1056,23 +1046,15 @@
+ 	if (!gdi || !surface)
+ 		return true;
+ 
+-	auto size = window.rect();
+-
+ 	if (useLocalScale())
+ 	{
+-		window.setOffsetX(0);
+-		window.setOffsetY(0);
+-		if (gdi->width < size.w)
+-		{
+-			window.setOffsetX((size.w - gdi->width) / 2);
+-		}
+-		if (gdi->height < size.h)
+-		{
+-			window.setOffsetY((size.h - gdi->height) / 2);
+-		}
+-
+-		_localScale = { static_cast<float>(size.w) / static_cast<float>(gdi->width),
+-			            static_cast<float>(size.h) / static_cast<float>(gdi->height) };
++
++        if (!fixedDesk::Viewport::fit(surface->w,surface->h,1,1,1,1)) return false;
++        desk::width=surface->w; desk::height=surface->h;
++        if (fixedDesk::hidden(window.window())) return true;
++        auto fit=desk::box(window.id());
++        if (!fit) return true;
++        _localScale={float(fit->dw)/float(surface->w),float(fit->dh)/float(surface->h)};
+ 		if (!window.drawScaledRects(surface, _localScale, rects))
+ 			return false;
+ 	}
+@@ -1405,6 +1387,7 @@
+ bool SdlContext::handleEvent(const SDL_MouseMotionEvent& ev)
+ {
+ 	SDL_Event copy{};
++	if(!desk::active(ev.windowID))return true;
+ 	copy.motion = ev;
+ 	/* SDL follows a release outside the window with a motion clamped to its edge: drop it. */
+ 	if (_rail.enabled() && (ev.state == 0) && (ev.windowID == _lastRelease.window) &&
+@@ -1438,6 +1421,7 @@
+ bool SdlContext::handleEvent(const SDL_MouseWheelEvent& ev)
+ {
+ 	SDL_Event copy{};
++	if(!desk::active(ev.windowID))return true;
+ 	copy.wheel = ev;
+ 	SDL_FPoint pos{};
+ 	if (!screenToRdp(ev.windowID, { ev.mouse_x, ev.mouse_y }, pos))
+@@ -1453,6 +1437,30 @@
+ 		return false;
+ 
+ 	auto window = getWindowForId(ev.windowID);
++    if (window && isConnected()) {
++        switch(ev.type) {
++        case SDL_EVENT_WINDOW_FOCUS_LOST:
++        case SDL_EVENT_WINDOW_MINIMIZED:
++        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
++            if(!desk::held.release([&](SDL_Scancode code){
++                SDL_KeyboardEvent up{};up.type=SDL_EVENT_KEY_UP;up.windowID=ev.windowID;
++                up.scancode=code;up.key=SDL_GetKeyFromScancode(code,SDL_KMOD_NONE,false);
++                return getInputChannelContext().handleEvent(up);
++            },[&](unsigned button,SDL_FPoint at){
++                SDL_MouseButtonEvent up{};up.type=SDL_EVENT_MOUSE_BUTTON_UP;
++                up.windowID=ev.windowID;up.button=static_cast<Uint8>(button);up.x=at.x;up.y=at.y;
++                return SdlTouch::handleEvent(this,up);
++            }))return false;
++            break;
++        case SDL_EVENT_WINDOW_FOCUS_GAINED:desk::held.suspended=false;break;
++        case SDL_EVENT_WINDOW_RESTORED:
++        case SDL_EVENT_WINDOW_EXPOSED:
++            if (SDL_GetKeyboardFocus()==window->window()) desk::held.suspended=false;
++            if (!fixedDesk::hidden(window->window()) && !drawToWindow(*window))return false;
++            break;
++        default:break;
++        }
++    }
+ 	if (!window)
+ 	{
+ 		/* RAIL windows aren't in _windows; handle their events here. */
+@@ -1567,6 +1575,7 @@
+ 				return false;
+ 			if (!restoreCursor())
+ 				return false;
++			MyTermObservation::redraw(ev.data1,ev.data2);
+ 			updateWindowInfo();
+ 			break;
+ 		case SDL_EVENT_WINDOW_RESTORED:
+@@ -1590,7 +1599,8 @@
+ 		break;
+ 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+ 		{
+-			SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
++			MyTermObservation::emit(MyTermObservation::Note::Closed);
++            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
+ 			std::ignore = abortConnect();
+ 		}
+ 		break;
+@@ -1667,9 +1677,17 @@
+ 	}
+ 
+ 	SDL_FPoint pos{};
+-	if (!screenToRdp(ev.windowID, { ev.x, ev.y }, pos))
+-		return true;
+-	copy.button.x = pos.x;
++
++    const auto key=ev.button;
++    const bool down=ev.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
++    if (!key || key>=desk::held.buttons.size() || down==desk::held.buttons[key])return true;
++    if (down && !desk::active(ev.windowID))return true;
++    if (!desk::map(ev.windowID,{ev.x,ev.y},pos,nullptr,!down)) {
++        if (down) return true;
++        pos=desk::held.last;
++    }
++    desk::held.buttons[key]=down;
++    copy.button.x = pos.x;
+ 	copy.button.y = pos.y;
+ 
+ 	if (_rail.enabled() && _rail.ownsWindow(ev.windowID))
+@@ -1801,10 +1819,12 @@
+ bool SdlContext::screenToRdp(SDL_WindowID id, const SDL_FPoint& pos, SDL_FPoint& rpos,
+                              SDL_FPoint* delta)
+ {
+-	if (_rail.enabled() && _rail.dragPointer(id, rpos))
+-		return true;
+-	const auto origin = inputOrigin();
+-	std::optional<size_t> source;
++    if (!_rail.enabled() && getWindowForId(id) && useLocalScale())
++        return desk::map(id, pos, rpos, delta, delta && desk::held.dragging());
++    if (_rail.enabled() && _rail.dragPointer(id, rpos))
++        return true;
++    const auto origin = inputOrigin();
++    std::optional<size_t> source;
+ 	const auto windows = inputWindows(id, origin, source);
+ 	if (!source)
+ 		return false;
+@@ -1917,8 +1937,15 @@
+ 	if (!renderer)
+ 		return pos;
+ 
+-	SDL_FPoint rpos{};
+-	if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
++
++    if (useLocalScale()) {
++        auto v=desk::box(id);
++        if(!v)return {};
++        auto p=v->local({pos.x,pos.y});
++        return {float(p.x),float(p.y)};
++    }
++    SDL_FPoint rpos{};
++    if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
+ 		return {};
+ 	return applyLocalScaling(rpos);
+ }
+@@ -1926,7 +1953,9 @@
+ SDL_FRect SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FRect& pos, bool round)
+ {
+ 	const auto fpos = pixelToScreen(id, SDL_FPoint{ pos.x, pos.y });
+-	const auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
++	auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
++    auto base = pixelToScreen(id, SDL_FPoint{0,0});
++    size.x-=base.x;size.y-=base.y;
+ 	SDL_FRect r{ fpos.x, fpos.y, size.x, size.y };
+ 	if (round)
+ 	{
+@@ -1965,7 +1994,10 @@
+ 
+ 	switch (ev.type)
+ 	{
+-		case SDL_EVENT_FINGER_DOWN:
++        case SDL_EVENT_TEXT_INPUT:
++        case SDL_EVENT_TEXT_EDITING:
++            return true; // use scancodes only; composition remains on the remote desktop
++        case SDL_EVENT_FINGER_DOWN:
+ 		case SDL_EVENT_FINGER_UP:
+ 		case SDL_EVENT_FINGER_MOTION:
+ 		{
+@@ -2011,7 +2043,8 @@
+ 		case SDL_EVENT_KEY_UP:
+ 		{
+ 			const auto& cev = ev.key;
+-			return getInputChannelContext().handleEvent(cev);
++			if(!getWindowForId(cev.windowID) || !desk::held.key(cev,desk::active(cev.windowID)))return true;
++            return getInputChannelContext().handleEvent(cev);
+ 		}
+ 		default:
+ 			return true;

@@ -27,6 +27,8 @@ enum CloudAccountStoreError: LocalizedError {
 @MainActor
 final class CloudAccountStore: ObservableObject {
     @Published private(set) var state: CloudAccountState
+    // This selects local desktop data only. It never populates signedInAccount.
+    @Published private(set) var offlineRDPScope: String?
     @Published private(set) var canRetryGoogleSignIn = false
     let cloudSyncServiceNotice: String?
 
@@ -37,7 +39,7 @@ final class CloudAccountStore: ObservableObject {
     private var currentTokenExpiresAt: Date?
     private var signInTask: Task<Void, Never>?
     private var tokenRefreshTask: Task<String, Error>?
-    private var credentialGeneration = 0
+    private(set) var credentialGeneration = 0
     private enum RestoreDisposition { case initial, retryableFailure, blocked, restored }
     private var restoreDisposition: RestoreDisposition = .initial
     private var restorationTask: Task<Void, Never>?
@@ -58,6 +60,8 @@ final class CloudAccountStore: ObservableObject {
             self.configuration = configuration
             client = GoogleFirebaseAuthClient(configuration: configuration)
             state = .signedOut
+            offlineRDPScope = CloudSessionKeychainStore.offlineRDPScope(
+                projectID: configuration.firebaseProjectID, legacyImportPolicy: legacySessionImportPolicy)
         } catch {
             configuration = nil
             client = nil
@@ -85,17 +89,28 @@ final class CloudAccountStore: ObservableObject {
                     projectID: configuration.firebaseProjectID,
                     legacyImportPolicy: legacySessionImportPolicy
                 ) else {
+                    forgetOfflineDesktop()
                     state = .signedOut
                     return
+                }
+                if let prior = offlineRDPScope,
+                   CloudSessionKeychainStore.offlineRDPScope(projectID: configuration.firebaseProjectID,
+                       legacyImportPolicy: legacySessionImportPolicy) != prior {
+                    forgetOfflineDesktop()
                 }
                 state = .restoring
                 let session = try await client.refresh(refreshToken: refreshToken)
                 guard generation == credentialGeneration, !Task.isCancelled else { return }
+                if let prior = offlineRDPScope,
+                   RDPSync.scope(project: configuration.firebaseProjectID, uid: session.account.uid) != prior {
+                    throw CloudAccountStoreError.notSignedIn
+                }
                 try persist(session)
                 restoreDisposition = .restored
             } catch {
                 guard generation == credentialGeneration else { return }
                 restoreDisposition = Self.isTransientRestoreError(error) ? .retryableFailure : .blocked
+                if !canRetrySessionRestore { forgetOfflineDesktop() }
                 state = .failed(canRetrySessionRestore
                     ? "暫時無法恢復 Google 登入，將於下一次同步時再試。"
                     : "無法恢復 Google 登入，請檢查帳號或重新登入。")
@@ -115,6 +130,12 @@ final class CloudAccountStore: ObservableObject {
             return status == 429 || (500...599).contains(status)
         }
         return false
+    }
+
+    private func forgetOfflineDesktop() {
+        guard let project = firebaseProjectID, offlineRDPScope != nil else { return }
+        offlineRDPScope = nil
+        CloudSessionKeychainStore.invalidateOfflineRDP(projectID: project)
     }
 
     private func stopSessionRestoration() {
@@ -162,6 +183,7 @@ final class CloudAccountStore: ObservableObject {
 
     private func beginSignIn(retry: GoogleSignInRetryCredential?, selectAccount: Bool = false) {
         guard signInTask == nil, let client, configuration != nil else { return }
+        forgetOfflineDesktop()
         clearGoogleSignInRetry()
         credentialGeneration += 1
         stopSessionRestoration()
@@ -221,6 +243,7 @@ final class CloudAccountStore: ObservableObject {
     }
 
     func cancelSignIn() {
+        forgetOfflineDesktop()
         clearGoogleSignInRetry()
         credentialGeneration += 1
         stopSessionRestoration()
@@ -232,6 +255,7 @@ final class CloudAccountStore: ObservableObject {
     }
 
     func signOut() {
+        offlineRDPScope = nil
         clearGoogleSignInRetry()
         credentialGeneration += 1
         stopSessionRestoration()
@@ -271,15 +295,28 @@ final class CloudAccountStore: ObservableObject {
             projectID: configuration.firebaseProjectID,
             legacyImportPolicy: legacySessionImportPolicy
         ) else {
+            invalidateRejectedSession()
             throw CloudAccountStoreError.notSignedIn
         }
         let generation = credentialGeneration
         let task = Task { @MainActor in
-            let session = try await client.refresh(refreshToken: refreshToken)
+            let session: FirebaseSession
+            do {
+                session = try await client.refresh(refreshToken: refreshToken)
+            } catch {
+                if self.credentialGeneration == generation, !Task.isCancelled,
+                   !Self.isTransientRestoreError(error) {
+                    self.invalidateRejectedSession()
+                }
+                throw error
+            }
             try Task.checkCancellation()
             guard self.credentialGeneration == generation,
-                  self.state.signedInAccount?.uid == account.uid,
-                  session.account.uid == account.uid else { throw CancellationError() }
+                  self.state.signedInAccount?.uid == account.uid else { throw CancellationError() }
+            guard session.account.uid == account.uid else {
+                self.invalidateRejectedSession()
+                throw CloudAccountStoreError.notSignedIn
+            }
             try self.persist(session)
             return session.idToken
         }
@@ -288,14 +325,26 @@ final class CloudAccountStore: ObservableObject {
         return try await task.value
     }
 
+    private func invalidateRejectedSession() {
+        forgetOfflineDesktop()
+        stopSessionRestoration()
+        currentIDToken = nil
+        currentTokenExpiresAt = nil
+        state = .failed("無法恢復 Google 登入，請檢查帳號或重新登入。")
+    }
+
     var firebaseProjectID: String? { configuration?.firebaseProjectID }
 
     private func persist(_ session: FirebaseSession) throws {
         guard let configuration else { return }
+        guard !session.account.uid.isEmpty else { throw CloudAccountStoreError.notSignedIn }
+        let owner = RDPSync.scope(project: configuration.firebaseProjectID, uid: session.account.uid)
         try CloudSessionKeychainStore.saveRefreshToken(
             session.refreshToken,
-            projectID: configuration.firebaseProjectID
+            projectID: configuration.firebaseProjectID,
+            rdpScope: owner
         )
+        offlineRDPScope = owner
         currentIDToken = session.idToken
         currentTokenExpiresAt = session.expiresAt
         state = .signedIn(session.account)

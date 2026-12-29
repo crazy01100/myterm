@@ -9,6 +9,9 @@ struct RDPProfile: Identifiable, Codable, Hashable, Sendable {
     var account = ""
     var groupID: UUID?
     var notes = ""
+    // Follows the encrypted profile across devices. Rotates only on retarget,
+    // including A → B → A. Older cards initially have no generation.
+    var logTargetGeneration: UUID?
 
     var displayName: String { name.isEmpty ? hostname : name }
     var endpoint: String { hostname.contains(":") ? "[\(hostname)]:\(port)" : "\(hostname):\(port)" }
@@ -66,13 +69,28 @@ struct RDPEntry: Identifiable, Codable, Equatable {
     var conflict = false
     var confirmTarget = false
     var version = UUID()
-    var pending: Bool { value != baseline || revision == 0 }
+    // Opaque revision IDs only. Neither this file nor a selection carries secret bytes.
+    var passwordID: UUID?
+    var baselinePasswordID: UUID?
+    var pending: Bool { value != baseline || passwordID != baselinePasswordID || revision == 0 }
 }
 
 struct RDPRemoteValue: Equatable {
     let id: UUID
     let value: RDPProfile?
     let revision: UInt64
+    var passwordID: UUID?
+    // Transient, only for the authenticated encrypted record. Never Codable here.
+    var password: Data?
+
+    func validatePassword() throws {
+        guard let password, let value, !value.account.isEmpty, passwordID != nil,
+              !password.isEmpty, password.count <= 4096, !password.contains(0),
+              String(data: password, encoding: .utf8) != nil else {
+            if passwordID == nil && self.password == nil { return }
+            throw RDPStoreError.invalid
+        }
+    }
 }
 
 enum RDPResolution { case local, remote, both }
@@ -87,7 +105,9 @@ struct RDPPartition: Codable, Equatable {
         }
         guard Set(entries.map(\.id)).count == entries.count else { throw RDPStoreError.invalid }
         for entry in entries {
-            guard entry.revision < UInt64(Int64.max),
+            guard entry.passwordID == nil || entry.value?.account.isEmpty == false,
+                  entry.baselinePasswordID == nil || entry.baseline?.account.isEmpty == false,
+                  entry.revision < UInt64(Int64.max),
                   entry.revision > 0 || (entry.baseline == nil && !entry.conflict),
                   entry.baseline != nil || entry.revision == 0 || entry.value == nil || entry.conflict
             else { throw RDPStoreError.invalid }
@@ -102,31 +122,37 @@ struct RDPPartition: Codable, Equatable {
         let incoming = Dictionary(uniqueKeysWithValues: cloud.map { ($0.id, $0) })
         for old in entries where old.revision > 0 {
             guard let new = incoming[old.id], new.revision >= old.revision,
-                  new.revision != old.revision || new.value == old.baseline,
+                  new.revision != old.revision || (new.value == old.baseline && new.passwordID == old.baselinePasswordID),
+                  old.baselinePasswordID == nil || old.baselinePasswordID != new.passwordID ||
+                    new.value.map({ old.baseline?.sameTarget(as: $0) == true }) == true,
                   old.baseline != nil || new.value == nil else { throw RDPStoreError.invalid }
         }
         var result = self
         let indices = Dictionary(uniqueKeysWithValues: entries.indices.map { (entries[$0].id, $0) })
         for remote in cloud {
+            try remote.validatePassword()
             guard remote.revision > 0, remote.revision < UInt64(Int64.max) else { throw RDPStoreError.invalid }
             guard let i = indices[remote.id] else {
                 result.entries.append(.init(id: remote.id, value: remote.value, baseline: remote.value,
-                                            revision: remote.revision, confirmTarget: remote.value != nil))
+                                            revision: remote.revision, confirmTarget: remote.value != nil,
+                                            passwordID: remote.passwordID, baselinePasswordID: remote.passwordID))
                 continue
             }
             var local = entries[i]
             guard local.revision != remote.revision else { continue }
-            if local.value == remote.value {
+            if local.value == remote.value && local.passwordID == remote.passwordID {
                 local.conflict = false
             } else if !local.pending && !local.conflict {
                 if let target = remote.value, local.value?.sameTarget(as: target) != true {
                     local.confirmTarget = true
                 }
                 local.value = remote.value
-            } else if remote.value != local.baseline || local.revision == 0 {
+                local.passwordID = remote.passwordID
+            } else if remote.value != local.baseline || remote.passwordID != local.baselinePasswordID || local.revision == 0 {
                 local.conflict = true
             }
             local.baseline = remote.value
+            local.baselinePasswordID = remote.passwordID
             local.revision = remote.revision
             local.version = UUID()
             result.entries[i] = local
@@ -141,10 +167,11 @@ struct RDPPartition: Codable, Equatable {
         if choice == .both || (choice == .local && entry.baseline == nil) {
             guard var copy = entry.value else { throw RDPStoreError.changed }
             copy.id = UUID()
-            entries.append(.init(id: copy.id, value: copy, confirmTarget: true))
+            entries.append(.init(id: copy.id, value: copy, confirmTarget: true, passwordID: original.passwordID))
         }
         if choice != .local || entry.baseline == nil {
             entry.value = entry.baseline
+            entry.passwordID = entry.baselinePasswordID
             entry.confirmTarget = entry.value != nil
         }
         entry.conflict = false

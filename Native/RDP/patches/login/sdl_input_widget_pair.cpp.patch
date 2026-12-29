@@ -1,0 +1,104 @@
+--- a/client/SDL/SDL3/dialogs/sdl_input_widget_pair.cpp
++++ b/client/SDL/SDL3/dialogs/sdl_input_widget_pair.cpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -60,44 +61,37 @@
+ 	return _input.highlight(highlight);
+ }
+ 
+-bool SdlInputWidgetPair::set_str(const std::string& text)
++bool SdlInputWidgetPair::set_str(std::string_view text)
+ {
+-	if (readonly())
+-		return true;
+-	return update_input_text(text);
++    return readonly() || update_input_text(text);
+ }
+ 
+ bool SdlInputWidgetPair::remove_str(size_t count)
+ {
+-	if (readonly())
+-		return true;
+-
+-	const auto& text = _text;
+-	if (text.empty())
+-		return true;
+-
+-	auto newsize = text.size() - std::min<size_t>(text.size(), count);
+-	return update_input_text(text.substr(0, newsize));
++    if (readonly()) return true;
++    if (_flags & SDL_INPUT_MASK) {
++        secret_.backspace(count);
++        return redrawMask();
++    }
++    const auto size = _text.size() - std::min(_text.size(), count);
++    _text.resize(size);
++    return _input.update_text(_text);
+ }
+ 
+-bool SdlInputWidgetPair::append_str(const std::string& text)
++bool SdlInputWidgetPair::append_str(std::string_view text)
+ {
+-	if (readonly())
+-		return true;
+-
+-	auto itext = _text;
+-	itext.append(text);
+-	return update_input_text(itext);
++    if (readonly()) return true;
++    if (_flags & SDL_INPUT_MASK) {
++        secret_.append(text);
++        return redrawMask();
++    }
++    _text.append(text);
++    return _input.update_text(_text);
+ }
+ 
+ const SDL_FRect& SdlInputWidgetPair::input_rect() const
+ {
+ 	return _input.rect();
+-}
+-
+-std::string SdlInputWidgetPair::value() const
+-{
+-	return _text;
+ }
+ 
+ bool SdlInputWidgetPair::readonly() const
+@@ -115,15 +109,25 @@
+ 	return true;
+ }
+ 
+-bool SdlInputWidgetPair::update_input_text(const std::string& txt)
++bool SdlInputWidgetPair::update_input_text(std::string_view txt)
+ {
+-	_text = txt;
+-	auto text = txt;
++    if (_flags & SDL_INPUT_MASK) {
++        secret_.replace(txt);
++        return redrawMask();
++    }
++    _text.assign(txt);
++    return _input.update_text(_text);
++}
+ 
+-	if (_flags & SDL_INPUT_MASK)
+-	{
+-		std::fill(text.begin(), text.end(), '*');
+-	}
++bool SdlInputWidgetPair::redrawMask()
++{
++    return _input.update_text(std::string(secret_.size(), '*'));
++}
+ 
+-	return _input.update_text(text);
++bool SdlInputWidgetPair::setInitial(myterm::Secret initial)
++{
++    if (!(_flags & SDL_INPUT_MASK)) return false;
++    secret_ = std::move(initial);
++    if (secret_.view().empty()) secret_.replace("");
++    return redrawMask();
+ }

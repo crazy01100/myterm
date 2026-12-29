@@ -8,6 +8,17 @@ enum LibraryConnectionID: Hashable {
 
 private enum HostFilter: String, CaseIterable {
     case all = "全部", ssh = "SSH", rdp = "RDP"
+
+    var emptyTitle: String {
+        self == .all ? "這個分類還沒有主機" : "沒有 \(rawValue) 主機"
+    }
+}
+
+extension HostStore {
+    func rdpGroupPath(for id: UUID?) -> String {
+        guard let id else { return "未分類" }
+        return group(id: id) == nil ? "等待群組同步" : groupPath(for: id)
+    }
 }
 
 enum HostLibrarySelection: Hashable {
@@ -56,6 +67,11 @@ private struct HostCardFramePreferenceKey: PreferenceKey {
 struct HostLibraryView: View {
     @EnvironmentObject private var hostStore: HostStore
     @EnvironmentObject private var rdp: RDPProfileStore
+    #if MYTERM_RDP_P4
+    @EnvironmentObject private var rdpFlow: RDPConnectionFlow
+    @ObservedObject private var desktopsInUse = RDPDesktopSessions.shared
+    @EnvironmentObject private var desktopHistory: RDPDesktopHistoryStore
+    #endif
     @State private var filter: HostFilter = .all
     @State private var selectedRDP: UUID?
     @State private var editingRDP: RDPSelection?
@@ -111,8 +127,7 @@ struct HostLibraryView: View {
     }
 
     private func groupPath(_ profile: RDPProfile) -> String {
-        guard let id = profile.groupID else { return "未分類" }
-        return hostStore.group(id: id) == nil ? "等待群組同步" : hostStore.groupPath(for: id)
+        hostStore.rdpGroupPath(for: profile.groupID)
     }
 
     private var desktops: [RDPSelection] {
@@ -133,7 +148,11 @@ struct HostLibraryView: View {
             let a = $0.profile, b = $1.profile
             let lhs = groupPath(a) + "\n" + a.displayName + "\n" + a.detail
             let rhs = groupPath(b) + "\n" + b.displayName + "\n" + b.detail
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+            let order = lhs.localizedStandardCompare(rhs)
+            #if MYTERM_RDP_P4
+            if order == .orderedSame { return a.id.uuidString < b.id.uuidString }
+            #endif
+            return order == .orderedAscending
         }
     }
 
@@ -214,7 +233,7 @@ struct HostLibraryView: View {
             }
             Button("取消", role: .cancel) {}
         } message: { selected in
-            Text("「\(selected.profile.displayName)」的設定將移除，已啟用同步的其他 Mac 也會收到刪除。現有桌面與 Windows App 帳號不受影響。")
+            Text(deletionMessage(for: selected))
         }
         .onChange(of: hostStore.groups) { _, groups in
             guard case .group(let selectedID) = selection else { return }
@@ -241,6 +260,21 @@ struct HostLibraryView: View {
         }
     }
 
+    private func deletionMessage(for item: RDPSelection) -> String {
+        var message = "將移除「\(item.profile.displayName)」的主機設定。"
+        if rdp.scope != "local" {
+            message += rdp.syncEnabled
+                ? "刪除也會同步到此帳號的其他 Mac。"
+                : "恢復同步後，刪除也會同步到此帳號的其他 Mac。"
+        }
+        #if MYTERM_RDP_P4
+        if let phase = desktopsInUse.phase(item) {
+            message += phase == .online ? "已登入的遠端桌面會保持開啟。" : "正在建立的遠端桌面連線會中止。"
+        }
+        #endif
+        return message
+    }
+
     private var libraryHeader: some View {
         VStack(spacing: 12) {
             HStack(spacing: 20) {
@@ -248,8 +282,10 @@ struct HostLibraryView: View {
                 Spacer(minLength: 12)
                 if let error = rdp.loadError {
                     Text(error).foregroundStyle(.red).font(.caption)
-                } else if !rdp.conflicts.isEmpty || !rdp.unbound.isEmpty {
+                } else if !rdp.conflicts.isEmpty {
                     Button("RDP 同步待確認", systemImage: "exclamationmark.icloud") { reviewing = true }
+                } else if !rdp.unbound.isEmpty {
+                    Button("本機 RDP 主機", systemImage: "desktopcomputer") { reviewing = true }
                 }
                 libraryNavigation
             }
@@ -418,7 +454,7 @@ struct HostLibraryView: View {
                     cardSectionTitle("主機")
                     if allFilteredHosts.isEmpty && desktops.isEmpty {
                         ContentUnavailableView {
-                            Label(searchText.isEmpty ? "這個分類還沒有主機" : "找不到主機", systemImage: "server.rack")
+                            Label(searchText.isEmpty ? filter.emptyTitle : "找不到主機", systemImage: "server.rack")
                         } description: {
                             Text(searchText.isEmpty ? "新增一台主機，或從其他分類移入。" : "請嘗試其他搜尋內容。")
                         } actions: {
@@ -429,37 +465,19 @@ struct HostLibraryView: View {
                         .frame(maxWidth: .infinity, minHeight: 260)
                     } else {
                         LazyVGrid(columns: gridColumns, spacing: 14) {
-                            ForEach(allFilteredHosts) { host in
-                                HostCard(host: host, isSelected: hostStore.selectedHostID == host.id) {
-                                    selectedRDP = nil
-                                    hostStore.selectedHostID = host.id
-                                } onConnect: {
-                                    onConnectHost(host)
-                                }
-                                .contextMenu {
-                                    Button("連線", systemImage: "terminal") { onConnectHost(host) }
-                                    Button("使用其他帳號連線", systemImage: "person.crop.circle") { onConnectOtherAccount(host) }
-                                    Button("開啟 SFTP", systemImage: "folder") { onOpenSFTP(host) }
-                                    Divider()
-                                    Button("編輯", systemImage: "pencil") { onEditHost(host) }
-                                    Button("刪除", systemImage: "trash", role: .destructive) { onDeleteHost(host) }
-                                }
-                                .background {
-                                    GeometryReader { proxy in
-                                        Color.clear.preference(
-                                            key: HostCardFramePreferenceKey.self,
-                                            value: [
-                                                LibraryConnectionID.ssh(host.id): proxy.frame(
-                                                    in: .named(HostLibraryDragCoordinateSpace.name)
-                                                )
-                                            ]
-                                        )
-                                    }
+                            #if MYTERM_RDP_P4
+                            ForEach(LibraryHostCard.merged(ssh: allFilteredHosts, rdp: desktops,
+                                                           lastSSH: hostStore.lastSSHConnection,
+                                                           history: desktopHistory.index)) { item in
+                                switch item {
+                                case .ssh(let host): sshCard(host)
+                                case .rdp(let selection): desktopCard(selection)
                                 }
                             }
-                            ForEach(desktops) { item in
-                                desktopCard(item)
-                            }
+                            #else
+                            ForEach(allFilteredHosts) { host in sshCard(host) }
+                            ForEach(desktops) { item in desktopCard(item) }
+                            #endif
                         }
                     }
                 }
@@ -501,15 +519,50 @@ struct HostLibraryView: View {
         Text(title).font(.headline)
     }
 
+    private func sshCard(_ host: HostProfile) -> some View {
+        HostCard(host: host, isSelected: hostStore.selectedHostID == host.id) {
+            selectedRDP = nil
+            hostStore.selectedHostID = host.id
+        } onConnect: {
+            onConnectHost(host)
+        }
+        .contextMenu {
+            Button("連線", systemImage: "terminal") { onConnectHost(host) }
+            Button("使用其他帳號連線", systemImage: "person.crop.circle") { onConnectOtherAccount(host) }
+            Button("開啟 SFTP", systemImage: "folder") { onOpenSFTP(host) }
+            Divider()
+            Button("編輯", systemImage: "pencil") { onEditHost(host) }
+            Button("刪除", systemImage: "trash", role: .destructive) { onDeleteHost(host) }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: HostCardFramePreferenceKey.self,
+                    value: [
+                        LibraryConnectionID.ssh(host.id): proxy.frame(
+                            in: .named(HostLibraryDragCoordinateSpace.name)
+                        )
+                    ]
+                )
+            }
+        }
+    }
+
     private func desktopCard(_ item: RDPSelection) -> some View {
         let profile = item.profile
         let conflict = rdp.conflicts.contains { $0.id == item.id }
         let waiting = profile.groupID.map { hostStore.group(id: $0) == nil } ?? false
+        #if MYTERM_RDP_P4
+        let phase = desktopsInUse.phase(item)
+        let state = conflict ? "衝突" : phase?.label ?? (waiting ? "待分類" : nil)
+        #else
+        let state = conflict ? "衝突" : waiting ? "待分類" : nil
+        #endif
         let connect = {
             if conflict { reviewing = true } else { onOpenRDP(item) }
         }
         return RDPHostCard(profile: profile, isSelected: selectedRDP == item.id,
-                           warning: conflict ? "衝突" : waiting ? "待分類" : nil,
+                           warning: state,
                            select: {
                                hostStore.selectedHostID = nil
                                selectedRDP = item.id
@@ -518,7 +571,23 @@ struct HostLibraryView: View {
                 if conflict {
                     Button("檢視同步衝突") { reviewing = true }
                 } else {
+                    #if MYTERM_RDP_P4
+                    if RDPDesktopEngine.supported {
+                        Button(phase == nil ? "以 MyTerm 開啟" : "顯示遠端桌面", systemImage: "macwindow") {
+                            rdpFlow.openDesktop(item, store: rdp)
+                        }
+                        if let phase {
+                            Button(phase == .online ? "中斷連線" : "取消連線", systemImage: "xmark.circle") {
+                                desktopsInUse.close(item)
+                            }
+                        }
+                    }
+                    Button("以 Windows App 開啟", systemImage: "desktopcomputer") {
+                        rdpFlow.openWindows(item, store: rdp)
+                    }
+                    #else
                     Button("以 Windows App 開啟", systemImage: "desktopcomputer", action: connect)
+                    #endif
                     Divider()
                     Button("編輯", systemImage: "pencil") { editingRDP = item }
                     Button("刪除", systemImage: "trash", role: .destructive) { deletingRDP = item }
@@ -683,6 +752,64 @@ private struct GroupCard: View {
     }
 }
 
+private struct HostCardText: View {
+    let name: String
+    let detail: String
+    let service: HostEditorDraft.Service
+    let status: String?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if let status {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        title.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        state(status)
+                        badge
+                    }
+                    subtitle
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    title
+                    Spacer(minLength: 0)
+                    badge
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    subtitle
+                    if let status {
+                        Spacer(minLength: 0)
+                        state(status)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: some View {
+        Text(name).font(.headline).lineLimit(1)
+    }
+
+    private var subtitle: some View {
+        Text(detail).font(.caption).foregroundStyle(.secondary)
+            .lineLimit(1).truncationMode(.middle)
+    }
+
+    private var badge: some View {
+        Text(service.rawValue).font(.caption2.bold())
+            .foregroundStyle(service == .rdp ? AppVisualTheme.accent : Color.secondary)
+            .fixedSize()
+    }
+
+    private func state(_ label: String) -> some View {
+        Text(label).font(.caption2).foregroundStyle(label == "已連線" ? Color.green : Color.orange)
+            .fixedSize()
+    }
+}
+
 private struct HostCard: View {
     let host: HostProfile
     let isSelected: Bool
@@ -694,18 +821,9 @@ private struct HostCard: View {
         Button(action: onSelect) {
             HStack(spacing: 14) {
                 HostPlatformBadge(platform: host.detectedPlatform, isSelected: isSelected)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(host.displayName).font(.headline).lineLimit(1)
-                        Spacer(minLength: 2)
-                        Text("SSH").font(.caption2.bold()).foregroundStyle(.secondary)
-                    }
-                    Text(host.username.isEmpty ? host.hostname : "\(host.username)@\(host.hostname)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
+                HostCardText(name: host.displayName,
+                             detail: host.username.isEmpty ? host.hostname : "\(host.username)@\(host.hostname)",
+                             service: .ssh, status: nil)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 76)
@@ -811,18 +929,9 @@ private struct RDPHostCard: View {
         Button(action: select) {
             HStack(spacing: 14) {
                 Image(systemName: "desktopcomputer").font(.title2).foregroundStyle(AppVisualTheme.accent)
-                    .frame(width: 36, height: 36)
-                    .background(AppVisualTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(profile.displayName).font(.headline).lineLimit(1)
-                        Spacer(minLength: 2)
-                        if let warning { Text(warning).font(.caption2).foregroundStyle(.orange) }
-                        Text("RDP").font(.caption2.bold()).foregroundStyle(AppVisualTheme.accent)
-                    }
-                    Text(profile.detail).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
+                    .frame(width: 42, height: 42)
+                    .background(AppVisualTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                HostCardText(name: profile.displayName, detail: profile.detail, service: .rdp, status: warning)
             }
             .padding(14).frame(maxWidth: .infinity, minHeight: 76)
             .background(cardBackground(isSelected: isSelected, isHovered: hovered))
@@ -832,6 +941,10 @@ private struct RDPHostCard: View {
         .help(profile.detail)
         .onHover { hovered = $0 }
         .simultaneousGesture(TapGesture(count: 2).onEnded(connect))
+        #if MYTERM_RDP_P4
+        .accessibilityAction(named: "開啟遠端桌面", connect)
+        #else
         .accessibilityAction(named: "以 Windows App 開啟", connect)
+        #endif
     }
 }

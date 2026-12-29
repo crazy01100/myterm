@@ -41,7 +41,7 @@ The actual access boundaries are Firebase Authentication, the project's [Firesto
 - On an Apple Silicon development Mac, Firestore Emulator 1.23.0 requires Java 25. Follow the [development guide](DEVELOPMENT.en.md#isolated-base-and-java-on-apple-silicon) to prepare the isolated Temurin 25 runtime. System Java stays unchanged. App users do not need Java.
 - Install and prepare the pinned Firebase CLI as shown in section 7, then use `scripts/firebase-tools.sh` to run it.
 - Development tools also require Python 3.12 or later. Before launch, the wrapper verifies the lockfile, Rules test peer requirements and both minimatch imports. Run `./scripts/project-node.sh --npm run test:development-tools` to test the actual consumers.
-- macOS 26, Apple Silicon, and Xcode 26 or compatible Command Line Tools to build MyTerm.
+- macOS 27, Apple Silicon, and Xcode 27 or compatible Command Line Tools to build MyTerm.
 
 The Firebase wrapper supports only this guide's Firestore deployment, basic account setup and local `demo-myterm` emulators. Auth import, Hosting, alternate configurations and arbitrary test subprocess commands are rejected. See [Security maintenance](SECURITY_MAINTENANCE.en.md) for dependency exceptions, expiry and limitations.
 
@@ -79,6 +79,7 @@ MyTerm uses these data paths:
 users/<Firebase UID>/vaultKeys/current
 users/<Firebase UID>/vault/<record UUID>
 users/<Firebase UID>/connectionLogs/<record UUID>
+users/<Firebase UID>/rdpConnectionLogs/<record UUID>
 ```
 
 The repository's rules allow signed-in users to access only their own UID paths and constrain document fields, size, revisions, and ciphertext format. `connectionLogs` contains encrypted final records that cannot be updated after creation. Deletion is used by the app's fixed 30-day retention cleanup; the Logs interface offers no manual deletion. Do not replace these rules with unrestricted test rules.
@@ -226,7 +227,13 @@ A desktop app cannot securely conceal these client-side settings, so they are no
 
 ## RDP profile sync rules
 
+Each Mac upgrading from an older build needs one successful online session restore before subsequent offline launches can show synced RDP cards. The binding stays on the device. Cloud reads and writes still require the usual authentication, sync settings and vault checks. Offline startup requires no new collections or rules deployment.
+
 The `users/{uid}/rdpProfiles/{uuid}` collection is owner-only and accepts versioned ciphertext with retained tombstones. Physical deletion and resurrection are denied. Existing SSH records need no migration. Before enabling sync on a self-hosted service, review and back up current rules, test following section 7, deploy to the intended project and verify the deployed version. Missing rules cause a visible RDP permission error while retaining local settings. For rollback, stop affected writes and restore only the reviewed rule changes while preserving ciphertext.
+
+Native password support uses the existing collection and outer rules. Settings-only records retain schema 1. Schema 2 inside the end-to-end encrypted payload carries the card, password and password revision. No plaintext fields are added. Update all syncing devices before using this format. The local test below covers password changes in both directions, destination changes, password removal and host deletion.
+
+Builds with native RDP history also use rdpConnectionLogs. Deploy and verify the matching Rules first. Only the owner can create, read or delete records. Updates are denied. The client uses server time to clean up ciphertext older than 30 days. Budget for paginated reads per round, creates for missing finalized events and expiration deletes. If permission is denied, RDP log sync fails and the other workers can still run.
 
 With sync enabled and the key available, each round lists RDP documents for the current account in pages of 50, including tombstones. Each pending change adds a conditional write and a read to confirm it. Unchanged documents are not rewritten. Disabling sync stops these queries. Account for each Mac’s sync frequency when estimating usage.
 

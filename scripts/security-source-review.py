@@ -229,7 +229,9 @@ def review_document(identity, decision, policy_bytes, action=None):
 # Mandatory policy-sensitive paths. Ordinary docs/tests/cursor records are not
 # manual fingerprint revisions. Changing this classifier is itself protected.
 def policy_sensitive(path):
-    if path.startswith('.github/workflows/'):return True
+    if path.startswith(('.github/workflows/', 'Native/RDP/')):return True
+    if path in ('scripts/build-app.sh','scripts/verify-app.sh','scripts/swift-build-common.sh',
+                'scripts/dependency-inventory.py','Sources/MySSHClient/Services/RDPDesktopProcess.swift'):return True
     if path.startswith('Config/Security/'):
         return path not in ('Config/Security/vendor-notices.json','Config/Security/supplier-notice-cursor.json')
     return path.startswith(('scripts/security-','scripts/sync-security-',

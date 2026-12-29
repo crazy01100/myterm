@@ -37,6 +37,7 @@ Usage: scripts/build-app.sh --version VERSION --build BUILD [options]
 The MYTERM_VERSION, MYTERM_BUILD_NUMBER, MYTERM_BUILD_DATE,
 MYTERM_SPARKLE_FEED_URL, MYTERM_SPARKLE_PUBLIC_KEY and
 MYTERM_CODE_SIGN_IDENTITY environment variables remain available for automation.
+Set MYTERM_NATIVE_RDP=1 to include a fresh, offline native desktop build.
 Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration from development builds.
 EOF
 }
@@ -274,6 +275,12 @@ cd "$project_dir"
 export SWIFTPM_MODULECACHE_OVERRIDE="$scratch_dir/module-cache"
 export CLANG_MODULE_CACHE_PATH="$scratch_dir/clang-cache"
 source "$project_dir/scripts/swift-build-common.sh"
+if myterm_native_rdp_enabled; then
+    "$project_dir/scripts/project-python.sh" -I -B "$project_dir/scripts/security-rdp.py" check
+    desktop_stage="$project_dir/.build/rdp-release/stage-$build_number/Contents"
+    rdp_pin="${desktop_stage:h}/seal.pin"
+    "$project_dir/scripts/project-python.sh" -I -B "$project_dir/Native/RDP/package.py" stage "$build_number" "${code_sign_identity:--}"
+fi
 myterm_select_sdk
 release_dir="$(myterm_swift_build release "$scratch_dir")"
 myterm_verify_release_products "$release_dir" "$project_dir"
@@ -395,6 +402,16 @@ for resource_bundle_name in "${dependency_resource_bundles[@]}"; do
     cp -R "$resource_bundle" "$app_dir/Contents/Resources/"
 done
 /usr/bin/ditto "${sparkle_framework_candidates[1]}" "$app_dir/Contents/Frameworks/Sparkle.framework"
+
+if myterm_native_rdp_enabled; then
+    [[ "${desktop_stage:A}" == "$desktop_stage" && -d "$desktop_stage" ]] || exit 1
+    /usr/bin/plutil -insert MyTermNativeRDP -bool true "$app_dir/Contents/Info.plist"
+    /usr/bin/ditto "$desktop_stage/Helpers" "$app_dir/Contents/Helpers"
+    /bin/cp "$desktop_stage/Resources/Desktop.json" "$app_dir/Contents/Resources/Desktop.json"
+    "$project_dir/scripts/project-python.sh" -I -B "$project_dir/Native/RDP/package.py" verify "$app_dir" required
+fi
+
+"$project_dir/scripts/project-python.sh" -I -B "$project_dir/scripts/security-app-licenses.py" install "$app_dir"
 
 # Sparkle ships signed nested helpers. Preserve their signatures and seal the
 # finished outer bundle instead of recursively replacing every nested signature.

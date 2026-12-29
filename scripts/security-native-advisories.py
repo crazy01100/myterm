@@ -2,6 +2,7 @@
 """Official native-vendor metadata. Never infer C library versions from crate names."""
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -97,6 +98,8 @@ def scan_openssl(inventory, fetcher=fetch):
                              'fixedVersion':', '.join(sorted({r['lessThan'] for r in ranges if 'lessThan' in r})),
                              'dependencyPaths':[source['origin']],
                              'environmentObservations':[{'environment':inventory['environment'],'origin':source['origin'],'versions':[source['version']]}]})
+                if source['origin']=='native-rdp/openssl':
+                    rows[-1]['nativeNotice']=hashlib.sha256(json.dumps(cna,sort_keys=True,separators=(',',':')).encode()).hexdigest()
         return rows
     findings=[]
     with ThreadPoolExecutor(max_workers=4) as pool:

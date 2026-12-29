@@ -65,6 +65,8 @@ jobs:
       - name: Verify policy and entry fixtures (no vulnerability tests)
         if: steps.verification.outputs.profile == 'policy-only'
         run: ./scripts/security-python.sh scripts/run-policy-tests.py
+      - name: Verify native desktop lock and offline monitoring contracts
+        run: ./scripts/project-python.sh -I -B scripts/security-rdp.py check
       - name: Enforce existing merge scope and complete expanded monitoring
         run: ./scripts/project-python.sh scripts/security-audit.py --merge-gate --output build/security-report.json
       - name: Bind successful technical evidence to this run

@@ -98,6 +98,19 @@ enum LocalSecretVaultStore {
         return payload.entries[try entryKey(service: service, account: account)]
     }
 
+    /// Read related values from a single authenticated snapshot. A startup lookup
+    /// must never create a new vault or import a legacy Keychain entry.
+    static func existingPair(service: String, companionService: String, account: String) throws -> (Data, Data)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        let payload = try loadPayloadLocked()
+        guard let primary = payload.entries[try entryKey(service: service, account: account)],
+              let companion = payload.entries[try entryKey(service: companionService, account: account)]
+        else { return nil }
+        return (primary, companion)
+    }
+
     static func contains(service: String, account: String) throws -> Bool {
         try data(service: service, account: account) != nil
     }
@@ -114,17 +127,28 @@ enum LocalSecretVaultStore {
         return payload.entries[key] == nil && !payload.suppressedLegacyEntries.contains(key)
     }
 
-    static func save(_ data: Data, service: String, account: String) throws {
+    static func save(_ data: Data, service: String, account: String,
+                     companion: (service: String, data: Data)? = nil) throws {
         lock.lock()
         defer { lock.unlock() }
         let key = try entryKey(service: service, account: account)
         var payload = try loadPayloadLocked()
         payload.entries[key] = data
         payload.suppressedLegacyEntries.remove(key)
+        // Publish a new refresh token and its offline owner in one atomic save.
+        let companionKey = try companion.map { try entryKey(service: $0.service, account: account) }
+        if let companion, let companionKey {
+            guard companionKey != key else { throw LocalSecretVaultError.invalidIdentifier }
+            payload.entries[companionKey] = companion.data
+            payload.suppressedLegacyEntries.remove(companionKey)
+        }
         try savePayloadLocked(payload)
 
-        let verified = try loadPayloadLocked().entries[key]
-        guard verified == data else { throw LocalSecretVaultError.verificationFailed }
+        let verified = try loadPayloadLocked().entries
+        guard verified[key] == data else { throw LocalSecretVaultError.verificationFailed }
+        if let companionKey, verified[companionKey] != companion?.data {
+            throw LocalSecretVaultError.verificationFailed
+        }
     }
 
     @discardableResult

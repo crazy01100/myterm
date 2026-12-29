@@ -116,11 +116,24 @@ def released_inventory(repo):
     wrapper=next(p for p in lock['pins'] if p['identity']=='swift-sodium')
     header=source_at('jedisct1/swift-sodium','Clibsodium.xcframework/macos-arm64_arm64e_x86_64/Headers/Clibsodium/sodium/version.h',wrapper['state']['revision'])
     items.append({'name':'https://github.com/jedisct1/libsodium','version':re.search(r'SODIUM_VERSION_STRING "([^"]+)"',header).group(1)})
+    if int(release['tag_name'].lstrip('v').split('.')[0]) >= 2:
+        manifest=json.loads(source_at(repo,'Native/RDP/manifest.json',ref))
+        items.extend(module.rdp_module().inventory(manifest))
     return release['tag_name'],items
 
 
 def scan_runtime(items,scope,report,cache):
+    if scope == 'current-source' or any('rdpComponent' in item for item in items):
+        rdp=module.rdp_module()
+        spec=importlib.util.spec_from_file_location('rdp_native',ROOT/'scripts/security-native-advisories.py')
+        native=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(native)
+        try:
+            rdp.scan(items,scope,report,cache,gh,rdp.repository_advisories,affected,native)
+        except Exception as error:
+            report['errors'].append('RDP advisory coverage failed: '+type(error).__name__+' '+str(error)[:160])
     for component in items:
+        if 'rdpComponent' in component:continue
         repo=component['name'].removeprefix('https://github.com/')
         try:
             if repo not in cache:
@@ -354,7 +367,7 @@ def run(include_release=None, *, delivery_inventory=None):
         record_collection(report,collector,start,len(report['errors'])==error_count)
     start=len(report['findings']);error_count=len(report['errors'])
     try:
-        source_files=('Package.swift','Package.resolved','Vendor/SwiftTerm/UPSTREAM.md','Config/Security/native-components.json')
+        source_files=('Package.swift','Package.resolved','Vendor/SwiftTerm/UPSTREAM.md','Config/Security/native-components.json','Native/RDP/manifest.json','Config/Security/rdp-sources.json')
         hashes={name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in source_files}
         scan_runtime(module.inventory(require_binary=False),'current-source',report,cache)
         if delivery_inventory is not None:
@@ -368,7 +381,7 @@ def run(include_release=None, *, delivery_inventory=None):
         if hashes!={name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in source_files}:
             raise ValueError('Runtime sources changed during query')
         if len(report['errors'])==error_count:
-            report.setdefault('parentQueries',[]).append({'collector':'app','sources':['GitHub repository advisories'],
+            report.setdefault('parentQueries',[]).append({'collector':'app','sources':['GitHub repository advisories','Native RDP sources and advisories'],
                 'sourceSHA256':hashes,'status':'complete','checkedAt':dt.datetime.now(dt.timezone.utc).isoformat()})
     except (ValueError,OSError) as error:report['errors'].append(str(error))
     attest(start,error_count,'app-source')
@@ -425,6 +438,12 @@ def run(include_release=None, *, delivery_inventory=None):
         report['sourceReview']=policy.source_check(ROOT)
     except (ValueError,KeyError,TypeError,OSError) as error:
         report['errors'].append('Security source policy unavailable: '+str(error))
+    if not report['errors'] and report.get('rdpCoverage'):
+        try:
+            project_applicability().native_applicability().record(report,ROOT)
+            module.rdp_module().validate(report,ROOT)
+        except (KeyError,ValueError,TypeError,OSError) as error:
+            report['errors'].append('Native use review incomplete: '+str(error)[:160])
     report['scanStatus']='failed' if report['errors'] else 'complete'
     try:
         report['riskTriage']=risk_triage().build(report,ROOT)
@@ -683,7 +702,10 @@ RISK_FIELDS=('id','component','version','scope','severity','status','url','fixed
 
 
 def risk_projection(finding):
-    return {key:finding.get(key) for key in RISK_FIELDS}
+    value={key:finding.get(key) for key in RISK_FIELDS}
+    if 'nativeRecord' in finding:
+        value['nativeRecord']=finding['nativeRecord']
+    return value
 
 
 def record_collection(report,collector,start,complete):
@@ -751,6 +773,11 @@ def blocking(report, *, merge_gate=False, release_context=None):
         if merge_gate and any(p.get('decision')=='picomatch-fixed-build-patterns'
                               for p in report.get('projectApplicabilityProofs', [])):
             findings=project_applicability().load('security-picomatch-applicability').filter_baseline(report,findings)
+        if merge_gate and report.get('rdpCoverage') and report.get('riskTriage'):
+            # Keep the existing collector boundary. This step can only subtract
+            # individually proven App rows, never introduce tool-only blockers.
+            risk_triage().verify(report,ROOT)
+            findings=project_applicability().native_applicability().filter_merge(report,findings,ROOT)
         if 'sparkleApplicability' in report:
             sparkle_applicability().revalidate(report, ROOT)
             if any(r['status']!='not-affected' for r in report['sparkleApplicability']['outcomes']):
@@ -893,6 +920,15 @@ def main():
         except Exception as error:release_error='Release context invalid: '+str(error)
     inventory=(release_context or {}).get('deliveryInventory')
     report=run(args.include_release,delivery_inventory=inventory) if inventory is not None else run(args.include_release)
+    try:
+        rdp=module.rdp_module()
+        rdp.validate(report,ROOT)
+        if inventory is not None and int(args.version.split('.')[0]) >= 2:
+            if 'delivery-app' not in report['rdpCoverage']:
+                raise ValueError('Signed native RDP inventory absent')
+    except (ValueError,TypeError,KeyError,OSError) as exc:
+        report['errors'].append('Native RDP evidence incomplete: '+str(exc)[:120])
+        report['scanStatus']='failed'
     if release_error:report['errors'].append(release_error);report['scanStatus']='failed'
     if args.merge_gate and report.get('riskTriage'):
         # Diagnostics only. The release path never accepts this as a decision.
@@ -919,6 +955,8 @@ def main():
         if report['priorIssueBindings']:
             report['riskTriage']=risk_triage().build(report,ROOT)
     fingerprint=lambda r:json.dumps({**{k:r.get(k) for k in ['findings','rawFindings','riskTriage','applicabilityReviews','supplierFixReviews','projectApplicabilityProofs','projectApplicabilityReviews','errors','upstreamReleases','releaseTag','stalePreviousScan','toolchainCoverage','packageMonitoring','observedEnvironment','observedOrigins']},
+        'rdpCoverage':{scope:{k:v for k,v in proof.items() if k!='checkedAt'}
+                       for scope,proof in r.get('rdpCoverage',{}).items()},
         'sparkleOutcomes':r.get('sparkleApplicability',{}).get('outcomes',[]),
         'pythonMaintenance':r.get('pythonMaintenance'),
         'noticeChanges':r.get('vendorNotices',{}).get('changes',[]),

@@ -66,7 +66,7 @@ service cloud.firestore {
         && request.resource.data.revision == resource.data.revision + 1;
     }
 
-    function isValidEncryptedConnectionAuditRecord() {
+    function isValidEncryptedConnectionAuditRecord(expectedType) {
       return request.resource.data.keys().hasOnly([
           'recordType',
           'ciphertext',
@@ -75,7 +75,7 @@ service cloud.firestore {
           'keyVersion',
           'formatVersion'
         ])
-        && request.resource.data.recordType == 'connectionAudit'
+        && request.resource.data.recordType == expectedType
         && request.resource.data.ciphertext is bytes
         && request.resource.data.ciphertext.size() > 0
         && request.resource.data.ciphertext.size() <= 65536
@@ -113,7 +113,17 @@ service cloud.firestore {
       allow get, list: if isOwner(userId);
       allow create: if documentId.size() == 36
         && isOwner(userId)
-        && isValidEncryptedConnectionAuditRecord();
+        && isValidEncryptedConnectionAuditRecord('connectionAudit');
+      allow delete: if isOwner(userId);
+    }
+
+    // Native desktop history has a separate type and collection. The owner
+    // may remove expired entries. Edits and all client-provided plaintext are forbidden.
+    match /users/{userId}/rdpConnectionLogs/{documentId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && documentId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        && isValidEncryptedConnectionAuditRecord('rdpConnectionAudit');
       allow delete: if isOwner(userId);
     }
 

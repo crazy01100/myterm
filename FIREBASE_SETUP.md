@@ -41,7 +41,7 @@ MyTerm 的雲端流程分成兩層：
 - 在 Apple Silicon 開發 Mac 上，Firestore Emulator 1.23.0 需要 Java 25。先依[開發指南](DEVELOPMENT.md#apple-silicon-的隔離基底與-java)準備專案隔離的 Temurin 25。這不會更動系統 Java，App 使用者也無須安裝 Java。
 - 專案固定 Firebase CLI，安裝及準備方式見下方第 7 節。後續命令使用 `scripts/firebase-tools.sh`。
 - 開發工具需要 Python 3.12 以上。CLI 啟動前會核對鎖檔、Rules 測試套件的 peer 相依與兩處 minimatch 匯入。執行 `./scripts/project-node.sh --npm run test:development-tools` 可驗證實際消費端。
-- macOS 26、Apple Silicon 與 Xcode 26 或相容 Command Line Tools，用於建置 MyTerm。
+- macOS 27、Apple Silicon 與 Xcode 27 或相容 Command Line Tools，用於建置 MyTerm。
 
 Firebase 工具入口僅支援本指南的 Firestore 部署、基本帳號設定及 `demo-myterm` 本機 Emulator；Auth 匯入、Hosting、替代設定與任意測試子命令會被拒絕。相依例外、期限與限制詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
@@ -79,6 +79,7 @@ MyTerm 使用以下資料路徑：
 users/<Firebase UID>/vaultKeys/current
 users/<Firebase UID>/vault/<record UUID>
 users/<Firebase UID>/connectionLogs/<record UUID>
+users/<Firebase UID>/rdpConnectionLogs/<record UUID>
 ```
 
 Repository 內的 Rules 只允許已登入使用者存取自己的 UID 路徑，並限制文件欄位、大小、revision 與密文格式。`connectionLogs` 是建立後不可更新的加密最終紀錄；刪除權限只供 App 執行固定 30 天到期整理，Logs 介面不提供人工刪除。不要以測試用的全開規則取代它。
@@ -226,7 +227,13 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 
 ## RDP 主機同步規則
 
+每台從舊版升級的 Mac 須先在線上成功還原帳號一次，才能在後續啟動時離線顯示已同步的 RDP 卡片。此對應只保存在裝置端。雲端讀寫仍依既有登入、同步開關及保管庫狀態執行，不需為離線啟動新增集合或部署規則。
+
 新增的 `users/{uid}/rdpProfiles/{uuid}` 集合限本人讀寫，接受版本化密文並保留刪除標記，禁止實體刪除和復活。既有 SSH 主機資料無須遷移。自架服務請在啟用新版同步前先核對規則差異、備份現行規則，依第 7 節驗證後部署至明確指定的專案並讀回確認。缺少規則時 RDP 分項會回報權限不足，本機設定保留。需要回復時先停止該分項寫入，核對後只回復本次規則差異，保留遠端密文。
+
+支援原生密碼的版本沿用同一集合與外層規則。純設定沿用格式 1，端對端加密內容的格式 2 包含卡片、密碼及密碼版本，沒有新增明文欄位。舊版不理解格式 2，請先更新同步裝置。下方本機測試涵蓋雙向密碼同步、目的地變更、移除密碼與刪除主機。
+
+具備原生 RDP 歷史功能的版本另使用 rdpConnectionLogs。請先部署對應 Rules 並核對已生效版本。只有本人可建立、讀取或刪除，禁止更新。用戶端依伺服器時間清理逾 30 天的密文。每輪會分頁讀取紀錄，並逐筆建立缺少的終態紀錄及清理過期資料，請納入用量估計。權限不足只會使 RDP 紀錄同步失敗，其他分項仍可執行。
 
 啟用同步並備妥金鑰後，每輪會按每頁 50 筆列出本帳號的 RDP 文件，包含刪除標記。每筆待送變更另需一次有版本條件的寫入和一次讀回確認。未變更的文件不重寫，未啟用同步時不查詢。規劃用量時請計入每台 Mac 的同步次數。
 

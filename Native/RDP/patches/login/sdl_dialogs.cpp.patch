@@ -1,0 +1,652 @@
+--- a/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
++++ b/client/SDL/SDL3/dialogs/sdl_dialogs.cpp
+@@ -1,3 +1,6 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++extern void notifyLocalCancel();
++extern bool recheckCurrentTarget();
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -41,18 +44,6 @@
+ 	SHOW_DIALOG_TIMED_ACCEPT = 2
+ };
+ 
+-static const char* type_str_for_flags(UINT32 flags)
+-{
+-	const char* type = "RDP-Server";
+-
+-	if (flags & VERIFY_CERT_FLAG_GATEWAY)
+-		type = "RDP-Gateway";
+-
+-	if (flags & VERIFY_CERT_FLAG_REDIRECT)
+-		type = "RDP-Redirect";
+-	return type;
+-}
+-
+ static BOOL sdl_wait_for_result(rdpContext* context, Uint32 type, SDL_Event* result)
+ {
+ 	const SDL_Event empty = {};
+@@ -85,96 +76,116 @@
+ 	return event.user.code;
+ }
+ 
+-BOOL sdl_authenticate_ex(freerdp* instance, char** username, char** password, char** domain,
+-                         rdp_auth_reason reason)
+-{
+-	SDL_Event event = {};
+-	BOOL res = FALSE;
+-
+-	const char* target = freerdp_settings_get_server_name(instance->context->settings);
+-	switch (reason)
+-	{
+-		case AUTH_RDSTLS:
+-		case AUTH_NLA:
+-			break;
+-
+-		case AUTH_TLS:
+-		case AUTH_RDP:
+-		case AUTH_SMARTCARD_PIN: /* in this case password is pin code */
+-		case AUTH_FIDO_PIN:
+-			if ((*username) && (*password))
+-				return TRUE;
+-			break;
+-		case GW_AUTH_HTTP:
+-		case GW_AUTH_RDG:
+-		case GW_AUTH_RPC:
+-			target =
+-			    freerdp_settings_get_string(instance->context->settings, FreeRDP_GatewayHostname);
+-			break;
+-		default:
+-			break;
+-	}
+-
+-	char* title = nullptr;
+-	size_t titlesize = 0;
+-	winpr_asprintf(&title, &titlesize, "Credentials required for %s", target);
+-
+-	CStringPtr guard(title, free);
+-	char* u = nullptr;
+-	char* d = nullptr;
+-	char* p = nullptr;
+-
+-	assert(username);
+-	assert(domain);
+-	assert(password);
+-
+-	u = *username;
+-	d = *domain;
+-	p = *password;
+-
+-	auto sdl = get_context(instance);
+-	if (!p && !sdl->credentialsRead())
+-	{
+-		std::string line;
+-		line.reserve(1024);
+-
+-		const BOOL fromStdin =
+-		    freerdp_settings_get_bool(instance->context->settings, FreeRDP_CredentialsFromStdin);
+-		auto env =
+-		    freerdp_passphrase_from_env(instance->context, title, line.data(), line.capacity());
+-		if (!env && fromStdin)
+-			env = freerdp_passphrase_read(instance->context, title, line.data(), line.capacity(),
+-			                              fromStdin);
+-		if (env)
+-			p = _strdup(env);
+-
+-		*password = p;
+-		if (p)
+-		{
+-			sdl->setCredentialsRead();
+-			if (u)
+-				return TRUE;
+-		}
+-	}
+-
+-	if (!sdl_push_user_event(SDL_EVENT_USER_AUTH_DIALOG, title, u, d, p, reason))
+-		return res;
+-
+-	if (!sdl_wait_for_result(instance->context, SDL_EVENT_USER_AUTH_RESULT, &event))
+-		return res;
+-
+-	auto arg = reinterpret_cast<SDL_UserAuthArg*>(event.padding);
+-
+-	res = arg->result > 0;
+-
+-	free(*username);
+-	free(*domain);
+-	free(*password);
+-	*username = arg->user;
+-	*domain = arg->domain;
+-	*password = arg->password;
+-
+-	return res;
++#include <sys/socket.h>
++#include <cstring>
++#include <cerrno>
++#include <atomic>
++#include <freerdp/crypto/certificate.h>
++
++// A new, inherited Unix socket per attempt. Never use the event or config
++// streams for credentials. The fingerprint comes only from accepted peer TLS.
++static std::optional<myterm::Answer> requestFromParent(freerdp* instance)
++{
++    constexpr int channel = 10;
++    static std::atomic_bool asked{false};
++    if (asked.exchange(true)) return {};
++    const auto* remote = freerdp_get_remote_settings(instance->context);
++    if (!remote) return {};
++    const auto* peer = static_cast<const rdpCertificate*>(
++        freerdp_settings_get_pointer(remote, FreeRDP_RdpServerCertificate));
++    if (!peer) return {};
++    std::unique_ptr<char, decltype(&std::free)> fingerprint(
++        freerdp_certificate_get_fingerprint_by_hash_ex(peer, "SHA256", FALSE), std::free);
++    if (!fingerprint || std::strlen(fingerprint.get()) != 64) return {};
++    const timeval timeout{125, 0};
++    if (setsockopt(channel, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) ||
++        send(channel, fingerprint.get(), 64, 0) != 64 || !recheckCurrentTarget()) return {};
++    auto readAll = [](void* address, size_t count) {
++        auto* ptr = static_cast<unsigned char*>(address);
++        while (count) {
++            const auto n = recv(channel, ptr, count, 0);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) return false;
++            count -= static_cast<size_t>(n);
++            ptr += n;
++        }
++        return true;
++    };
++    unsigned char header[7]{};
++    if (!readAll(header, 1)) return {};
++    if (header[0] == 0) { notifyLocalCancel(); return {}; }
++    if (header[0] != 1 || !readAll(header + 1, 6)) return {};
++    const auto length = [&](int n) -> size_t { return header[n]*256U + header[n+1]; };
++    const auto u = length(1), d = length(3), p = length(5);
++    if (!u || u > 256 || d > 256 || !p || p > 4096) return {};
++    struct Buffer {
++        char bytes[4608]{};
++        ~Buffer() { myterm::erase(bytes, sizeof(bytes)); }
++    } buffer;
++    auto* data = buffer.bytes;
++    if (!readAll(data, u+d+p) || std::memchr(data, 0, u+d+p) ||
++        freerdp_shall_disconnect_context(instance->context)) return {};
++    myterm::Answer result;
++    result.user.replace({data,u});
++    if (d) result.domain.replace({data+u,d});
++    result.password.replace({data+u+d,p});
++    return result;
++}
++
++static BOOL requestInteractiveCredentials(freerdp* instance, char** username,
++                                          char** password, char** domain)
++{
++    auto* sdl = get_context(instance);
++    if (!sdl || !username || !password || !domain) return FALSE;
++    const auto* target = freerdp_settings_get_server_name(instance->context->settings);
++    if (!target) return FALSE;
++    myterm::Prompt prompt;
++    prompt.title = std::string("Credentials required for ") + target;
++    if (*username) {
++        prompt.user = *username;
++        prompt.selected = *domain ? 1 : 0;
++    }
++    if (*domain) prompt.domain = *domain;
++    sdl->accountHint.populate(prompt);
++    if (*password) prompt.initial.replace(*password);
++    if (!*password && !sdl->credentialsRead() &&
++        freerdp_settings_get_bool(instance->context->settings, FreeRDP_CredentialsFromStdin)) {
++        struct Input {
++            char line[1024] = {};
++            ~Input() { myterm::erase(line, sizeof(line)); }
++        } input;
++        const auto* value = freerdp_passphrase_read(instance->context, prompt.title.c_str(),
++                                                   input.line, sizeof(input.line), TRUE);
++        if (!value) return FALSE;
++        prompt.initial.replace(value);
++        sdl->setCredentialsRead();
++        if (*username) {
++            if (!recheckCurrentTarget()) return FALSE;
++            *password = prompt.initial.release();
++            return TRUE;
++        }
++    }
++
++    auto answer = requestFromParent(instance);
++    if (!answer || freerdp_shall_disconnect_context(instance->context)) return FALSE;
++
++    // As in FreeRDP's AuthenticateEx contract, the settings now own these
++    // free-compatible allocations. Never clear them behind the receiver.
++    myterm::Secret::dispose(*username);
++    myterm::Secret::dispose(*domain);
++    myterm::Secret::dispose(*password);
++    *username = answer->user.release();
++    *domain = answer->domain.release();
++    *password = answer->password.release();
++    return TRUE;
++}
++
++BOOL sdl_authenticate_ex(freerdp* instance, char** username, char** password,
++                         char** domain, rdp_auth_reason reason)
++{
++    if (reason != AUTH_NLA && reason != AUTH_RDSTLS) return FALSE;
++    try { return requestInteractiveCredentials(instance, username, password, domain); }
++    catch (...) { return FALSE; }
+ }
+ 
+ BOOL sdl_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list, DWORD count,
+@@ -324,40 +335,77 @@
+ 	return 1;
+ }
+ 
+-static DWORD sdl_show_ceritifcate_dialog(rdpContext* context, const char* title,
+-                                         const char* message)
+-{
+-	if (!sdl_push_user_event(SDL_EVENT_USER_CERT_DIALOG, title, message))
+-		return 0;
+-
+-	SDL_Event event = {};
+-	if (!sdl_wait_for_result(context, SDL_EVENT_USER_CERT_RESULT, &event))
+-		return 0;
+-	return static_cast<DWORD>(event.user.code);
+-}
+-
+-static char* sdl_pem_cert(const char* pem)
+-{
+-	rdpCertificate* cert = freerdp_certificate_new_from_pem(pem);
+-	if (!cert)
+-		return nullptr;
+-
+-	char* fp = freerdp_certificate_get_fingerprint(cert);
+-	char* start = freerdp_certificate_get_validity(cert, TRUE);
+-	char* end = freerdp_certificate_get_validity(cert, FALSE);
+-	freerdp_certificate_free(cert);
+-
+-	char* str = nullptr;
+-	size_t slen = 0;
+-	winpr_asprintf(&str, &slen,
+-	               "Valid from:  %s\n"
+-	               "Valid to:    %s\n"
+-	               "Thumbprint:  %s\n",
+-	               start, end, fp);
+-	free(fp);
+-	free(start);
+-	free(end);
+-	return str;
++#include "CertificatePanel.hpp"
++#include <mutex>
++#include <optional>
++#include <utility>
++
++namespace {
++// One worker and one SDL event loop per desktop process. Copy presentation
++// data; never post a borrowed PEM, callback pointer, or credential to SDL.
++std::mutex reviewLock;
++std::optional<myterm::CertificateNotice> pendingReview;
++Sint32 reviewTicket = 0;
++
++std::string field(const char* s) {
++    if (!s) return {};
++    constexpr size_t limit = 4096;
++    const auto length = strnlen(s, limit + 1);
++    return length > limit ? std::string{} : std::string(s, length);
++}
++
++myterm::CertificateInfo describePeer(const char* subject, const char* issuer,
++                                    const char* input, bool pem) {
++    myterm::CertificateInfo out;
++    out.subject = field(subject);
++    out.issuer = field(issuer);
++    if (!input) return out;
++    if (!pem) {
++        out.fingerprint = field(input);
++        return out;
++    }
++    std::unique_ptr<rdpCertificate, decltype(&freerdp_certificate_free)> cert(
++        freerdp_certificate_new_from_pem(input), freerdp_certificate_free);
++    if (!cert) return out;
++    const auto owned = [](char* raw) {
++        std::unique_ptr<char, decltype(&std::free)> p(raw, std::free);
++        return field(p.get());
++    };
++    out.fingerprint = owned(freerdp_certificate_get_fingerprint_by_hash_ex(cert.get(), "SHA256", FALSE));
++    out.start = owned(freerdp_certificate_get_validity(cert.get(), TRUE));
++    out.end = owned(freerdp_certificate_get_validity(cert.get(), FALSE));
++    return out;
++}
++
++DWORD reviewPeer(freerdp* instance, const char* host, UINT16 port, const char* commonName,
++                 const char* subject, const char* issuer, const char* fingerprint, DWORD flags,
++                 const char* oldSubject, const char* oldIssuer, const char* oldFingerprint) {
++    if (!instance || !instance->context || !instance->context->settings || !port) return 0;
++    const bool pem = (flags & VERIFY_CERT_FLAG_FP_IS_PEM) != 0;
++    myterm::CertificateNotice n;
++    n.host = field(host);
++    if (n.host.empty() || n.host.size() > 255) return 0;
++    n.card = field(freerdp_settings_get_string(instance->context->settings, FreeRDP_WindowTitle));
++    n.port = port;
++    n.commonName = field(commonName);
++    n.changed = (flags & (VERIFY_CERT_FLAG_CHANGED | VERIFY_CERT_FLAG_MATCH_LEGACY_SHA1)) != 0;
++    n.mismatch = (flags & VERIFY_CERT_FLAG_MISMATCH) != 0;
++    n.current = describePeer(subject,issuer,fingerprint,pem);
++    if (n.changed) n.previous = describePeer(oldSubject,oldIssuer,oldFingerprint,pem);
++    Sint32 ticket = 0;
++    {
++        const std::lock_guard<std::mutex> guard(reviewLock);
++        if (pendingReview || reviewTicket == INT32_MAX) return 0;
++        ticket = ++reviewTicket;
++        pendingReview.emplace(std::move(n));
++    }
++    SDL_Event event{};
++    const bool ready = sdl_push_user_event(SDL_EVENT_USER_CERT_DIALOG, ticket) &&
++                       sdl_wait_for_result(instance->context, SDL_EVENT_USER_CERT_RESULT, &event);
++    const std::lock_guard<std::mutex> guard(reviewLock);
++    pendingReview.reset();
++    return ready && event.user.code == 2 ? 2U : 0U;
++}
+ }
+ 
+ DWORD sdl_verify_changed_certificate_ex(freerdp* instance, const char* host, UINT16 port,
+@@ -366,156 +414,31 @@
+                                         const char* old_subject, const char* old_issuer,
+                                         const char* old_fingerprint, DWORD flags)
+ {
+-	const char* type = type_str_for_flags(flags);
+-
+-	WINPR_ASSERT(instance);
+-	WINPR_ASSERT(instance->context);
+-	WINPR_ASSERT(instance->context->settings);
+-
+-	/* Newer versions of FreeRDP allow exposing the whole PEM by setting
+-	 * FreeRDP_CertificateCallbackPreferPEM to TRUE
+-	 */
+-	char* new_fp_str = nullptr;
+-	size_t len = 0;
+-	if (flags & VERIFY_CERT_FLAG_FP_IS_PEM)
+-		new_fp_str = sdl_pem_cert(new_fingerprint);
+-	else
+-		winpr_asprintf(&new_fp_str, &len, "Thumbprint:  %s\n", new_fingerprint);
+-
+-	/* Newer versions of FreeRDP allow exposing the whole PEM by setting
+-	 * FreeRDP_CertificateCallbackPreferPEM to TRUE
+-	 */
+-	char* old_fp_str = nullptr;
+-	size_t olen = 0;
+-	if (flags & VERIFY_CERT_FLAG_FP_IS_PEM)
+-		old_fp_str = sdl_pem_cert(old_fingerprint);
+-	else
+-		winpr_asprintf(&old_fp_str, &olen, "Thumbprint:  %s\n", old_fingerprint);
+-
+-	const char* collission_str = "";
+-	if (flags & VERIFY_CERT_FLAG_MATCH_LEGACY_SHA1)
+-	{
+-		collission_str =
+-		    "A matching entry with legacy SHA1 was found in local known_hosts2 store.\n"
+-		    "If you just upgraded from a FreeRDP version before 2.0 this is expected.\n"
+-		    "The hashing algorithm has been upgraded from SHA1 to SHA256.\n"
+-		    "All manually accepted certificates must be reconfirmed!\n"
+-		    "\n";
+-	}
+-
+-	char* title = nullptr;
+-	size_t tlen = 0;
+-	winpr_asprintf(&title, &tlen, "Certificate for %s:%" PRIu16 " (%s) has changed", host, port,
+-	               type);
+-
+-	char* message = nullptr;
+-	size_t mlen = 0;
+-	winpr_asprintf(&message, &mlen,
+-	               "New Certificate details:\n"
+-	               "Common Name: %s\n"
+-	               "Subject:     %s\n"
+-	               "Issuer:      %s\n"
+-	               "%s\n"
+-	               "Old Certificate details:\n"
+-	               "Subject:     %s\n"
+-	               "Issuer:      %s\n"
+-	               "%s\n"
+-	               "%s\n"
+-	               "The above X.509 certificate does not match the certificate used for previous "
+-	               "connections.\n"
+-	               "This may indicate that the certificate has been tampered with.\n"
+-	               "Please contact the administrator of the RDP server and clarify.\n",
+-	               common_name, subject, issuer, new_fp_str, old_subject, old_issuer, old_fp_str,
+-	               collission_str);
+-
+-	const DWORD rc = sdl_show_ceritifcate_dialog(instance->context, title, message);
+-	free(title);
+-	free(message);
+-	free(new_fp_str);
+-	free(old_fp_str);
+-
+-	return rc;
++    return reviewPeer(instance,host,port,common_name,subject,issuer,new_fingerprint,
++                      flags | VERIFY_CERT_FLAG_CHANGED,old_subject,old_issuer,old_fingerprint);
+ }
+ 
+ DWORD sdl_verify_certificate_ex(freerdp* instance, const char* host, UINT16 port,
+                                 const char* common_name, const char* subject, const char* issuer,
+                                 const char* fingerprint, DWORD flags)
+ {
+-	const char* type = type_str_for_flags(flags);
+-
+-	/* Newer versions of FreeRDP allow exposing the whole PEM by setting
+-	 * FreeRDP_CertificateCallbackPreferPEM to TRUE
+-	 */
+-	char* fp_str = nullptr;
+-	size_t len = 0;
+-	if (flags & VERIFY_CERT_FLAG_FP_IS_PEM)
+-		fp_str = sdl_pem_cert(fingerprint);
+-	else
+-		winpr_asprintf(&fp_str, &len, "Thumbprint:  %s\n", fingerprint);
+-
+-	char* title = nullptr;
+-	size_t tlen = 0;
+-	winpr_asprintf(&title, &tlen, "New certificate for %s:%" PRIu16 " (%s)", host, port, type);
+-
+-	char* message = nullptr;
+-	size_t mlen = 0;
+-	winpr_asprintf(
+-	    &message, &mlen,
+-	    "Common Name: %s\n"
+-	    "Subject:     %s\n"
+-	    "Issuer:      %s\n"
+-	    "%s\n"
+-	    "The above X.509 certificate could not be verified, possibly because you do not have\n"
+-	    "the CA certificate in your certificate store, or the certificate has expired.\n"
+-	    "Please look at the OpenSSL documentation on how to add a private CA to the store.\n",
+-	    common_name, subject, issuer, fp_str);
+-
+-	const DWORD rc = sdl_show_ceritifcate_dialog(instance->context, title, message);
+-	free(fp_str);
+-	free(title);
+-	free(message);
+-	return rc;
+-}
+-
+-BOOL sdl_cert_dialog_show(const char* title, const char* message)
+-{
+-	int buttonid = -1;
+-	enum
+-	{
+-		BUTTONID_CERT_ACCEPT_PERMANENT = 23,
+-		BUTTONID_CERT_ACCEPT_TEMPORARY = 24,
+-		BUTTONID_CERT_DENY = 25
+-	};
+-	const SDL_MessageBoxButtonData buttons[] = {
+-		{ 0, BUTTONID_CERT_ACCEPT_PERMANENT, "permanent" },
+-		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, BUTTONID_CERT_ACCEPT_TEMPORARY, "temporary" },
+-		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, BUTTONID_CERT_DENY, "cancel" }
+-	};
+-
+-	const SDL_MessageBoxData data = { SDL_MESSAGEBOX_WARNING, nullptr, title,  message,
+-		                              ARRAYSIZE(buttons),     buttons, nullptr };
+-	const int rc = SDL_ShowMessageBox(&data, &buttonid);
+-
+-	Sint32 value = -1;
+-	if (rc < 0)
+-		value = 0;
+-	else
+-	{
+-		switch (buttonid)
+-		{
+-			case BUTTONID_CERT_ACCEPT_PERMANENT:
+-				value = 1;
+-				break;
+-			case BUTTONID_CERT_ACCEPT_TEMPORARY:
+-				value = 2;
+-				break;
+-			default:
+-				value = 0;
+-				break;
+-		}
+-	}
+-
+-	return sdl_push_user_event(SDL_EVENT_USER_CERT_RESULT, value);
++    return reviewPeer(instance,host,port,common_name,subject,issuer,fingerprint,flags,
++                      nullptr,nullptr,nullptr);
++}
++
++BOOL sdl_cert_dialog_show(Sint32 ticket)
++{
++    myterm::CertificateNotice n;
++    {
++        const std::lock_guard<std::mutex> guard(reviewLock);
++        if (!pendingReview || ticket != reviewTicket) return TRUE;
++        n = std::move(*pendingReview);
++        pendingReview.reset();
++    }
++    const auto answer = myterm::showCertificate(n);
++    if (answer == myterm::Choice::cancel) notifyLocalCancel();
++    const Sint32 value = answer == myterm::Choice::once ? 2 : 0;
++    return sdl_push_user_event(SDL_EVENT_USER_CERT_RESULT, value);
+ }
+ 
+ BOOL sdl_message_dialog_show(const char* title, const char* message, Sint32 flags)
+@@ -556,110 +479,24 @@
+ 	return sdl_push_user_event(SDL_EVENT_USER_SHOW_RESULT, value);
+ }
+ 
+-BOOL sdl_auth_dialog_show(const SDL_UserAuthArg* args)
+-{
+-	const std::vector<std::string> auth = { "Username:        ", "Domain:          ",
+-		                                    "Password:        " };
+-	const std::vector<std::string> authPin = { "Device:       ", "PIN:        " };
+-	const std::vector<std::string> fidoPin = { "FIDO2 PIN:    " };
+-	const std::vector<std::string> gw = { "GatewayUsername: ", "GatewayDomain:   ",
+-		                                  "GatewayPassword: " };
+-	std::vector<std::string> prompt;
+-	Sint32 rc = -1;
+-
+-	switch (args->result)
+-	{
+-		case AUTH_SMARTCARD_PIN:
+-			prompt = authPin;
+-			break;
+-		case AUTH_FIDO_PIN:
+-			prompt = fidoPin;
+-			break;
+-		case AUTH_RDSTLS:
+-		case AUTH_TLS:
+-		case AUTH_RDP:
+-		case AUTH_NLA:
+-			prompt = auth;
+-			break;
+-		case GW_AUTH_HTTP:
+-		case GW_AUTH_RDG:
+-		case GW_AUTH_RPC:
+-			prompt = gw;
+-			break;
+-		default:
+-			break;
+-	}
+-
+-	std::vector<std::string> result;
+-
+-	auto parent = SDL_GetMouseFocus();
+-	if (!parent)
+-		parent = SDL_GetKeyboardFocus();
+-
+-	if (!prompt.empty())
+-	{
+-		std::vector<std::string> initial{ args->user ? args->user : "Smartcard", "" };
+-		std::vector<Uint32> flags = { SdlInputWidgetPair::SDL_INPUT_READONLY,
+-			                          SdlInputWidgetPair::SDL_INPUT_MASK };
+-		if (args->result == AUTH_FIDO_PIN)
+-		{
+-			initial = { "" };
+-			flags = { SdlInputWidgetPair::SDL_INPUT_MASK };
+-		}
+-		else if (args->result != AUTH_SMARTCARD_PIN)
+-		{
+-			initial = { args->user ? args->user : "", args->domain ? args->domain : "",
+-				        args->password ? args->password : "" };
+-			flags = { 0, 0, SdlInputWidgetPair::SDL_INPUT_MASK };
+-		}
+-
+-		ssize_t selected = -1;
+-		switch (args->result)
+-		{
+-			case AUTH_SMARTCARD_PIN:
+-			case AUTH_RDSTLS:
+-			case AUTH_FIDO_PIN:
+-				break;
+-			default:
+-				if (args->user)
+-				{
+-					selected++;
+-					if (args->domain)
+-						selected++;
+-				}
+-				break;
+-		}
+-		SdlInputWidgetPairList ilist(args->title, prompt, initial, flags, selected);
+-		ilist.parent(parent);
+-		rc = ilist.run(result);
+-	}
+-
+-	if ((result.size() < prompt.size()))
+-		rc = -1;
+-
+-	char* user = nullptr;
+-	char* domain = nullptr;
+-	char* pwd = nullptr;
+-	if (rc > 0)
+-	{
+-		if (args->result == AUTH_FIDO_PIN)
+-		{
+-			pwd = _strdup(result.at(0).c_str());
+-		}
+-		else
+-		{
+-			user = _strdup(result.at(0).c_str());
+-			if (args->result == AUTH_SMARTCARD_PIN)
+-				pwd = _strdup(result.at(1).c_str());
+-			else
+-			{
+-				domain = _strdup(result.at(1).c_str());
+-				pwd = _strdup(result.at(2).c_str());
+-			}
+-		}
+-	}
+-
+-	return sdl_push_user_event(SDL_EVENT_USER_AUTH_RESULT, user, domain, pwd, rc);
++BOOL sdl_auth_dialog_show(myterm::Exchange& exchange, Sint32 id)
++{
++    auto request = exchange.take(id);
++    if (!request) return TRUE; // Stale event, no pointers to a past dialog.
++    try {
++        const std::vector<std::string> labels = { "Username:        ", "Domain:          ",
++                                                   "Password:        " };
++        const std::vector<std::string> initial = { request->user, request->domain, "" };
++        const std::vector<Uint32> flags = { 0, 0, SdlInputWidgetPair::SDL_INPUT_MASK };
++        auto parent = SDL_GetMouseFocus();
++        if (!parent) parent = SDL_GetKeyboardFocus();
++        SdlInputWidgetPairList list(request->title, labels, initial, flags, request->selected);
++        list.parent(parent);
++        exchange.complete(id, list.prompt(exchange, id, std::move(request->initial)));
++    } catch (...) {
++        exchange.complete(id, std::nullopt);
++    }
++    return TRUE;
+ }
+ 
+ BOOL sdl_scard_dialog_show(const char* title, Sint32 count, const char** list)

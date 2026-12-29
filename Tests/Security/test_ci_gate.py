@@ -31,6 +31,8 @@ class GateTests(unittest.TestCase):
                        'gateEvaluation': {'purpose': 'merge', 'blocking': False,
                                           'authorizesRelease': False, 'grantsRiskException': False},
                        'checkedAt': now()}
+        from rdp_fixture import with_rdp
+        with_rdp(self.report)
         self.source = {'checkoutCommit': 'c'*40, 'sourceVerified': True,
                        'policySHA256': c.sha((ROOT/c.review.POLICY).read_bytes())}
 
@@ -39,6 +41,7 @@ class GateTests(unittest.TestCase):
         receipt = {k: v for k, v in self.ctx.items() if k != 'currentAttempt'}
         receipt.update(schemaVersion=1, technicalAttempt=1, policyRequired=True,
                        reportSHA256=c.sha(raw), sourceReviewSHA256=c.sha(source))
+        receipt["rdpDigest"]=c.rdp_module().digest(self.report["rdpCoverage"])
         if mutate: mutate(receipt)
         out = io.BytesIO()
         with zipfile.ZipFile(out, 'w') as z:
@@ -304,6 +307,8 @@ class GateTests(unittest.TestCase):
     def test_record_verifies_environment_before_scheduling_and_binds_output(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);(root/'build').mkdir();(root/c.review.POLICY).parent.mkdir(parents=True)
+            from rdp_fixture import copy_sources
+            copy_sources(root)
             (root/c.review.POLICY).write_bytes((ROOT/c.review.POLICY).read_bytes())
             (root/'build/security-report.json').write_text(json.dumps(self.report))
             (root/'build/security-source-review.json').write_text(json.dumps(self.source))

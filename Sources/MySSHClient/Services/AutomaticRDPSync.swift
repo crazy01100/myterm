@@ -29,13 +29,7 @@ enum AutomaticRDPSync {
             let result = try await RDPSync.perform(store: store, project: project, uid: uid, token: token, key: key,
                 device: SyncDeviceIdentityStore().loadOrCreate(), backend: backend, validate: validate)
             try validate()
-            let outcome: SyncAttemptOutcome
-            switch result {
-            case .completed:
-                outcome = store.unbound.isEmpty ? .completed : .waiting("本機設定尚未移入帳號，請到主機頁確認。")
-            case .conflicts: outcome = .waiting(RDPStoreError.conflict.localizedDescription)
-            case .pending: outcome = .waiting("尚有變更等待下次同步。")
-            }
+            let outcome = result.outcome
             SyncDiagnosticsJournal.shared.record(.rdp, outcome == .completed ? .completed : .incomplete)
             return outcome
         } catch {
@@ -53,3 +47,43 @@ enum AutomaticRDPSync {
         }
     }
 }
+
+#if MYTERM_RDP_P4
+extension AutomaticRDPSync {
+    static func synchronizeLogs(store: RDPProfileStore, settings: SyncSettingsStore,
+                                account: CloudAccountStore, vault: VaultSetupStore) async -> SyncAttemptOutcome {
+        guard settings.metadataSyncEnabled else { return .disabled }
+        guard let uid = account.state.signedInAccount?.uid, let project = account.firebaseProjectID else {
+            return .waiting("等待登入恢復")
+        }
+        let generation = store.generation
+        let owner = RDPSync.scope(project: project, uid: uid)
+        func check() throws {
+            try Task.checkCancellation()
+            guard settings.metadataSyncEnabled, account.state.signedInAccount?.uid == uid,
+                  account.firebaseProjectID == project, case .ready = vault.state else { throw CancellationError() }
+            try store.validateSync(generation, owner: owner)
+        }
+        guard case .ready = vault.state else { return .waiting("等待同步保管庫") }
+        do {
+            try check()
+            guard let key = try VaultMasterKeyStore.load(ownerUID: uid, version: VaultCryptoFormat.masterKeyVersion)
+            else { return .waiting("等待同步保管庫") }
+            let token = try await account.validIDToken()
+            try check()
+            try await RDPLogSync.perform(store: store, project: project, uid: uid, token: token, key: key,
+                backend: FirestoreConnectionAuditBackend(projectID: project, collection: .desktop), validate: check)
+            return .completed
+        } catch {
+            guard generation == store.generation, !(error is CancellationError) else { return .cancelled }
+            switch error {
+            case FirestoreConnectionAuditBackendError.permissionDenied:
+                return .failed("請確認 RDP 紀錄同步權限。")
+            case RDPStoreError.changed: return .waiting("尚有新紀錄待同步。")
+            case RDPStoreError.conflict: return .failed("連線紀錄內容不一致。")
+            default: return .failure(error)
+            }
+        }
+    }
+}
+#endif

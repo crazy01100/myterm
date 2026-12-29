@@ -1,0 +1,21 @@
+--- /dev/null
++++ b/client/SDL/SDL3/dialogs/CertificatePanel.hpp
+@@ -0,0 +1,18 @@
++// MyTerm private RDP client, local certificate presentation. See MyTerm-Changes.txt.
++#pragma once
++#include <string>
++
++namespace myterm {
++struct CertificateInfo {
++    std::string subject, issuer, start, end, fingerprint;
++};
++struct CertificateNotice {
++    std::string host, card, commonName;
++    unsigned port = 0;
++    bool changed = false, mismatch = false;
++    CertificateInfo current, previous;
++};
++// No trust store or credentials are accessible through this interface.
++enum class Choice { failure, cancel, once };
++Choice showCertificate(const CertificateNotice& notice);
++}

@@ -1,0 +1,20 @@
+--- a/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
++++ b/client/SDL/SDL3/dialogs/sdl_dialogs.hpp
+@@ -1,3 +1,4 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -51,9 +52,10 @@
+                                                size_t length, const WCHAR* message);
+ 
+ [[nodiscard]] BOOL sdl_message_dialog_show(const char* title, const char* message, Sint32 flags);
+-[[nodiscard]] BOOL sdl_cert_dialog_show(const char* title, const char* message);
++[[nodiscard]] BOOL sdl_cert_dialog_show(Sint32 ticket);
+ [[nodiscard]] BOOL sdl_scard_dialog_show(const char* title, Sint32 count, const char** list);
+-[[nodiscard]] BOOL sdl_auth_dialog_show(const SDL_UserAuthArg* args);
++namespace myterm { class Exchange; }
++[[nodiscard]] BOOL sdl_auth_dialog_show(myterm::Exchange& exchange, Sint32 id);
+ 
+ void sdl_dialogs_init();
+ void sdl_dialogs_uninit();

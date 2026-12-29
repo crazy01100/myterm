@@ -230,6 +230,10 @@
         {
           "id": "53689571f262415c2c08d8ebc7fcb88e0956f3747c3806f690d44c93207e1828",
           "contentSHA256": "dee442d168919ff0a235d876663ccc1ac2531a9c289df062cdc8e57b32a6cea8"
+        },
+        {
+          "id": "8dea521fff24edcb2da5cf690aac62fbb4a3043b6ef350a0a0b856cb2b789728",
+          "contentSHA256": "b2828bd9672207f7b066441c8e7e50390ec4bd48b30173beabbe552089981412"
         }
       ],
       "reviewScope": "Change-detection initialization for exact project runtime and trust configuration; historical captures are not vulnerability waivers. Current package/core/native findings remain independently blocking.",
@@ -4671,7 +4675,7 @@
         },
         {
           "id": "23ed2110e2b9937805dfced67dede584d032efc00c759bdad06288c990d48ee6",
-          "contentSHA256": "4d0edd3c24f3e318c12ec1993ddb28499872b4de5ea9819690ee713500362266"
+          "contentSHA256": "a493858018c480fab7aafbf6864ab59b0d6d153c621ab91d169067900b55821f"
         },
         {
           "id": "d466e616cb58c156998097cda633489ea00c0cd63cd4f3a77da4b7214112ca5c",

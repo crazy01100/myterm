@@ -1,0 +1,217 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Observer.hpp
+@@ -0,0 +1,214 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++// One isolated process, one context, no payload, no network endpoint for events.
++#pragma once
++#include <freerdp/event.h>
++#include <freerdp/transport_io.h>
++#include <arpa/inet.h>
++#include <atomic>
++#include <freerdp/error.h>
++#include <freerdp/session.h>
++#include <freerdp/update.h>
++#include <freerdp/settings.h>
++#include <freerdp/freerdp.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include <mutex>
++#include <cstdlib>
++#include <cstring>
++#include <cerrno>
++
++namespace MyTermObservation {
++enum class Note : uint8_t {
++    Start=1, Activated, Active, Inactive, Ready,
++    Logon, LongLogon, Plain, Other, Warning,
++    Rejected, Failure, Cancelled, Closed, Lost, TrustFailed, Resized, Metal, Software, Fullscreen, Windowed, ConfirmTarget
++};
++static std::mutex lock;
++static int fd=-1;
++static uint8_t token[16]{};
++static uint32_t sequence=0;
++static bool ended=false, wasActive=false;
++static rdpContext* owner=nullptr;
++static pSaveSessionInfo original=nullptr;
++
++static bool emit(Note value) {
++    std::lock_guard<std::mutex> guard(lock);
++    if (ended || fd<0) return false;
++    if (++sequence>4096) {
++        ended=true;
++        shutdown(fd,SHUT_WR);
++        return false;
++    }
++    uint8_t record[24]={'R','D',1,static_cast<uint8_t>(value)};
++    for (unsigned k=0;k<4;k++) record[4+k]=static_cast<uint8_t>(sequence>>(24-8*k));
++    memcpy(record+8,token,sizeof(token));
++    const auto n=send(fd,record,sizeof(record),MSG_DONTWAIT);
++    if (n!=sizeof(record) || (value>=Note::Rejected && value<=Note::TrustFailed)) {
++        ended=true;
++        shutdown(fd,SHUT_WR);
++    }
++    return n==sizeof(record);
++}
++static BOOL observeInfo(rdpContext* ctx,UINT32 code,const void* payload) {
++    // Keep the existing FreeRDP callback and its result. Do not export payload.
++    if(!ctx || ctx!=owner || (original && !original(ctx,code,payload)))return FALSE;
++    Note note=Note::Other;
++    switch(code){
++        case INFO_TYPE_LOGON: if(payload)note=Note::Logon; break;
++        case INFO_TYPE_LOGON_LONG: if(payload)note=Note::LongLogon; break;
++        case INFO_TYPE_LOGON_PLAIN_NOTIFY: note=Note::Plain; break;
++        case INFO_TYPE_LOGON_EXTENDED_INF:{
++            const auto* ext=static_cast<const logon_info_ex*>(payload);
++            if(ext && ext->haveErrorInfo){
++                if(ext->ErrorNotificationType==ERROR_CODE_ACCESS_DENIED ||
++                   ext->ErrorNotificationType==LOGON_MSG_NO_PERMISSION ||
++                   (ext->ErrorNotificationType!=LOGON_MSG_SESSION_CONTINUE &&
++                    ext->ErrorNotificationData==LOGON_FAILED_BAD_PASSWORD))note=Note::Rejected;
++                else if(ext->ErrorNotificationType==LOGON_MSG_SESSION_TERMINATE)note=Note::Lost;
++                else note=Note::Warning;
++            }
++            break;
++        }
++        default:break;
++    }
++    emit(note);
++    return TRUE;
++}
++static void activated(void* ctx,const ActivatedEventArgs* args) {
++    if(ctx==owner && args)emit(Note::Activated);
++}
++static void transition(void* ctx,const StateChangedEventArgs* args) {
++    if(ctx!=owner || !args)return;
++    // The Activated pubsub event occurs during capability negotiation.
++    // Only a real transition to ACTIVE makes that evidence usable.
++    const bool active=args->newState==CONNECTION_STATE_ACTIVE;
++    if(active!=wasActive)emit(active ? Note::Active : Note::Inactive);
++    wasActive=active;
++}
++// Even when auto-reconnect is off the initial freerdp_connect can ask for
++// another transport after a transport failure. Never supply a second stream.
++static rdpTransportIo base{};
++static std::atomic_bool handed{false};
++static int inherited=-1;
++static std::atomic<uint64_t> readyAt{0};
++// Called only for the actual desktop window, after successful redraw.
++// Keep size values local; don't record the dimensions, screen or coordinates.
++static void redraw(int w,int h) {
++    static int width=0,height=0;
++    static uint64_t last=0;
++    static unsigned samples=0;
++    if(w<=0 || h<=0)return;
++    const bool different=(w!=width || h!=height);
++    width=w;height=h;
++    const auto start=readyAt.load();
++    const auto now=SDL_GetTicks();
++    if(!different || !start || now < start+1500 || now<last+200 || samples>=32)return;
++    last=now; ++samples;
++    emit(Note::Resized);
++}
++static rdpTransportLayer* once(rdpTransport* t,const char* name,int port,DWORD timeout) {
++    if(!name || strcmp(name,"|") || port!=inherited || handed.exchange(true)) {
++        emit(Note::Failure);
++        return nullptr;
++    }
++    return base.ConnectLayer(t,name,7,timeout);
++}
++static bool begin(freerdp* instance, myterm::AccountHint& hint){
++    if(!instance || owner || !instance->context)return false;
++    auto* ctx=instance->context;
++    const auto* s=ctx->settings;
++    const auto* host=freerdp_settings_get_string(s,FreeRDP_ServerHostname);
++    const auto* name=freerdp_settings_get_server_name(s);
++    if(!host || strcmp(host,"|") || !name || !ctx->update || !ctx->pubSub ||
++        !freerdp_settings_get_bool(s,FreeRDP_ExtSecurity) ||
++        freerdp_settings_get_bool(s,FreeRDP_GatewayEnabled) ||
++        freerdp_settings_get_bool(s,FreeRDP_AutoReconnectionEnabled) ||
++        freerdp_settings_get_bool(s,FreeRDP_IgnoreCertificate) ||
++        freerdp_settings_get_bool(s,FreeRDP_AutoAcceptCertificate))return false;
++    const char* num=getenv("P2_SOCKET");
++    if(!num)return false;
++    char* rest=nullptr;
++    long number=strtol(num,&rest,10);
++    #ifdef LOOP_ONLY
++    if(!rest || *rest || number<3 || number>65535)return false;
++#else
++    if(!rest || *rest || number!=8)return false;
++#endif
++    const int channel=static_cast<int>(number);
++    struct sockaddr_storage endpoint{};
++    socklen_t len=sizeof(endpoint);
++    int yes=1;
++    if(getpeername(channel,reinterpret_cast<sockaddr*>(&endpoint),&len) ||
++        endpoint.ss_family!=AF_UNIX || setsockopt(channel,SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof(yes)))return false;
++    struct timeval deadline{3,0};
++    if(setsockopt(channel,SOL_SOCKET,SO_RCVTIMEO,&deadline,sizeof(deadline)) ||
++        recv(channel,token,sizeof(token),MSG_WAITALL)!=sizeof(token) ||
++        !hint.readFrom(channel))return false;
++    inherited=static_cast<int>(freerdp_settings_get_uint32(s,FreeRDP_ServerPort));
++    // One connected stream supplied by the verified parent. No redirects or second dial.
++    sockaddr_storage target{};
++    socklen_t size=sizeof(target);
++    const auto* io=freerdp_get_io_callbacks(ctx);
++    if(!io || !io->ConnectLayer || inherited<1 || inherited>65535 ||
++       getpeername(7,reinterpret_cast<sockaddr*>(&target),&size)!=0)return false;
++    if(target.ss_family==AF_INET){
++        if(ntohs(reinterpret_cast<sockaddr_in*>(&target)->sin_port)!=inherited)return false;
++    } else if(target.ss_family==AF_INET6){
++        if(ntohs(reinterpret_cast<sockaddr_in6*>(&target)->sin6_port)!=inherited)return false;
++    } else return false;
++    if(!*name || freerdp_settings_get_bool(s,FreeRDP_RedirectClipboard) ||
++       freerdp_settings_get_bool(s,FreeRDP_RedirectDrives))return false;
++    base=*io;
++    auto scoped=base;
++    scoped.ConnectLayer=once;
++    if(!freerdp_set_io_callbacks(ctx,&scoped))return false;
++    fd=channel;
++    owner=ctx;
++    original=ctx->update->SaveSessionInfo;
++    ctx->update->SaveSessionInfo=observeInfo;
++    if(PubSub_SubscribeActivated(ctx->pubSub,activated)<0 ||
++       PubSub_SubscribeStateChanged(ctx->pubSub,transition)<0)return false;
++    return emit(Note::Start);
++}
++static void connection(BOOL connected,rdpContext* ctx) {
++    if(connected){emit(Note::Ready);readyAt.store(SDL_GetTicks());return;}
++    switch(freerdp_get_last_error(ctx)){
++        case FREERDP_ERROR_CONNECT_ACCESS_DENIED:
++        case FREERDP_ERROR_CONNECT_LOGON_FAILURE:
++        case FREERDP_ERROR_CONNECT_WRONG_PASSWORD:
++        case FREERDP_ERROR_CONNECT_ACCOUNT_LOCKED_OUT:
++        case FREERDP_ERROR_CONNECT_ACCOUNT_DISABLED:
++        case FREERDP_ERROR_CONNECT_LOGON_TYPE_NOT_GRANTED:
++        case FREERDP_ERROR_SERVER_DENIED_CONNECTION:
++            emit(Note::Rejected);break;
++        case FREERDP_ERROR_TLS_CONNECT_FAILED:emit(Note::TrustFailed);break;
++        // Generic errors and cancellation codes may also come from cleanup.
++        default:emit(Note::Failure);break;
++    }
++}
++}
++void notifyLocalCancel(){MyTermObservation::emit(MyTermObservation::Note::Cancelled);}
++
++// SDL presentation runs on the event thread. Export state only, never surfaces or inputs.
++void p3Presented(bool metal,bool fullscreen){
++    using namespace MyTermObservation;
++    static int backend=-1;
++    static bool full=false;
++    static unsigned changes=0;
++    if (changes>=64) return;
++    if (backend!=static_cast<int>(metal) && emit(metal?Note::Metal:Note::Software)){
++        backend=static_cast<int>(metal);++changes;
++    }
++    if (full!=fullscreen && emit(fullscreen?Note::Fullscreen:Note::Windowed)){
++        full=fullscreen;++changes;
++    }
++}
++
++// Events carry no identity, only the local startup preamble has an optional account. One approval per child.
++bool recheckCurrentTarget() {
++    using namespace MyTermObservation;
++    static std::atomic_bool asked{false};
++    if(asked.exchange(true) || !emit(Note::ConfirmTarget))return false;
++    uint8_t ok=0;
++    return recv(fd,&ok,1,0)==1 && ok==1;
++}

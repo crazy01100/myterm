@@ -30,7 +30,8 @@ def require(ok, reason):
 
 def consumers(root):
     root = root.resolve()
-    paths = sorted(p for p in (root/'scripts').rglob('*') if p.suffix in ('.py', '.sh'))
+    paths = sorted(p for base in (root/'scripts', root/'Native/RDP')
+                   for p in base.rglob('*') if p.suffix in ('.py', '.sh'))
     require(paths and not any(p.is_symlink() or not p.resolve().is_relative_to(root)
                               for p in paths), 'Invalid Python consumer paths')
     files = {}

@@ -10,6 +10,13 @@ from pathlib import Path
 import re
 
 
+
+def rdp_module():
+    spec=importlib.util.spec_from_file_location('rdp',Path(__file__).with_name('security-rdp.py'))
+    component=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(component)
+    return component
+
 def build(report_path, env):
     result={'schemaVersion':1,'checkedAt':dt.datetime.now(dt.timezone.utc).isoformat(),
             'complete':False,'riskIssues':env.get('RISK_ISSUES_OUTCOME','missing'),
@@ -26,6 +33,8 @@ def build(report_path, env):
         if report_path.stat().st_size>8*1024*1024:raise ValueError('Oversized report')
         raw=report_path.read_bytes();report=json.loads(raw)
         result['reportSHA256']=hashlib.sha256(raw).hexdigest()
+        if 'rdpCoverage' in report or 'collectionEvidence' in report:
+            result['rdpDigest']=rdp_module().validate(report)
         expected_candidates=None
         if 'riskTriage' in report:
             spec=importlib.util.spec_from_file_location('receipt_triage',Path(__file__).with_name('security-risk-triage.py'))
@@ -64,6 +73,7 @@ def build(report_path, env):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--report',type=Path,required=True)
     args=p.parse_args();result=build(args.report,os.environ)
+    if not result.get('rdpDigest'):result['complete']=False
     path=args.report.with_name('security-monitor-receipt.json');path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(json.dumps(result,indent=2)+'\n')
     raise SystemExit(0 if result['complete'] else 1)

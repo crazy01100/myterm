@@ -4,6 +4,26 @@
 
 This guide covers dependency maintenance and release verification. See [Security design](SECURITY.en.md) for application data boundaries and [Development](DEVELOPMENT.en.md) for build and release procedures.
 
+## Native desktop inventory and monitoring
+
+`Native/RDP/manifest.json` records seven packaged components plus CMake. Open Sans uses the FreeRDP snapshot and a separate resource digest. `Config/Security/rdp-sources.json` covers the local files. Review source origins, upstream signatures where available, maintenance status, patch purpose and retirement criteria before changing any pins. Verify two clean, offline builds on the same toolchain and compare pre-signing outputs. The [development guide](DEVELOPMENT.en.md#native-rdp-build) describes preparation.
+
+`scripts/security-rdp.py` checks repository advisories and the OpenSSL CNA feed, verifies the FreeRDP tag and retains branch differences. Compare FreeRDP release notes from the pinned version onwards against published advisories. Classify bare GHSA references under the conditions below. Empty mirror feeds and the font snapshot give limited coverage. Check upstream notices and actual build flags. Track OpenSSL 3.5 LTS through [its support date](https://openssl-library.org/source/). For other components review upstream releases and support changes at each upgrade and before delivery. A published fix must be obtainable and verified. A disabled feature alone grants no exception.
+
+Source, released version and signed delivery inventories are separate. A source-only native finding does not describe an older external-client release. The technical receipt and monitor health check validate the matching native coverage digest. Missing evidence or unresolved application risk stops delivery. The read-only macOS build workflow uses no signing secrets. It does not replace local signing, technical checks, policy approval, or post-merge monitoring.
+
+### Applicability of native components
+
+For a bare advisory reference in a native component release, verify the pinned version, signed tag, commit, archive and build use. The security sections of the immutable release and the ChangeLog at that commit must contain matching bare links for the same version. The complete paginated feed must omit that advisory and both GitHub repository and global lookups must return explicit 404 responses. FreeRDP currently supplies this evidence. Each component needs its own proof.
+
+The aggregate records a normal reminder while the original finding retains its unknown range and severity. This reference alone creates no individual Issue and does not block merge, publication or deployment. Each scheduled scan checks again without claiming a fix or granting a risk exception. Once published, evaluate the affected versions and required functionality. References in multiple versions, conflicting or concrete impact, failed lookups and incomplete source or delivery evidence remain subject to the usual checks.
+
+Keep each native finding in the original collector. A human reviewer identifies conditions required by every affected path in the vendor advisory. `Config/Security/native-applicability.json` binds this assessment to a specific advisory revision, component version, source and consumer digests and the reviewed offline build receipt. `scripts/security-native-applicability.py` checks these prerequisites. Treat an omitted build feature separately from a compiled feature that the application cannot invoke. For the latter, inspect every relevant input path, including the actual TLS callback or transport where applicable. Do not infer applicability from titles or severity.
+
+Only a complete, matching application observation can become a nonblocking monitored candidate. Both merge and release checks re-evaluate the same evidence. For publication and deployment, verify the desktop manifest, libraries, operating profile, build number and features against the authenticated ZIP. An older release does not inherit source decisions. A change in source, options, consumer code, notice, or delivery invalidates the previous conclusion. Missing or conflicting evidence must be reviewed. Keep confirmed risks and package-update trust checks under the existing policy.
+
+Recheck all binding fields before approving a changed source or role. Use `test_native_applicability.py` and `test_native_rdp.py` in the security suite. Test a new advisory, altered receipt, missing dependency, conflicting scope, changed capability and an independent tool finding. Preserve original evidence and the exact monitor attempt when checking health.
+
 ## Dependency alerts and response
 
 Enable GitHub's dependency graph and Dependabot alerts, and confirm the maintainer subscribes to security alerts and failed Actions notifications. Review existing alerts when enabling the feature; a new version is not approval to merge or publish automatically.
@@ -253,6 +273,8 @@ Verification proceeds through the complete feed signature and original byte leng
 ## RDP handoff maintenance
 
 Windows App is installed separately and is outside the MyTerm bundle. Check the application identity, Microsoft signature, supported format and current destination before handoff. A trusted client does not establish server trust. Verify certificate prompts, resource sharing and temporary file cleanup when testing different versions. Keep existing security checks and exclude endpoints, account names and connection files from reports.
+
+For the private native desktop component, verify the upstream source, patch inventory, two offline builds, pinned manifest, child signature and process restrictions. Exercise untrusted certificates, duplicate requests, timeouts, cancellation and account isolation whenever authentication changes. Record outcomes without credentials or peer fingerprints.
 
 ## Safe testing and app updates
 

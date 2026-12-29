@@ -18,7 +18,7 @@ The project grew out of a personal need: managing different kinds of hosts acros
 
 This is an independent personal project, not endorsed or sponsored by OpenAI. The attribution above identifies the tools used during development. The OpenAI logo belongs to OpenAI; see the [asset source and usage terms](Resources/Readme/NOTICE.md).
 
-MyTerm is a native SSH management app for **Apple Silicon and macOS 26**. It brings host management, SSH, a local terminal, serial connections, and a dual-pane SFTP browser into one app. All local features work without signing in.
+MyTerm is a native SSH management app for **Apple Silicon and macOS 27**. It brings host management, SSH, a local terminal, serial connections, and a dual-pane SFTP browser into one app. All local features work without signing in.
 
 Latest stable release and downloads: [GitHub Releases](https://github.com/crazy01100/myterm/releases/latest).
 
@@ -46,7 +46,7 @@ The linked project guides are available in English, with language links to their
 - View connection-stage summaries in Traditional Chinese and error details that preserve OpenSSH's original wording. Verbose debug output identifies connection stages and key-exchange status; it is not displayed or copied. Error details redact local paths and sensitive information. Failed connections classify common network, authentication, host-key, private-key, and algorithm issues, with actions to retry, edit the host, or copy diagnostics. After an authenticated connection drops, press Enter in the same tab to reconnect while keeping local terminal scrollback. Authentication byte buffers are released on success; an in-memory stream continues observing rekeying. Session end removes the pipe, and crash leftovers are cleaned at the next launch.
 - Open Logs from the host page to search and filter interactive SSH connection records. Records include connection time, duration, the host and account endpoint at the time of connection, source device, and outcomes such as in progress, completed, failed, cancelled, or ended incompletely. Logs contain no commands or terminal output and retain only the most recent 30 days.
 - Store host passwords in a local AES-GCM encrypted vault, with only its root key in macOS Keychain. Passwords are kept out of the host inventory; existing SSH/SFTP password insertion does not use the clipboard.
-- Open Credentials (登入資訊), before Hosts in the top bar, and authenticate with macOS to search hosts, inspect accounts/endpoints, and reveal or copy a saved login password. macOS can offer Touch ID, the Mac login password, or a configured Apple Watch; private-key contents are excluded. Revealed and copied passwords last at most 30 seconds; clipboard cleanup preserves content copied afterward. The page locks after 60 seconds idle, five minutes per unlock, navigation away, switching apps, screen lock or sleep. After returning to Terminal, a copied password remains available for its original remaining time. This protects viewing/copying while existing connections and automatic login retain their behavior; see [Security design](SECURITY.en.md#protected-credentials-page).
+- Open Credentials (登入資訊), before Hosts in the top bar, and authenticate with macOS to search by protocol (SSH or RDP), host name, address, port or account. Check the protocol and host before copying the endpoint or account. You can also reveal or copy the password saved in MyTerm. RDP results include only hosts in the active partition without sync conflicts. macOS can offer Touch ID, the Mac login password, or a configured Apple Watch; private-key contents are excluded. Revealed and copied passwords last at most 30 seconds; clipboard cleanup preserves content copied afterward. The page locks after 60 seconds idle, five minutes per unlock, navigation away, switching apps, screen lock or sleep. After returning to Terminal, a copied password remains available for its original remaining time. This protects viewing/copying while existing connections and automatic login retain their behavior; see [Security design](SECURITY.en.md#protected-credentials-page).
 - Use one workspace bar at the top of the window for Credentials, Hosts, SFTP, SSH tabs, local zsh, and serial sessions, in that order. Terminal tabs show connection status, stable numbers for sessions with the same name, and a separate indicator when a background workspace receives output. Drag terminal tabs to reorder them; keyboard shortcuts follow their visual order.
 - Drag a terminal tab down into an adjacent connection's content area to merge them into a horizontal or vertical split, following the green preview. A tab normally targets the preceding connection; the first tab targets the following connection. Each workspace supports at most two sessions. Drag the divider to resize panes, focus or close each pane independently, or drag a pane's title back to the tab bar to detach it.
 - Use a text-selection pointer and a steady, non-blinking terminal caret. Drag, double-click, or triple-click to select text in a shell, `cat`, or continuous output. When Vim, tmux, or another application enables mouse reporting, ordinary clicks, drags, and scrolling go to that application. Shift-drag still forces local text selection in MyTerm.
@@ -87,11 +87,13 @@ The developer-hosted cloud sync service uses a free plan and, due to its capacit
 ## Requirements and installation
 
 - Apple Silicon Mac (arm64)
-- macOS 26 or later
+- macOS 27 or later
 
 After downloading and extracting the archive, move `MyTerm.app` to Applications before launching it. Do not run it directly from an archive, disk image, temporary download location, or read-only location. macOS App Translocation or a location where the app cannot be replaced can prevent Sparkle from completing updates.
 
 The project is not currently enrolled in the Apple Developer Program, so macOS may warn that it cannot verify the developer on the first manual download. After verifying the source, allow the app once in System Settings → Privacy & Security. The self-signed certificate has no Apple Team ID and cannot guarantee Keychain identity continuity across builds. All local secrets share one encrypted vault so that the number of Keychain approvals required after an update does not grow with the number of hosts. In-app updates separately verify Sparkle Ed25519 signatures.
+
+The source tree targets Apple Silicon Macs running macOS 27 or later. For an existing download, check the requirements of that release. Changing the build target here leaves installed copies unchanged.
 
 ## Getting started
 
@@ -114,11 +116,22 @@ The project is not currently enrolled in the Apple Developer Program, so macOS m
 
 ## Adding hosts and using Remote Desktop (RDP)
 
-In Hosts, choose Add Host, enter the host name or IP address, then choose SSH or RDP. Switching preserves the name, address, group and notes. SSH defaults to port 22 and RDP to 3389. Each keeps its own port and username for this editing session. Select the default value to reset the port. Switching away from SSH clears the unsaved password. Saved connections retain their protocol.
+In Hosts, choose Add Host, enter the host name or IP address, then choose SSH or RDP. Switching preserves the name, address, group and notes. SSH defaults to port 22 and RDP to 3389. Each keeps its own port and username for this editing session. Select the default value to reset the port. Switching protocols clears the unsaved password. Saved connections retain their protocol.
 
 1. RDP hosts use a generic desktop icon and an RDP label. MyTerm makes no assumptions about the remote operating system. Leave the account blank or enter a local user, `DOMAIN\user` or `user@example.invalid`. Keep separate SSH and RDP cards for the same server.
-2. Install [Microsoft Windows App](https://apps.apple.com/app/id1295203466) on each Mac. Double-click an RDP card, use its context menu, or choose it in Quick Actions to open a separate desktop. Only direct LAN or VPN connections are supported. Verify the destination, shared resources and certificate. Cancel if you cannot verify the server. Enter passwords only in Windows App. Handoffs do not create SSH Logs.
-3. With sync enabled, profiles sync end to end encrypted. Use the pending RDP review in Hosts to confirm the destination account before moving local profiles and to resolve conflicts. Use Sync Now on the other Mac and confirm new or changed remote targets before use. Display preferences stay on each Mac. Older clients do not show RDP cards. Host JSON exports exclude RDP. Self-hosters should update [Firestore rules](FIREBASE_SETUP.en.md) first.
+2. For external connections, install [Microsoft Windows App](https://apps.apple.com/app/id1295203466) on each Mac. Double-click an RDP card, use its context menu, or choose it in Quick Actions to open a separate desktop. Only direct LAN or VPN connections are supported. Verify the destination, shared resources and certificate. Cancel if you cannot verify the server. Enter the password for external connections in Windows App. Handoffs do not create SSH Logs.
+3. When enabling sync, check the Google account and expand the host list to review SSH and RDP hosts together. Choose “Merge and Enable Sync” to confirm. New RDP hosts then sync automatically with end-to-end encryption, even with a blank remote username. If a Mac already has sync enabled, use “Local RDP Hosts” to review any earlier hosts awaiting your approval. They do not delay sync for other data. Use the RDP sync review in Hosts to resolve conflicts.
+4. Confirm new or changed remote targets before use. Display preferences stay on each Mac. Older clients do not show RDP cards. Host JSON exports exclude RDP. Self-hosters should update [Firestore rules](FIREBASE_SETUP.en.md) first.
+
+After a successful online sign-in or session restore, MyTerm shows the account’s saved RDP hosts from this Mac at launch. Each Mac upgrading from an older build needs one online restore. If Firebase is temporarily unreachable, you can still view and edit hosts and connect to servers reachable over your network. Changes sync after sign-in recovers if sync is enabled. Signing out or switching accounts hides the previous account’s hosts.
+
+**Builds with the native desktop** show the card name or address in the window title. Choose Open in MyTerm. Save a username and MyTerm password on the card to sign in directly after destination and certificate checks. Without a saved password, the login sheet asks for credentials for this connection only. Leave the password blank when editing the same target to keep it, or choose Remove and save. Changing the address, port or username detaches the old password.
+
+If MyTerm cannot verify a remote desktop, check the address and port. Choose Show Certificate (顯示憑證) to compare the full SHA-256 fingerprint with a trusted record and review the validity dates. Choose Continue Once (僅此次繼續) only if you can confirm the destination. Otherwise, cancel.
+
+With sync enabled, RDP passwords travel with the card under end-to-end encryption. Update all devices sharing the account first. Older clients stop that RDP sync round when they encounter a card with a password. Windows App never receives a password from MyTerm.
+
+In builds with native desktop support, Logs shows the originating Mac’s name and device icon. Missing historical information is marked as unavailable. With sync enabled, finalized native RDP attempts in the account sync under end-to-end encryption, including failures and cancellations. The shared success time advances when both log types finish in the same round. A confirmed login updates the local host list and ⌘K immediately. Other Macs update after the session ends and sync completes. Windows App handoffs do not create native desktop logs.
 
 ## Post-quantum key exchange
 
@@ -150,14 +163,14 @@ Concurrent edits preserve a conflict copy for review: keep and sync it, or delet
 
 ## Building from source
 
-Use Apple Silicon, macOS 26 or later, and Xcode 26 or compatible Command Line Tools. The build scripts select a compatible SDK and bundle the original SwiftTerm shader. With Swift 6.4.2, an installed macOS 26.5 SDK can be used when the default 27.2 SDK lacks SwiftUI macros. See [Swift build tools](DEVELOPMENT.en.md#swift-build-tools). Replace the sample Dev version below with your target version.
+Use Apple Silicon, macOS 27 or later, and Xcode 27 or compatible Command Line Tools. The build scripts select a compatible SDK and bundle the original SwiftTerm shader. With Swift 6.4.2, an installed macOS 26.5 SDK can be used when the default 27.2 SDK lacks SwiftUI macros. See [Swift build tools](DEVELOPMENT.en.md#swift-build-tools). Replace the sample Dev version below with your target version.
 
 ```sh
 git clone https://github.com/crazy01100/myterm.git
 cd myterm
 ./scripts/project-python.sh scripts/run-isolated-tests.py
 ./scripts/run-dev-app.sh \
-  --version 1.0.22-dev.1 \
+  --version 2.0.0-dev.1 \
   --build "$(date '+%Y%m%d%H%M%S')"
 ```
 
@@ -165,13 +178,15 @@ In a source checkout, the test app is built at `build/dev/MyTerm Dev.app`, with 
 
 See [DEVELOPMENT.en.md](DEVELOPMENT.en.md) for build channels, scripts, candidate builds, and the release process.
 
+The standard source build uses Windows App for RDP. To include the optional MyTerm desktop, follow the [native build steps](DEVELOPMENT.en.md#native-rdp-build) and set `MYTERM_NATIVE_RDP=1` for the build. Select your client under Settings → Appearance → Remote Desktop. The native client opens a separate window and offers Metal or CPU rendering.
+
 ## Data and security boundaries
 
 - The host inventory contains no passwords. All local secrets share an AES-GCM vault whose single root key uses a `WhenUnlockedThisDeviceOnly` Keychain item.
 - Host exports are plaintext and may contain addresses, usernames, and notes. Store them securely.
 - The MyTerm app does not read the Termius Vault directly. The repository's optional conversion tool handles only compatible host/group metadata, not passwords or private keys. See [Termius migration](TERMIUS_MIGRATION.en.md) for the full limitations.
 - Host and group deletions sync as authenticated, end-to-end encrypted deletion markers. MyTerm creates a local recovery backup before applying remote deletions.
-- Logs are sensitive usage history containing host names, account endpoints, source devices, times, and outcomes. They are not included in host exports and contain no passwords, commands, terminal input/output, or OpenSSH verbose debug output. Records are read-only and limited to 30 days and 5,000 entries. With sync enabled, finalized records are end-to-end encrypted with the master key before upload; the cloud cannot read their plaintext content.
+- Logs are sensitive usage history containing host names, account endpoints, source devices, times, and outcomes. They are not included in host exports and contain no passwords, commands, terminal input/output, or OpenSSH verbose debug output. Records are read-only and retained for 30 days. Local limits are 5,000 SSH entries and 1,000 native RDP entries per account partition. With sync enabled, finalized records are end-to-end encrypted with the master key before upload; the cloud cannot read their plaintext content.
 - `sudo` / `su` passwords are not submitted automatically. Use the button or shortcut at a recognized password prompt.
 
 See [SECURITY.en.md](SECURITY.en.md) and [ARCHITECTURE.en.md](ARCHITECTURE.en.md) for storage details and trust boundaries.
@@ -180,7 +195,7 @@ See [SECURITY.en.md](SECURITY.en.md) and [ARCHITECTURE.en.md](ARCHITECTURE.en.md
 
 MyTerm's original code and documentation are licensed under the [MIT License](LICENSE), Copyright (c) 2026 LienYi.
 
-Third-party components and assets retain their own licenses and copyright notices, including [SwiftTerm](Vendor/SwiftTerm/LICENSE), the [platform icon attribution](Sources/MySSHClient/Resources/PlatformIcons/NOTICE.txt), and the [OpenAI brand asset notice](Resources/Readme/NOTICE.md). MyTerm's MIT License does not replace those licenses.
+See the [third-party licenses and redistribution notices](THIRD_PARTY_NOTICES.en.md) for the main app, optional native RDP desktop and assets, including [changes to FreeRDP](Native/RDP/MyTerm-Changes.txt). Main app licenses are in `Contents/Resources/Licenses/`. Native builds also include the desktop licenses in `Contents/Helpers/MyTerm Desktop.app/Contents/Resources/Licenses/` inside the app. Review RDP implementation rights and server access terms separately before redistribution.
 
 Dependency alerts, isolated tests and public-key deployment verification: [Security maintenance](SECURITY_MAINTENANCE.en.md).
 

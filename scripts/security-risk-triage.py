@@ -384,6 +384,8 @@ def build(report, root=ROOT, *, policy_out=None):
                 row['originalIssue'] = previous['number']
         rows.append(row)
     publication_decisions(report,rows,root,policy)
+    if report.get('rdpCoverage') and complete(report):
+        release.load('security-native-applicability').attach(rows,report,root)
     return {'schemaVersion': 1, 'policySHA256': digest(policy), 'findingDigest': digest(report['findings']),
             'rawFindingDigest': digest(report.get('rawFindings', report['findings'])),
             'checksComplete': bool(eligible), 'grantsRiskException': False, 'rows': rows,

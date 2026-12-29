@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ProtectedCredentialsView: View {
     @EnvironmentObject private var hostStore: HostStore
+    @EnvironmentObject private var desktop: RDPProfileStore
     let isActive: Bool
     @StateObject private var store = ProtectedCredentialsLiveSource.makeStore()
     @State private var subscriptions: [AnyCancellable] = []
@@ -20,7 +21,7 @@ struct ProtectedCredentialsView: View {
                 if store.isUnlocked {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("搜尋主機、位址或帳號", text: Binding(
+                        TextField("搜尋主機、位址、帳號或協定", text: Binding(
                             get: { store.searchText }, set: { store.setSearchText($0) }))
                             .textFieldStyle(.plain)
                             .accessibilityLabel("搜尋登入資訊")
@@ -50,8 +51,13 @@ struct ProtectedCredentialsView: View {
         .background(AppVisualTheme.contentBackground)
         .tint(AppVisualTheme.accent)
         .background(ProtectedCredentialsWindowObserver(store: store))
+        #if MYTERM_RDP_P4
+        .onReceive(NotificationCenter.default.publisher(for: RDPDesktopPreferences.willOpen)) { _ in
+            store.lock(clearClipboard: true)
+        }
+        #endif
         .onAppear {
-            if subscriptions.isEmpty { subscriptions = ProtectedCredentialsLiveSource.bind(store, to: hostStore) }
+            if subscriptions.isEmpty { subscriptions = ProtectedCredentialsLiveSource.bind(store, to: hostStore, desktop: desktop) }
             store.setVisible(isActive)
         }
         .onChange(of: isActive) { _, active in store.setVisible(active) }
@@ -90,15 +96,23 @@ struct ProtectedCredentialsView: View {
                     .foregroundStyle(.secondary).padding(16)
                 Spacer()
             } else {
-                List(selection: Binding<UUID?>(
+                List(selection: Binding<ProtectedCredentialKey?>(
                     get: { store.selectedHost?.id },
-                    set: { if let id = $0 { store.select(hostID: id) } else { store.deselect() } }
+                    set: { if let id = $0 { store.select(id) } else { store.deselect() } }
                 )) {
                     ForEach(store.visibleHosts) { host in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(host.displayName).fontWeight(.medium).lineLimit(1)
-                            Text(host.addressDescription).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text(host.authenticationMethod.title).font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 9) {
+                            protocolIcon(host)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(host.displayName).fontWeight(.medium).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(host.id.label).font(.caption.bold()).fixedSize()
+                                }
+                                Text(host.addressDescription).font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1).truncationMode(.middle)
+                                Text(host.authenticationMethod.title).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 5)
                         .tag(host.id)
@@ -112,13 +126,29 @@ struct ProtectedCredentialsView: View {
         .background(AppVisualTheme.raisedSurface)
     }
 
+    @ViewBuilder private func protocolIcon(_ host: ProtectedCredentialRow) -> some View {
+        switch host.id {
+        case .ssh:
+            HostPlatformBadge(platform: host.platform, size: 30, isSelected: store.selectedHost?.id == host.id)
+                .accessibilityHidden(true)
+        case .rdp:
+            Image(systemName: "desktopcomputer").font(.title3)
+                .frame(width: 30, height: 30)
+                .background(.quaternary, in: .rect(cornerRadius: 7))
+                .accessibilityHidden(true)
+        }
+    }
+
     @ViewBuilder private var detail: some View {
         if let host = store.selectedHost {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Text(host.displayName).font(.title3.bold()).textSelection(.enabled)
+                    HStack {
+                        Text(host.displayName).font(.title3.bold()).textSelection(.enabled)
+                        Text(host.id.label).font(.caption.bold()).foregroundStyle(.secondary).fixedSize()
+                    }
                     Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 16) {
-                        metadataRow("位址", value: "\(host.hostname):\(host.port)", field: .address)
+                        metadataRow("位址", value: host.endpoint, field: .address)
                         metadataRow("帳號", value: host.username.isEmpty ? "未指定" : host.username,
                                     field: host.username.isEmpty ? nil : .account)
                         GridRow { Text("驗證方式").foregroundStyle(.secondary); Text(host.authenticationMethod.title) }

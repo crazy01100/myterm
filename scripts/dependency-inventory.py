@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """Read the source dependency inventory without reading local cloud/signing data."""
+import importlib.util
 import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def rdp_module():
+    spec=importlib.util.spec_from_file_location('rdp',Path(__file__).with_name('security-rdp.py'))
+    component=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(component)
+    return component
 
 def inventory(root=ROOT, require_binary=True):
     lock = json.loads((root/'Package.resolved').read_text())
@@ -29,6 +37,8 @@ def inventory(root=ROOT, require_binary=True):
     else:
         version = recorded["version"]
     result.append({'ecosystem': 'native', 'name': 'https://github.com/jedisct1/libsodium', 'version': version})
+    native=rdp_module()
+    result.extend(native.inventory(native.source(root)[0]))
     return sorted(result, key=lambda x: x['name'])
 
 if __name__ == '__main__':

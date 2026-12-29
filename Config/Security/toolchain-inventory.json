@@ -174,10 +174,13 @@
         "Package.swift",
         "Package.resolved",
         "Vendor/SwiftTerm/UPSTREAM.md",
-        "Config/Security/native-components.json"
+        "Config/Security/native-components.json",
+        "Native/RDP/manifest.json",
+        "Config/Security/rdp-sources.json"
       ],
       "advisorySources": [
-        "GitHub repository advisories"
+        "GitHub repository advisories",
+        "Native RDP sources and advisories"
       ]
     },
     {

@@ -24,13 +24,33 @@ Google sign-in is isolated by build channel too. Dev/Update Lab must not query o
 ## Development requirements
 
 - Apple Silicon Mac (arm64)
-- macOS 26 or later
-- Xcode 26 or compatible Command Line Tools
+- macOS 27 or later
+- Xcode 27 or compatible Command Line Tools
 - The project's pinned Swift Package dependencies
+
+### Native RDP build
+
+`scripts/security-app-licenses.py` includes main app licenses before signing. `Config/Security/app-licenses.json` pins original notices and the corresponding dependency lock files. Review upstream terms, credits and content changes before updating the inventory and policy evidence. Use `verify-app.sh`, `package-app.sh` and signed asset verification to check the bundle, extracted copy and authenticated ZIP respectively. Tests cover both desktop configurations and historical 1.x signature compatibility.
+
+Use an Apple Silicon Mac running macOS 27 or later with the macOS 27 SDK. The SwiftUI macro fallback can select SDK 26.5 for Swift. The minimum OS remains 27.0 for both executables. Save Dev work and quit the installed app before using the Dev script, even for a build without launch. Prepare the project Python and Swift dependencies first.
+
+```sh
+./scripts/project-python.sh -I -B scripts/security-rdp.py check
+./scripts/project-python.sh -I -B Native/RDP/build.py fetch
+./scripts/project-python.sh -I -B Native/RDP/build.py verify
+MYTERM_DEV_LOCAL_ONLY=1 MYTERM_NATIVE_RDP=1 ./scripts/run-dev-app.sh --build-only \
+  --version 2.0.0-dev.1 --build "$(date '+%Y%m%d%H%M%S')"
+```
+
+`fetch` retrieves six pinned archives into `.build/rdp-release/cache`. Keep this cache private for offline builds. On another checkout, place the six original files there and run `verify` again. The isolated desktop compilation uses these inputs without network access. SwiftPM and the security checks have separate prerequisites. To rebuild the desktop alone, replace `verify` with a fresh name such as `local-check`. Each build uses an empty directory.
+
+The default source build retains Windows App. `prepare-release-build.sh` enables the native component for the standard signed candidate. Update Lab stays separate. Validate the build number, arm64, OS floor, packaged libraries, notices, sandbox profile, signatures and embedded digest before and after extraction. If a check fails, stop delivery. Changes to the native lock or patches require a source review, new builds, and [security verification](SECURITY_MAINTENANCE.en.md).
+
+When updating FreeRDP, compare the tag, archive and WinPR source, inspect each patch against its original and new contents, and preserve the upstream fixes. Update the version in the helper packaging and `RDPDesktopProcess.swift` together. Verify two clean offline builds with the same toolchain before reviewing the native prerequisite evidence. A local build receipt cannot authorize a release. See [native applicability](SECURITY_MAINTENANCE.en.md#applicability-of-native-components).
 
 ### Swift build tools
 
-[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) uses Swift Build by default. App builds and isolated tests share `scripts/swift-build-common.sh`. It checks SwiftUI `@State` in Swift 5 language mode targeting arm64 macOS 26.0. Only when no SDK is specified and the default 27.2 SDK lacks `SwiftUIMacros` will it try an installed macOS 26.5 SDK. An incompatible explicit SDK, any other probe error or a failed build stops the process. Set `SDKROOT` or `DEVELOPER_DIR` for one command if needed. Compatible Command Line Tools and an SDK suffice for this build path.
+[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) uses Swift Build by default. App builds and isolated tests share `scripts/swift-build-common.sh`. It checks SwiftUI `@State` in Swift 5 language mode targeting arm64 macOS 27.0. Only when no SDK is specified and the default 27.2 SDK lacks `SwiftUIMacros` will it try an installed macOS 26.5 SDK. An incompatible explicit SDK, any other probe error or a failed build stops the process. Set `SDKROOT` or `DEVELOPER_DIR` for one command if needed. Compatible Command Line Tools and an SDK suffice for this build path.
 
 The scripts build and query `--show-bin-path` with identical SDK, architecture, configuration, dependency lock and scratch arguments. Release packaging reads only the returned directory under `.build-app`. Debug tests link modules and objects from the current layout. Neither searches older caches. Ambiguous paths, outputs outside the scratch directory and mismatched resources stop the build. SwiftTerm copies `Shaders.metal` unchanged for runtime compilation on devices using Metal. This path requires no offline Metal compiler.
 
@@ -76,9 +96,19 @@ Keep new screens focused on essential labels, controls, data and current status.
 
 ## Host editor and RDP development checks
 
+Use `zsh scripts/run-rdp-profile-tests.sh` and `zsh scripts/run-sync-reliability-tests.sh` to check local startup and session recovery. Cover the first online restore after upgrade, offline restarts, switching accounts, revocation, password and history isolation, and encrypted reconciliation after reconnecting. In Dev, allow the account to restore once, then reopen the app and check Hosts and Quick Actions. These checks require no production desktop connection.
+
+Run `scripts/run-rdp-profile-tests.sh` and `scripts/run-sync-reliability-tests.sh` to check initial merge, account switching and scheduling. On two Macs using the same test account, add an RDP host without a remote username. Keep the editing app active and verify RDP and coordinator completion in the same `localChange` round. Bring the receiving app to the foreground, verify the change and test the reverse direction. Leave any unmerged local hosts untouched and verify that they stay local while successful sync times advance.
+
 The isolated suite includes `SelfTests/HostEditorTests.swift` and `SelfTests/QuickActionTests.swift`. In Dev, switch between SSH and RDP. Check the window and shared field positions, separate default and custom ports, usernames, clearing of unsaved passwords and fixed protocols for saved cards. Searching for Windows should return an RDP card only if a searchable field contains that word.
 
-Use an isolated Dev build. Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration. RDP uses Microsoft Windows App on macOS regardless of the application filename. Run scripts/run-rdp-handoff-tests.sh and scripts/run-rdp-profile-tests.sh with synthetic data. Add --inspect-client to the former to check Microsoft signing and document support in a logged-in desktop session without opening a connection. Both offline suites run in the isolated regression workflow.
+Use an isolated Dev build. Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configuration. External RDP uses Microsoft Windows App on macOS regardless of the application filename. Run scripts/run-rdp-handoff-tests.sh and scripts/run-rdp-profile-tests.sh with synthetic data. Add --inspect-client to the former to check Microsoft signing and document support in a logged-in desktop session without opening a connection. Both offline suites run in the isolated regression workflow.
+
+For Dev builds with the native component, verify the desktop title, window order, zero password reads on certificate rejection, native fields, direct login and cancellation. Use an isolated test vault for restart, account and target changes, rejection and removal. Verify that the Windows App handoff contains no password. The build checks the local component package and digest only when native desktop support is selected.
+
+Use synthetic certificates in both appearances to check the lock and app badge, destination, initial collapsed state, expansion and collapse, full fingerprint, local dates and change warning. Test Cancel, Escape, Return, closing the window and Continue Once. Verify the helper signature and pinned manifest after rebuilding.
+
+The native history cases in SelfTests/RDPLogSyncTests.swift run through scripts/run-rdp-profile-tests.sh. Test offline merges, older records, target changes, origins and status. Follow Firebase Setup to run --emulator for immutable ciphertext and ordering in both directions. If the local emulator omits HTTP Date, first verify that normal sync rejects the response, then test transport with a loopback-only fixture clock. Check device names, failed attempts, normal and interrupted logins, ordering, ⌘K, search and focus on two Macs.
 
 Use only a designated test server for interactive sign-in. Check creation, editing, groups, Quick Actions, opening and cancelling, username transfer, restart, deletion, protected credentials and existing SSH and SFTP behavior. Follow [Firebase setup](FIREBASE_SETUP.en.md) to test two encrypted local clients. Keep server identifiers, credentials and private screenshots out of issue reports.
 
@@ -216,9 +246,9 @@ Run `zsh scripts/run-ssh-pq-tests.sh` for standalone post-quantum policy/local-c
 
 ### Protected credentials validation
 
-`zsh scripts/run-protected-credentials-tests.sh` checks page authorization deadlines, cancellation and late callbacks, host identity changes, and clipboard ownership. It uses synthetic data and a private named pasteboard; it does not read the user's general clipboard or Keychain, request system authentication, access the network, launch the App, or run other test suites. The execution environment must permit AppKit access to the test pasteboard. This entry is included in core regression; the full suite still requires authorization for the current task.
+`zsh scripts/run-protected-credentials-tests.sh` checks page authorization deadlines, cancellation and late callbacks, host identity changes, and clipboard ownership. An in-memory RDP test vault covers duplicate names and UUIDs across SSH and RDP, partition changes, conflicts, password rotation and changes during reads. The suite uses synthetic data and a private named pasteboard. It does not read the user's general clipboard or Keychain, request system authentication, access the network, launch the App, or run other test suites. The execution environment must permit AppKit access to the test pasteboard. This entry is included in core regression; the full suite still requires authorization for the current task.
 
-The page integrates HostStore and the existing KeychainStore. Its reader cancels queued work and uses synchronous change generations to reject stale replies. Targeted regression includes metadata search, live identity checks and background notification interleavings. Automated checks use synthetic data; agents must not collect real passwords or inspect the user's clipboard as proof of success. System authentication, screen lock/sleep, actual passwords, two-Mac sync and shared toolbar interactions require user acceptance in isolated Dev.
+The page integrates HostStore, KeychainStore and RDPProfileStore. Check protocol labels, search, masking, copying, navigation lock and expiry for both SSH and RDP. Its reader cancels queued work and uses synchronous change generations to reject stale replies. Targeted regression includes metadata search, live identity checks and background notification interleavings. Automated checks use synthetic data; agents must not collect real passwords or inspect the user's clipboard as proof of success. System authentication, screen lock/sleep, actual passwords, two-Mac sync and shared toolbar interactions require user acceptance in isolated Dev.
 
 System authentication temporarily takes foreground focus, so a resign notification alone must not cancel an outstanding request. The page separately checks the activated application, exact system authentication-agent identity and path, other windows, and system interruptions. A successful reply may wait up to two seconds for the original window to regain focus; it grants no credential access while waiting. Unknown transitions and expiry leave the page locked; focus loss is not universally ignored during authentication.
 
@@ -231,6 +261,7 @@ GitHub's default homepage is the Traditional Chinese [README.md](README.md); the
 | Document | Traditional Chinese | English |
 |---|---|---|
 | Project introduction | [README.md](README.md) | [README.en.md](README.en.md) |
+| Third-party licenses and redistribution notices | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | [THIRD_PARTY_NOTICES.en.md](THIRD_PARTY_NOTICES.en.md) |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) | [ARCHITECTURE.en.md](ARCHITECTURE.en.md) |
 | Development and releases | [DEVELOPMENT.md](DEVELOPMENT.md) | [DEVELOPMENT.en.md](DEVELOPMENT.en.md) |
 | Security design | [SECURITY.md](SECURITY.md) | [SECURITY.en.md](SECURITY.en.md) |
@@ -247,6 +278,8 @@ The original Chinese UpdateLab file is a historical fixture used by the local up
 Before development, present a plan and acceptance cases for maintainer approval. At the end of the plan, review the Chinese and English files for README, ARCHITECTURE, DEVELOPMENT, SECURITY, FIREBASE_SETUP, TERMIUS_MIGRATION, the update site, and UpdateLab individually, adding LICENSE and asset notices when affected. Record whether each needs an update, why, and what was done. Close the plan only after necessary changes and content/link/language-switch checks are complete; unaffected files may explicitly be marked as requiring no update. Development attribution and image labels must also agree across languages.
 
 MyTerm's original code and documentation use the root [MIT LICENSE](LICENSE). Third-party components and assets retain their own LICENSE/NOTICE files; do not overwrite them when updating project license information.
+
+When upgrading dependencies, refresh the original texts in [Licenses](Licenses/) from the pinned commit or verified upstream archive. Check copyright holders, license choices and additional notices, then update both language versions of the [third-party licenses and redistribution notices](THIRD_PARTY_NOTICES.en.md). Keep public copies for native RDP in [Licenses/RDP](Licenses/RDP/) and the per-file change list in [MyTerm-Changes.txt](Native/RDP/MyTerm-Changes.txt). Before redistribution, check the components and credits in the final ZIP separately.
 
 README brand assets live in `Resources/Readme/`; [NOTICE.md](Resources/Readme/NOTICE.md) records their sources and terms. The OpenAI logo identifies development tools only, using the original black/white versions selected for the color scheme. Do not crop, recolor, or incorporate it into MyTerm's own logo. It is not covered by the project's MIT License. Check both READMEs' presentation and notices when editing the header.
 

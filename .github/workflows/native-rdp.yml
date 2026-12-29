@@ -1,0 +1,39 @@
+name: Native desktop build verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Native/RDP/**'
+      - 'Config/Security/rdp-sources.json'
+      - 'scripts/security-rdp.py'
+      - 'scripts/swift-build-common.sh'
+      - 'scripts/build-app.sh'
+      - 'scripts/verify-app.sh'
+      - 'Sources/MySSHClient/Services/RDPDesktop*.swift'
+      - '.github/workflows/native-rdp.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Check build prerequisites and locked inputs
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27
+          ./scripts/project-python.sh -I -B scripts/security-rdp.py check
+          ./scripts/project-python.sh -I -B Native/RDP/build.py fetch
+      - name: Build and verify isolated development app without launch or cloud configuration
+        env:
+          MYTERM_NATIVE_RDP: '1'
+          MYTERM_DEV_LOCAL_ONLY: '1'
+        run: |
+          ./scripts/run-dev-app.sh --build-only --version 2.0.0-ci.1 --build "$GITHUB_RUN_ID"

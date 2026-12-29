@@ -9,6 +9,11 @@ cd "$project_dir"
 mkdir -p .build/credentials-module-cache
 swiftc -swift-version 5 -parse-as-library -module-cache-path .build/credentials-module-cache \
     Sources/MySSHClient/Models/HostProfile.swift \
+    Sources/MySSHClient/Models/RDPConnectionRequest.swift \
+    Sources/MySSHClient/Models/RDPProfile.swift \
+    Sources/MySSHClient/Services/AppPaths.swift \
+    Sources/MySSHClient/Services/RDPPasswordVault.swift \
+    Sources/MySSHClient/Services/RDPProfileStore.swift \
     Sources/MySSHClient/Models/ProtectedCredentialsPolicy.swift \
     Sources/MySSHClient/Services/LocalUserAuthentication.swift \
     Sources/MySSHClient/Services/ProtectedCredentialReader.swift \

@@ -8,6 +8,7 @@ enum SyncRecordType: String, Codable, CaseIterable, Sendable {
     case rdpProfile
     case commandSnippet
     case connectionAudit
+    case rdpConnectionAudit
     case vaultKeyEnvelope
 }
 

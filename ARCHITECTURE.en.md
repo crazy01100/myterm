@@ -57,9 +57,9 @@ See [Firebase setup](FIREBASE_SETUP.en.md) for configuration boundaries between 
 
 ### Protected credentials
 
-`ContentView` provides a fixed Credentials entry before Hosts with its own content selection; it does not participate in terminal-tab reordering. `ProtectedCredentialsView` switches between the locked screen and metadata-only host search/details according to actual visibility. `ProtectedCredentialsPolicy` keeps page-local monotonic deadlines and authentication generations, while `LocalUserAuthentication` wraps a fresh LAContext. `ProtectedCredentialsWindowObserver` distinguishes the system authentication agent's focus handoff from actual app/window changes, screen lock and sleep. A successful reply and usable authorization are separate states; stale or expired replies cannot unlock the page.
+`ContentView` provides a fixed Credentials entry before Hosts with its own content selection; it does not participate in terminal-tab reordering. `ProtectedCredentialsView` switches between the locked screen and metadata-only host search/details according to actual visibility. Each `ProtectedCredentialRow` uses a protocol and host UUID. It contains only metadata from `HostStore` and the active `RDPProfileStore` partition, excluding deleted and conflicting desktops. `ProtectedCredentialsPolicy` keeps page-local monotonic deadlines and authentication generations, while `LocalUserAuthentication` wraps a fresh LAContext. `ProtectedCredentialsWindowObserver` distinguishes the system authentication agent's focus handoff from actual app/window changes, screen lock and sleep. A successful reply and usable authorization are separate states; stale or expired replies cannot unlock the page.
 
-`ProtectedCredentialsLiveSource` supplies the current host and `KeychainStore.passwordData(for:)`. `ProtectedCredentialReadRequest` reads in the background, cancelling queued work and discarding cancelled results without forcibly interrupting system Keychain calls. `CredentialChangeTracker` synchronously updates non-secret generations on the password notification's posting thread. `ProtectedCredentialsStore` rechecks current host identity, password generation, selection and page authorization before access and on completion. Main-thread notifications separately remove old displayed values. Search never reads passwords; display/copy data is not added to inventory, sync or diagnostics.
+`ProtectedCredentialsLiveSource` binds both host sources. SSH uses `KeychainStore.passwordData(for:)`. For RDP, `RDPProfileStore.savedPasswordReader` validates the card on the main thread and prepares a read-only background vault lookup that returns only the matching password. After a partition switch or commit, the page and clipboard independently check the partition, generation, card, target, account and password revision. `ProtectedCredentialReadRequest` reads in the background, cancelling queued work and discarding cancelled results without forcibly interrupting system Keychain calls. `CredentialChangeTracker` synchronously updates non-secret generations on the password notification's posting thread. `ProtectedCredentialsStore` rechecks current host identity, password generation, selection and page authorization before access and on completion. Main-thread notifications separately remove old displayed values. Search never reads passwords; display/copy data is not added to inventory, sync or diagnostics.
 
 The app-lifetime `SensitiveClipboardStore` uses `currentHostOnly`, an opaque owner marker and the pasteboard change count, retaining no extra password in its cleanup receipt. Expiry cleanup and host/password-change observation outlive the page. This feature does not change the vault schema, root-key ACL/cache, sync format or SSH/SFTP automatic login. See [Security design](SECURITY.en.md#protected-credentials-page) for the boundary and limitations.
 
@@ -174,15 +174,33 @@ Firestore stores no plaintext host or Logs contents, source-device names, sync p
 
 Host/group deletions propagate as AES-256-GCM-authenticated tombstones containing a revision and device identity. Applying a remote deletion first creates a local recovery backup.
 
-Logs use separate immutable documents at `users/<UID>/connectionLogs/<record UUID>`, not host metadata snapshots or tombstones. Each sync obtains server time from the Firestore HTTP response, excludes local records older than 30 days, uploads missing final records, and cleans up expired ciphertext. Offline devices cannot revive expired records when reconnecting. There is no individual-delete or clear-all UI; cloud deletion permission supports only this fixed retention cleanup.
+SSH Logs use separate immutable documents at `users/<UID>/connectionLogs/<record UUID>`, not host metadata snapshots or tombstones. Each sync obtains server time from the Firestore HTTP response, excludes local records older than 30 days, uploads missing final records, and cleans up expired ciphertext. Offline devices cannot revive expired records when reconnecting. There is no individual-delete or clear-all UI; cloud deletion permission supports only this fixed retention cleanup.
+
+Builds with native desktop support add RDPLogSync for finalized events in the active account partition. The rdpConnectionLogs collection has a distinct rdpConnectionAudit type. It shares FirestoreConnectionAuditBackend and vault encryption, binding each record to the project, account, type and event UUID. Records are immutable. A repeated ID requires identical decrypted content. RDPDesktopHistoryStore must finish private persistence before success. The shared Logs timestamp requires SSH and native desktop history to complete in the same account and round. The overall status also includes the other workers.
+
+ConnectionLogSource snapshots the initiating device name, identifier and type. Native RDP records include a card label, timestamps, state, reason code and target comparison value. Changing the endpoint or remote account rotates the target generation. Only the latest confirmed login matching both card and target advances local ordering. Profiles and history can arrive in either order. No separate ranking index is uploaded. Expiration preserves existing local marks. A new device reconstructs ordering from the retained history.
 
 ## RDP profiles and external desktops
 
-HostEditorView uses one form for new hosts. HostEditorDraft shares the name, address, group and notes while keeping protocol-specific ports, accounts and settings separate. Changing the destination, SSH username or authentication method, or switching away from SSH, clears the pending password. Saving uses only the selected store. Existing cards keep their protocol.
+`CloudSessionKeychainStore` saves the refresh token, RDP partition identifier and token digest together in the encrypted local vault and verifies the write. At startup `CloudAccountStore` checks the project and session against one vault snapshot. `RDPProfileStore` selects an existing partition and its history during initialization, before any Firestore download. The host file’s `lastScope` cannot authorize account selection.
+
+While session restoration is pending or temporarily offline, only local data is available. Online authentication still governs `signedInAccount`, data sync and server access to the sync service. Restoring the same account preserves selections and pending operations. Sign-out, account changes or known invalidation revoke access to the old partition. Stale requests cannot restore it.
+
+UnifiedSyncSetupStore presents the Google account, SSH hosts and eligible local RDP profiles in one setup sheet. After vault, SSH and password verification it rechecks the login session, project, UID, RDP partition generation and reviewed profiles. RDPProfileStore commits approved profiles to the account partition in one local write before sync is enabled. The same checks apply when adopting cloud SSH data. The regular sync scheduler performs the initial RDP upload and readback. Unassigned profiles stay local. Only the current account's pending changes, conflicts or failures affect the RDP sync result.
+
+HostEditorView uses one form for new hosts. HostEditorDraft shares the name, address, group and notes while keeping protocol-specific ports, accounts and settings separate. Changing the destination, username, authentication method or protocol, clears the pending password. Saving uses only the selected store. Existing cards keep their protocol.
 
 The host library shares groups and search, with identities scoped by protocol and UUID. SSH retains platform detection. The library and Quick Actions use a generic desktop icon for RDP and never infer the remote operating system from the client name. RDPProfileStore privately stores non-secret settings, baselines, conflicts and group-removal intent in `Remote Desktops/profiles.json` within the channel. Deleting a card leaves SSH passwords and external sessions alone. The independent `users/{uid}/rdpProfiles/{uuid}` collection uses the existing vault key and authenticated context bound to project, owner, record type and revision. Creation requires absence, and updates require an exact updateTime. Writes are read back and checked. Conflicts retain both versions. Deleted IDs cannot be revived.
 
 RDPConnectionFlow rechecks the card and account generation before opening. WindowsAppLauncher verifies Microsoft code signing and passes a temporary file to the selected client. Windows App manages credentials, session state, certificate prompts and input. A handoff does not prove authentication or change SSH ordering.
+
+`Native/RDP` pins the source archives, changes and build recipes. The separate desktop helper contains five dynamic libraries. OpenSSL and FreeType are linked statically. The main executable binds `Desktop.json` in its signed `__TEXT,__rdp_seal` section. Before sending a request the process checks the helper signature, files, guest profile and launched process. A missing or altered component stops the request. Windows App remains an explicit choice.
+
+In builds with native desktop support, RDPDesktopSessions associates each connection with a window and card. The desktop component queries display bounds directly and uses the launch-time name or address as its title. Only after accepting the TLS peer does it request credentials once over a private local channel. The parent rechecks the process, destination and card revision, then obtains the matching password from the vault or presents the RDPDesktopLogin sheet. Events, arguments and temporary files carry no password.
+
+When FreeRDP asks for a certificate decision, the desktop helper copies the presentation fields and posts a ticket to its main event loop for an AppKit panel. Expanding or collapsing details leaves the decision pending. Only Continue Once grants temporary acceptance. Cancellation and unexpected exits do not grant trust.
+
+RDPLocalPasswordVault connects RDPPasswordVault to LocalSecretVaultStore. Each password is bound to the account partition, card, destination, username and a random revision. The store writes and verifies new credentials before publishing references, then prunes retired versions. RDPSync authenticates the card and optional password together. Password changes participate in conflict resolution. Peer fingerprints and rejection state stay on each device.
 
 ## SSH password flow
 
@@ -193,6 +211,8 @@ RDPConnectionFlow rechecks the card and account generation before opening. Windo
 - Later `sudo` / `su` prompts are separate from SSH login callbacks. MyTerm permits only manual one-click filling at recognized prompts.
 
 ## Updates and releases
+
+At build time, `security-app-licenses.py` checks sources and dependency pins against the [license inventory](Config/Security/app-licenses.json) and installs licenses before the main app is signed. The native desktop retains its own signature and notices. Verification compares the texts in the app and the extracted copy. Starting with major version 2, `verify-signed-release.py` also checks them directly in the authenticated ZIP. The monitor keeps unpublished references separate from delivery decisions. See [native component applicability](SECURITY_MAINTENANCE.en.md#applicability-of-native-components).
 
 ```text
 Development Mac
@@ -234,7 +254,7 @@ Development Mac
 
 ## Current limitations
 
-- Supports only macOS 26 and Apple Silicon arm64.
+- Requires Apple Silicon arm64 and macOS 27 or later.
 - Private keys, their paths, and `known_hosts` do not sync between devices.
 - `sudo` / `su` require a button or shortcut; passwords are not submitted automatically.
 - Logs record only interactive SSH metadata for connections created from the host library or temporary Quick Actions. They exclude local Terminal, SFTP, Serial, commands, and terminal output, and cannot backfill history from before the feature was enabled. Only finalized records sync; other devices' active connection status and timers are not shown.

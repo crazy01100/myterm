@@ -1,0 +1,28 @@
+Private MyTerm SDL3 client changes to FreeRDP 3.35.1 (2026-12-29).
+Upstream copyright and licenses retained.
+client/SDL/SDL3/Context.hpp [added] per-connection counters and lifecycle
+client/SDL/SDL3/Display.hpp [added] backend and layout state
+client/SDL/SDL3/Drawing.hpp [added] viewport and draw mapping
+client/SDL/SDL3/Hotspot.hpp [added] scaled cursor hotspot
+client/SDL/SDL3/Observer.hpp [added] validated local preamble, single TCP, consent and event lifecycle
+client/SDL/SDL3/Viewport.hpp [added] fixed resolution and scale
+client/SDL/SDL3/dialogs/CMakeLists.txt [modified] link system AppKit for the private macOS prompt
+client/SDL/SDL3/dialogs/CertificatePanel.hpp [added] bounded certificate presentation fields owned by this attempt
+client/SDL/SDL3/dialogs/CertificatePanel.mm [added] localized macOS certificate disclosure and explicit single-use decisions
+client/SDL/SDL3/dialogs/myterm_account.hpp [added] dialog-only editable account hint, never used for initial negotiation
+client/SDL/SDL3/dialogs/myterm_login.hpp [added] one-shot result with cancellation and stale event handling
+client/SDL/SDL3/dialogs/myterm_secret.hpp [added] clear owned allocations before release
+client/SDL/SDL3/dialogs/sdl_dialogs.cpp [modified] certificate snapshot, single-use review on the main thread, temporary trust and one-shot native credentials over a private socket
+client/SDL/SDL3/dialogs/sdl_dialogs.hpp [modified] per-session callback interface
+client/SDL/SDL3/dialogs/sdl_input_widget_pair.cpp [modified] mask without copying, erase on deletion
+client/SDL/SDL3/dialogs/sdl_input_widget_pair.hpp [modified] move-only secret field
+client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.cpp [modified] release paste, cancel without collecting, move on success
+client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.hpp [modified] distinct auth and demo APIs
+client/SDL/SDL3/sdl_context.cpp [modified] parent progress, desktop state and renderer
+client/SDL/SDL3/sdl_context.hpp [modified] own exactly one auth exchange and account hint per context
+client/SDL/SDL3/sdl_freerdp.cpp [modified] take only live login and certificate tickets
+client/SDL/SDL3/sdl_input.cpp [modified] keyboard shortcuts and pointer mapping
+client/SDL/SDL3/sdl_pointer.cpp [modified] cursor positioning
+client/SDL/SDL3/sdl_utils.cpp [modified] post scalar tickets without borrowed login or certificate pointers
+client/SDL/SDL3/sdl_utils.hpp [modified] remove pointer payload
+client/SDL/SDL3/sdl_window.cpp [modified] display bounds without a temporary fullscreen Space, size and focus

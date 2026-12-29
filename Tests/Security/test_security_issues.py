@@ -219,7 +219,8 @@ class IssueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'report.json'
             for has_risk in [False,True]:
-                r=report(has_risk)
+                from rdp_fixture import with_rdp
+                r=with_rdp(report(has_risk))
                 with patch.object(a,'run',return_value=r),patch('sys.argv',['audit','--monitor','--output',str(path)]):self.assertEqual(a.main(),0)
             r=report(False);r.update(errors=['offline'],scanStatus='failed')
             with patch.object(a,'run',return_value=r),patch('sys.argv',['audit','--monitor','--output',str(path)]):self.assertEqual(a.main(),1)

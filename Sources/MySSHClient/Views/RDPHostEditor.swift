@@ -2,13 +2,43 @@ import SwiftUI
 
 struct RDPHostOptions: View {
     @Binding var display: RDPConnectionRequest.Display
+    #if MYTERM_RDP_P4
+    @AppStorage(RDPDesktopPreferences.native) private var useMyTerm = false
+    #endif
+
+    static var usesSettings: Bool {
+        #if MYTERM_RDP_P4
+        RDPDesktopEngine.supported
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         Section("遠端桌面") {
-            Picker("顯示方式", selection: $display) {
-                ForEach(RDPConnectionRequest.Display.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            #if MYTERM_RDP_P4
+            if Self.usesSettings {
+                LabeledContent("預設開啟方式", value: useMyTerm ? "MyTerm" : "Windows App")
+            } else {
+                windowsOptions
             }
-            Label("請在 Windows App 輸入密碼。MyTerm 不會讀取或儲存 RDP 密碼。", systemImage: "lock")
+            #else
+            windowsOptions
+            #endif
+        }
+    }
+
+    @ViewBuilder private var windowsOptions: some View {
+        RDPDisplayPicker(display: $display)
+        Label("請在 Windows App 輸入密碼。", systemImage: "lock")
+    }
+}
+
+struct RDPDisplayPicker: View {
+    @Binding var display: RDPConnectionRequest.Display
+    var body: some View {
+        Picker("顯示方式", selection: $display) {
+            ForEach(RDPConnectionRequest.Display.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
     }
 }
@@ -34,7 +64,7 @@ struct RDPReviewView: View {
                         ForEach(store.unbound) { item in
                             summary(item)
                         }
-                        Text("這些設定尚未上傳。確認後會移入目前帳號，並透過現有加密同步傳送至其他 Mac。")
+                        Text("確認後，主機與已儲存的密碼會移入目前帳號並加密同步。")
                             .foregroundStyle(.secondary)
                         Button("移入目前帳號…") { adopting = store.unbound }
                             .disabled(!store.syncEnabled || cloud.state.signedInAccount == nil)
@@ -44,6 +74,9 @@ struct RDPReviewView: View {
                     Section("兩台 Mac 都有變更") {
                         LabeledContent("本機") { summary(item.value) }
                         LabeledContent("雲端") { summary(item.baseline) }
+                        if item.passwordID != item.baselinePasswordID {
+                            Text("兩端儲存的密碼有變更。")
+                        }
                         HStack {
                             Button(item.baseline == nil ? "本機另存新主機" : "採用本機") { resolve(item, .local) }
                             Button("採用雲端") { resolve(item, .remote) }

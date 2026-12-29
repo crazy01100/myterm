@@ -420,6 +420,8 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.save()['action'],'unchanged')
         self.assertIn('CVE-2026-107496',self.api.issues[0]['body'])
     def test_missing_candidate_digest_rejects_complete_receipt(self):
+        from rdp_fixture import with_rdp
+        with_rdp(self.r)
         env={'GITHUB_ACTIONS':'true','GITHUB_REPOSITORY':'crazy01100/myterm',
              'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_SHA':'b'*40,
              'GITHUB_RUN_ID':'1','GITHUB_RUN_ATTEMPT':'1','SCAN_OUTCOME':'success',

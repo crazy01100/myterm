@@ -24,13 +24,33 @@ Google 登入也必須按建置通道隔離。Dev／Update Lab 不得查詢或�
 ## 開發需求
 
 - Apple Silicon Mac（arm64）
-- macOS 26 或更新版本
-- Xcode 26 或相容的 Command Line Tools
+- macOS 27 或更新版本
+- Xcode 27 或相容的 Command Line Tools
 - 專案鎖定的 Swift Package 相依套件
+
+### 原生 RDP 建置
+
+`scripts/security-app-licenses.py` 在簽章前加入主程式的授權檔。`Config/Security/app-licenses.json` 固定原文摘要及對應的套件鎖檔。升版時先核對上游授權、署名與內容差異，再同步清單及政策證據。使用 `verify-app.sh`、`package-app.sh` 和簽署資產驗證流程分別檢查 App、解壓副本及已驗簽的 ZIP。測試涵蓋兩種桌面建置與 1.x 歷史簽章相容性。
+
+使用 Apple Silicon、macOS 27 或更新版本及 macOS 27 SDK。SwiftUI 巨集有需要時，Swift 部分可改用 SDK 26.5，兩個執行檔的最低系統仍為 27.0。請先備妥專案 Python 及 Swift 相依，儲存 Dev 工作並退出正式 App。即使只建置不啟動，Dev 腳本也會先關閉原有 Dev。
+
+```sh
+./scripts/project-python.sh -I -B scripts/security-rdp.py check
+./scripts/project-python.sh -I -B Native/RDP/build.py fetch
+./scripts/project-python.sh -I -B Native/RDP/build.py verify
+MYTERM_DEV_LOCAL_ONLY=1 MYTERM_NATIVE_RDP=1 ./scripts/run-dev-app.sh --build-only \
+  --version 2.0.0-dev.1 --build "$(date '+%Y%m%d%H%M%S')"
+```
+
+`fetch` 將六份固定的上游封存檔存入 `.build/rdp-release/cache`。離線重建時可私下保存這六份原檔，在新目錄放到相同位置後重新執行 `verify`。桌面元件在斷網環境編譯。SwiftPM 與安全檢查另有準備條件。如只想重建桌面元件，可將 `verify` 換成未用過的目錄名稱，例如 `local-check`。每次使用空目錄。
+
+一般原始碼建置保留 Windows App。標準簽章候選由 `prepare-release-build.sh` 啟用原生元件，Update Lab 維持隔離。封裝前與解壓後核對 Build、arm64、最低系統、函式庫、授權聲明、隔離設定、簽章與主程式內的摘要。核對失敗時停止交付。變更來源鎖或補丁時，需重新審閱、重建並完成[安全驗證](SECURITY_MAINTENANCE.md)。
+
+升級 FreeRDP 時比對標籤、封存檔及 WinPR 來源，逐項核對補丁在兩版的原始內容，保留上游修正。封裝與 `RDPDesktopProcess.swift` 的元件版本須同步變更。先在同一工具鏈做兩次乾淨離線重建，才審閱功能判定證據。本機建置收據不授予發布權限。詳見[原生元件適用性](SECURITY_MAINTENANCE.md#原生元件適用性)。
 
 ### Swift 建置工具檢查
 
-[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) 預設使用 Swift Build。App 建置和隔離測試共用 `scripts/swift-build-common.sh`，以 Swift 5 語言模式和 arm64 macOS 26.0 目標檢查 SwiftUI 的 `@State`。只有未指定 SDK，且預設 SDK 27.2 缺少 `SwiftUIMacros` 時，才會嘗試本機已有的 macOS 26.5 SDK。明確指定的 SDK、其他探測錯誤或建置失敗都直接停止。可為單次命令設定 `SDKROOT` 或 `DEVELOPER_DIR`，無須全域切換。只裝相容的 Command Line Tools 和 SDK 即可完成這條建置路徑。
+[SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) 預設使用 Swift Build。App 建置和隔離測試共用 `scripts/swift-build-common.sh`，以 Swift 5 語言模式和 arm64 macOS 27.0 目標檢查 SwiftUI 的 `@State`。只有未指定 SDK，且預設 SDK 27.2 缺少 `SwiftUIMacros` 時，才會嘗試本機已有的 macOS 26.5 SDK。明確指定的 SDK、其他探測錯誤或建置失敗都直接停止。可為單次命令設定 `SDKROOT` 或 `DEVELOPER_DIR`，無須全域切換。只裝相容的 Command Line Tools 和 SDK 即可完成這條建置路徑。
 
 標準腳本以同一組 SDK、架構、組態、鎖檔及工作目錄參數建置並查詢 `--show-bin-path`。Release 從 `.build-app` 內的查詢結果封裝，Debug 測試依當次模組與物件檔布局連結，兩者都不搜尋舊快取。輸出不明確、越界或資源不符時停止。SwiftTerm 將 `Shaders.metal` 原樣複製，使用 Metal 時可由裝置在執行期編譯。這條路徑無須離線 Metal 編譯器。
 
@@ -76,9 +96,19 @@ Git 歷史清理會改變 commit／tag 的識別，並可能影響 PR 差異與�
 
 ## 主機表單與 RDP 開發驗證
 
+以 `zsh scripts/run-rdp-profile-tests.sh` 及 `zsh scripts/run-sync-reliability-tests.sh` 測試本機啟動與帳號還原。覆蓋舊版首次連網、離線重開、帳號切換、撤銷、密碼與歷史隔離，以及回線後的加密合併。用 Dev 驗收時先讓帳號成功還原一次，再重新開啟，核對主機和快速操作的清單。不需連線正式主機。
+
+執行 `scripts/run-rdp-profile-tests.sh` 及 `scripts/run-sync-reliability-tests.sh` 核對首次合併、帳號切換與同步排程。雙 Mac 以同一測試帳號驗收，建立不填遠端帳號的 RDP 主機，讓編輯端保持作用中，確認 `localChange` 同一輪的 RDP 和整輪完成。接收端回到前景核對後反向測試。若舊版留有未合併的本機主機，先保留，確認它們不會自行上傳或阻止成功時間更新。
+
 主機草稿及搜尋回歸分別見 `SelfTests/HostEditorTests.swift` 與 `SelfTests/QuickActionTests.swift`，已納入既有隔離測試。Dev 驗收時來回切換 SSH、RDP，核對視窗與共用欄位的位置、各自預設及自訂埠號、帳號、切換後的密碼清除與已存卡片的協定鎖定。搜尋 Windows 時，僅實際可搜尋欄位包含該字的 RDP 卡片應出現。
 
-日常本機驗證使用隔離 Dev。設定 MYTERM_DEV_LOCAL_ONLY=1 可省略雲端設定。RDP 連線使用 Microsoft Windows App 的 macOS 版本，不依賴其檔名。用合成資料執行 scripts/run-rdp-handoff-tests.sh 及 scripts/run-rdp-profile-tests.sh。前者加 --inspect-client 可在已登入的桌面核對 Microsoft 簽章與所支援的檔案格式，不開啟連線。兩組離線測試均納入完整隔離回歸。
+日常本機驗證使用隔離 Dev。設定 MYTERM_DEV_LOCAL_ONLY=1 可省略雲端設定。外部 RDP 連線使用 Microsoft Windows App 的 macOS 版本，不依賴其檔名。用合成資料執行 scripts/run-rdp-handoff-tests.sh 及 scripts/run-rdp-profile-tests.sh。前者加 --inspect-client 可在已登入的桌面核對 Microsoft 簽章與所支援的檔案格式，不開啟連線。兩組離線測試均納入完整隔離回歸。
+
+具備原生元件的 Dev 需另驗證桌面標題、開窗、憑證拒絕時零次取用、原生帳密欄位、直接登入與取消。用隔離的測試保管庫核對重開、換帳號、改目標、拒絕與移除。確認 Windows App 交接不含密碼。建置入口只在選用原生元件時核對本機封裝及摘要。
+
+以合成憑證在深淺色下驗證鎖頭與 App 圖示、實際目的地、初始收合、展開與收合、完整指紋、當地時間以及變更警告。測試取消、Esc、Return、關閉和僅此次繼續，並確認更新桌面元件後重新驗簽及核對固定摘要。
+
+原生 Logs 驗證使用 SelfTests/RDPLogSyncTests.swift。執行 scripts/run-rdp-profile-tests.sh 核對離線合併、舊資料、目標變更、來源與狀態。再依 Firebase 設定執行 --emulator，確認不可變密文及雙向排序。若本機模擬器缺少 HTTP Date，先驗證一般程式拒絕該次同步，再由限定本機測試的時鐘驗證傳輸。雙 Mac 實測需分別確認來源名稱、失敗不置頂、正常及中斷後同步、⌘K、搜尋和焦點。
 
 實際登入只在本人指定的測試主機進行。驗收新增、編輯、分類、快速操作、外部開啟與取消、帳號、重啟、刪除，以及登入資訊與 SSH／SFTP 的原有行為。另依 [Firebase 設定](FIREBASE_SETUP.md) 操作本機雙端加密同步驗證。檢查後不要把測試主機、帳密或私人截圖放入問題追蹤。
 
@@ -216,9 +246,9 @@ SFTP 排序／搜尋回歸可執行 `zsh scripts/run-sftp-list-tests.sh`，並�
 
 ### 登入資訊保護驗證
 
-`zsh scripts/run-protected-credentials-tests.sh` 只驗證本頁的授權期限、取消與晚到回覆、主機身分變更，以及剪貼簿所有權。使用合成資料與獨立命名剪貼簿，不讀取使用者的一般剪貼簿或 Keychain，不呼叫系統身分驗證、不連網、不啟動 App，也不執行其他測試套件；執行環境須允許 AppKit 存取測試剪貼簿。此入口已納入核心回歸，但完整回歸仍須依當次授權範圍執行。
+`zsh scripts/run-protected-credentials-tests.sh` 驗證本頁的授權期限、取消與晚到回覆、主機身分變更及剪貼簿所有權。另以記憶體內的 RDP 測試保管庫核對同名或相同 UUID 的 SSH 與 RDP 主機、分區切換、衝突、密碼輪替和讀取期間的狀態變更。使用合成資料與獨立命名剪貼簿，不讀取使用者的一般剪貼簿或 Keychain，不呼叫系統身分驗證、不連網、不啟動 App，也不執行其他測試套件；執行環境須允許 AppKit 存取測試剪貼簿。此入口已納入核心回歸，但完整回歸仍須依當次授權範圍執行。
 
-頁面整合 `HostStore` 與既有 `KeychainStore`，讀取器可取消排隊工作，並以同步變更世代拒絕過期回覆；限定回歸包含中繼資料搜尋、即時身分核對及背景通知交錯。自動驗證一律使用合成資料，不以代理擷取真實密碼或讀取使用者剪貼簿來證明成功；系統認證、鎖屏／睡眠、真正密碼與雙 Mac 同步，以及共享工具列回歸須在隔離 Dev 由使用者驗收。
+頁面整合 `HostStore`、`KeychainStore` 和 `RDPProfileStore`。核對 SSH 和 RDP 的協定標示、搜尋、遮罩、複製、離頁鎖定與到期清除。讀取器可取消排隊工作，並以同步變更世代拒絕過期回覆；限定回歸包含中繼資料搜尋、即時身分核對及背景通知交錯。自動驗證一律使用合成資料，不以代理擷取真實密碼或讀取使用者剪貼簿來證明成功；系統認證、鎖屏／睡眠、真正密碼與雙 Mac 同步，以及共享工具列回歸須在隔離 Dev 由使用者驗收。
 
 系統認證面板會讓 App 暫時失去前景，認證中不可單憑 resign 通知取消。頁面另外核對實際前景程式與系統認證代理的精確身分／路徑、其他視窗與系統中斷；成功回覆最多等待原視窗恢復 2 秒，等待期間不提供密碼取用。無法辨識或逾時即保持鎖定，不把認證中的所有失焦一律忽略。
 
@@ -231,6 +261,7 @@ GitHub 的預設首頁是繁體中文 [README.md](README.md)，英文入口為 [
 | 文件 | 繁體中文 | English |
 |---|---|---|
 | 專案介紹 | [README.md](README.md) | [README.en.md](README.en.md) |
+| 第三方授權與散布聲明 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | [THIRD_PARTY_NOTICES.en.md](THIRD_PARTY_NOTICES.en.md) |
 | 架構 | [ARCHITECTURE.md](ARCHITECTURE.md) | [ARCHITECTURE.en.md](ARCHITECTURE.en.md) |
 | 開發與發布 | [DEVELOPMENT.md](DEVELOPMENT.md) | [DEVELOPMENT.en.md](DEVELOPMENT.en.md) |
 | 安全設計 | [SECURITY.md](SECURITY.md) | [SECURITY.en.md](SECURITY.en.md) |
@@ -247,6 +278,8 @@ UpdateLab 中文原檔是本機更新腳本使用的歷史 fixture，英文檔�
 開發前先提出計劃與驗收案例並取得維護者確認。計劃末尾逐份盤點 README、ARCHITECTURE、DEVELOPMENT、SECURITY、FIREBASE_SETUP、TERMIUS_MIGRATION、更新站及 UpdateLab 的中英文文件，以及依影響加入 LICENSE 與素材聲明；每份記錄是否需要更新、理由與實際結果。必要更新及內容、連結與語言切換驗證完成後再結案；未受影響的文件可明確記錄不需更新。中英文開發來源署名與圖片標示也須保持語意一致。
 
 MyTerm 原創程式碼與文件的 MIT 授權位於根目錄 [LICENSE](LICENSE)。第三方元件及素材保留原有 LICENSE／NOTICE；更新專案授權說明時不得覆寫第三方聲明。
+
+相依套件換版時，依鎖定提交或已核對的上游封存檔更新 [Licenses](Licenses/) 內的原文，逐一核對版權、授權選項與附加聲明，同步更新兩版[第三方授權與散布聲明](THIRD_PARTY_NOTICES.md)。原生 RDP 的公開副本放在 [Licenses/RDP](Licenses/RDP/)，修改檔清單沿用 [MyTerm-Changes.txt](Native/RDP/MyTerm-Changes.txt)。散布前另核對最終 ZIP 的實際元件及署名。
 
 README 專用品牌素材位於 `Resources/Readme/`，來源及使用條款見 [NOTICE.md](Resources/Readme/NOTICE.md)。OpenAI 標誌只用於開發工具署名，使用官方原始黑白版本及明暗模式切換；不裁切、改色或併入 MyTerm 自有標誌，且不屬於專案 MIT 授權。調整頁首時同步核對兩版 README 的呈現與聲明。
 

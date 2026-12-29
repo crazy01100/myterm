@@ -1,0 +1,86 @@
+--- a/client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.cpp
++++ b/client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.cpp
+@@ -1,3 +1,5 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++extern void notifyLocalCancel();
+ /**
+  * FreeRDP: A Remote Desktop Protocol Implementation
+  * SDL Client helper dialogs
+@@ -141,7 +143,28 @@
+ 	return -1;
+ }
+ 
++// The non-authentication upstream widget demo never receives a masked value.
+ int SdlInputWidgetPairList::run(std::vector<std::string>& result)
++{
++    const int rc = interact(nullptr, 0);
++    if (rc == INPUT_BUTTON_ACCEPT)
++        for (const auto& cur : m_list) result.push_back(cur->value());
++    return rc;
++}
++
++std::optional<myterm::Answer> SdlInputWidgetPairList::prompt(myterm::Exchange& exchange, Sint32 id,
++                                                             myterm::Secret initial)
++{
++    if (m_list.size() != 3 || !m_list[2]->setInitial(std::move(initial))) return {};
++    if (interact(&exchange, id) != INPUT_BUTTON_ACCEPT || !exchange.active(id)) return {};
++    myterm::Answer answer;
++    answer.user.replace(m_list[0]->value());
++    answer.domain.replace(m_list[1]->value());
++    answer.password = m_list[2]->takeSecret();
++    return answer;
++}
++
++int SdlInputWidgetPairList::interact(myterm::Exchange* exchange, Sint32 id)
+ {
+ 	int res = -1;
+ 	ssize_t LastActiveTextInput = -1;
+@@ -159,7 +182,11 @@
+ 	{
+ 		bool running = true;
+ 		while (running)
+-		{
++        {
++            if (exchange && !exchange->active(id)) {
++                res = INPUT_BUTTON_CANCEL;
++                break;
++            }
+ 			if (!update())
+ 				throw std::exception();
+ 
+@@ -220,9 +247,12 @@
+ 									auto cur = get(m_currentActiveTextInput);
+ 									if (cur)
+ 									{
+-										auto text = SDL_GetClipboardText();
+-										if (!cur->set_str(text))
+-											throw std::exception();
++										SDL_ClearError();
++                                        myterm::ClipboardText paste(SDL_GetClipboardText());
++                                        if (!paste.valid() || (paste.view().empty() && *SDL_GetError()))
++                                            throw std::exception();
++                                        if (!cur->set_str(paste.view()))
++                                            throw std::exception();
+ 									}
+ 								}
+ 								break;
+@@ -236,7 +266,7 @@
+ 						auto cur = get(m_currentActiveTextInput);
+ 						if (cur)
+ 						{
+-							if (!cur->append_str(event.text.text))
++							if (!event.text.text || !cur->append_str(event.text.text))
+ 								throw std::exception();
+ 						}
+ 					}
+@@ -320,8 +350,8 @@
+ 			}
+ 		}
+ 
+-		for (auto& cur : m_list)
+-			result.push_back(cur->value());
++		if (res == INPUT_BUTTON_CANCEL) notifyLocalCancel();
++
+ 	}
+ 	catch (...)
+ 	{

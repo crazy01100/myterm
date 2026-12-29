@@ -1,0 +1,95 @@
+--- /dev/null
++++ b/client/SDL/SDL3/dialogs/myterm_login.hpp
+@@ -0,0 +1,92 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++// MyTerm private SDL3 client. SPDX-License-Identifier: Apache-2.0
++#pragma once
++#include "myterm_secret.hpp"
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <optional>
++#include <string>
++
++namespace myterm {
++struct Prompt {
++    std::string title, user, domain;
++    int selected = -1;
++    Secret initial;
++};
++struct Answer {
++    Secret user, domain, password;
++};
++
++// The SDL event carries only a ticket. The network thread owns the request
++// lifetime, the dialog takes the prompt once, and only that request can consume
++// the answer. Closing a request erases unclaimed data even if the UI exited.
++class Exchange {
++    mutable std::mutex mutex_;
++    std::condition_variable changed_;
++    Sint32 serial_ = 0;
++    Sint32 ticket_ = 0;
++    std::optional<Prompt> prompt_;
++    std::optional<Answer> answer_;
++    bool finished_ = false;
++
++    void close(Sint32 id) noexcept {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!id || ticket_ != id) return;
++        ticket_ = 0;
++        prompt_.reset();
++        answer_.reset();
++        changed_.notify_all();
++    }
++public:
++    class Request {
++        Exchange& exchange_;
++        Sint32 id_ = 0;
++    public:
++        Request(Exchange& x, Prompt&& p) : exchange_(x) {
++            std::lock_guard<std::mutex> lock(x.mutex_);
++            if (x.ticket_ || x.serial_ == std::numeric_limits<Sint32>::max()) return;
++            x.prompt_.emplace(std::move(p));
++            x.finished_ = false;
++            x.ticket_ = id_ = ++x.serial_;
++        }
++        Request(const Request&) = delete;
++        Request& operator=(const Request&) = delete;
++        ~Request() { exchange_.close(id_); }
++        Sint32 id() const noexcept { return id_; }
++        template<class Stop> std::optional<Answer> wait(Stop stop) {
++            auto& x = exchange_;
++            while (id_ && !stop()) {
++                std::unique_lock<std::mutex> lock(x.mutex_);
++                if (id_ != x.ticket_) return {};
++                if (x.finished_) {
++                    auto result = std::move(x.answer_);
++                    x.answer_.reset();
++                    return result;
++                }
++                x.changed_.wait_for(lock, std::chrono::milliseconds(25));
++            }
++            return {};
++        }
++    };
++    std::optional<Prompt> take(Sint32 id) {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!id || ticket_ != id || !prompt_ || finished_) return {};
++        auto result = std::move(prompt_);
++        prompt_.reset();
++        return result;
++    }
++    bool active(Sint32 id) const {
++        std::lock_guard<std::mutex> lock(mutex_);
++        return id && ticket_ == id && !finished_;
++    }
++    bool complete(Sint32 id, std::optional<Answer> answer) {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!id || ticket_ != id || finished_ || prompt_) return false;
++        answer_ = std::move(answer);
++        finished_ = true;
++        changed_.notify_one();
++        return true;
++    }
++};
++} // namespace myterm

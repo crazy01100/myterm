@@ -1,0 +1,75 @@
+--- /dev/null
++++ b/client/SDL/SDL3/Display.hpp
+@@ -0,0 +1,72 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++#pragma once
++#include "Viewport.hpp"
++#include <SDL3/SDL.h>
++#include <array>
++#include <cstdio>
++#include <cstring>
++
++namespace fixedDesk {
++inline bool metal(SDL_Renderer* r) {
++    return r && !strcmp(SDL_GetRendererName(r),"metal") && SDL_GetRenderMetalLayer(r)!=nullptr;
++}
++inline SDL_Renderer* renderer(SDL_Window* w,bool gpu,bool simulateUnavailable=false) {
++    if (!w) return nullptr;
++    SDL_Renderer* r = gpu && !simulateUnavailable ? SDL_CreateRenderer(w,"metal") : nullptr;
++    if (r && !metal(r)) {SDL_DestroyRenderer(r);r=nullptr;}
++    if (!r) r=SDL_CreateRenderer(w,"software");
++    if (!r) return nullptr;
++    if (!metal(r) && strcmp(SDL_GetRendererName(r),"software")!=0) {
++        SDL_DestroyRenderer(r);return nullptr;
++    }
++    return r;
++}
++inline std::optional<Viewport> viewport(SDL_Window* w,int sw,int sh) {
++    int ww,wh,pw,ph;
++    if (!w || !SDL_GetWindowSize(w,&ww,&wh) || !SDL_GetWindowSizeInPixels(w,&pw,&ph)) return {};
++    return Viewport::fit(sw,sh,pw,ph,ww,wh);
++}
++inline bool paint(SDL_Window* w,SDL_Renderer* r,SDL_Texture* t) {
++    if (!t || !r || !SDL_SetRenderTarget(r,nullptr)) return false;
++    auto box=viewport(w,t->w,t->h);
++    if (!box) return false;
++    const SDL_FRect dst{float(box->dx),float(box->dy),float(box->dw),float(box->dh)};
++    return SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
++           SDL_RenderTexture(r,t,nullptr,&dst);
++}
++inline bool hidden(SDL_Window* w) {
++    return !w || (SDL_GetWindowFlags(w)&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN));
++}
++struct Held {
++    // Per session. Only active scancode states, never text or keystroke history.
++    std::array<bool,SDL_SCANCODE_COUNT> keys{};
++    std::array<bool,6> buttons{};
++    SDL_FPoint last{};
++    bool suspended=false;
++    bool dragging() const {return std::any_of(buttons.begin(),buttons.end(),[](bool down){return down;});}
++    bool key(const SDL_KeyboardEvent& k,bool focus) {
++        auto code=static_cast<unsigned>(k.scancode);
++        if (!code || code>=keys.size()) return false;
++        if (k.type==SDL_EVENT_KEY_UP) {
++            const bool held=keys[code];keys[code]=false;return held;
++        }
++        if (!focus || suspended || (k.mod&SDL_KMOD_GUI) || k.scancode==SDL_SCANCODE_LGUI ||
++            k.scancode==SDL_SCANCODE_RGUI || k.repeat!=keys[code]) return false;
++        keys[code]=true;
++        return true;
++    }
++    template<class Key,class Button> bool release(Key keyUp,Button buttonUp) {
++        suspended=true;
++        bool ok=true;
++        for(unsigned i=1;i<keys.size();i++) if(keys[i]){
++            keys[i]=false;
++            if(!keyUp(static_cast<SDL_Scancode>(i))) ok=false;
++        }
++        for(unsigned i=1;i<buttons.size();i++) if(buttons[i]){
++            buttons[i]=false;
++            if(!buttonUp(i,last)) ok=false;
++        }
++        return ok;
++    }
++};
++}

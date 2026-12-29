@@ -18,7 +18,7 @@ MyTerm 是一個主要由 GPT-5.6 與 GPT-6 Astra 完成程式實作的 macOS SS
 
 這是獨立的個人專案，未獲 OpenAI 官方背書或贊助；上述標示說明開發時使用的工具。OpenAI 標誌屬於 OpenAI，詳見[素材來源與使用條款](Resources/Readme/NOTICE.md)。
 
-MyTerm 是為 **Apple Silicon 與 macOS 26** 設計的原生 SSH 管理工具。它把主機管理、SSH、本機 Terminal、Serial Port 與雙欄 SFTP 放在同一個 App 中；不登入帳號也能完整使用本機功能。
+MyTerm 是為 **Apple Silicon 與 macOS 27** 設計的原生 SSH 管理工具。它把主機管理、SSH、本機 Terminal、Serial Port 與雙欄 SFTP 放在同一個 App 中；不登入帳號也能完整使用本機功能。
 
 最新正式版本與下載：[GitHub Releases](https://github.com/crazy01100/myterm/releases/latest)。
 
@@ -44,7 +44,7 @@ MyTerm 是為 **Apple Silicon 與 macOS 26** 設計的原生 SSH 管理工具。
 - SSH 連線中可查看繁體中文階段摘要及保留 OpenSSH 原始措辭的錯誤記錄；底層 verbose debug 用於判斷階段與金鑰交換狀態，不會顯示或複製，原始錯誤也會先遮蔽本機路徑與機密資訊。失敗時會分類常見的網路、驗證、主機金鑰、私鑰與演算法問題，並提供重試、編輯主機及複製診斷記錄；已登入的連線中斷後，可在同一分頁按 Enter 原位重連並保留本機終端捲動紀錄。成功後釋放驗證階段的原始緩衝，持續以記憶體串流觀測金鑰重新交換；連線結束清理管道，異常退出殘留則在下次啟動清理。
 - 主機頁面中的「Logs」會記錄互動式 SSH 的連線時間、持續時間、連線當下的主機與帳號端點、來源裝置，以及進行中、完成、失敗、取消或未完整結束等結果；可搜尋與篩選。Logs 不記錄輸入命令或終端機輸出，只保留最近 30 天。
 - 主機密碼保存於本機 AES-GCM 加密保管庫；只有一把根金鑰存於 macOS Keychain。密碼不寫入主機資料檔，既有 SSH／SFTP 密碼填入不經剪貼簿。
-- 頂部「登入資訊」位於「主機」前方。通過 macOS 身分驗證後，可搜尋主機、查看帳號／位址及顯示或複製已儲存的登入密碼。支援系統提供的 Touch ID、Mac 登入密碼或已設定的 Apple Watch；私鑰內容不在此頁顯示。密碼顯示與複製最多保留 30 秒，剪貼簿後來被其他內容取代時不清除新內容。頁面閒置 60 秒、解鎖滿 5 分鐘、切頁／切 App 或鎖屏／睡眠時會鎖定；切回終端機仍可在原期限內貼上剛複製的密碼。這是查看／複製保護，既有連線與自動登入維持原樣；詳細界線見[安全設計](SECURITY.md#受保護的登入資訊頁)。
+- 頂部「登入資訊」位於「主機」前方。通過 macOS 身分驗證後，可按協定（SSH 或 RDP）、名稱、位址、連接埠或帳號搜尋主機。核對協定和主機後，可複製位址與帳號，也可顯示或複製 MyTerm 已儲存的密碼。RDP 只列出目前分區內沒有同步衝突的主機。支援系統提供的 Touch ID、Mac 登入密碼或已設定的 Apple Watch；私鑰內容不在此頁顯示。密碼顯示與複製最多保留 30 秒，剪貼簿後來被其他內容取代時不清除新內容。頁面閒置 60 秒、解鎖滿 5 分鐘、切頁／切 App 或鎖屏／睡眠時會鎖定；切回終端機仍可在原期限內貼上剛複製的密碼。這是查看／複製保護，既有連線與自動登入維持原樣；詳細界線見[安全設計](SECURITY.md#受保護的登入資訊頁)。
 - 視窗最上方的單一工作區列依序整合登入資訊、主機、SFTP、SSH 分頁、本機 zsh 與 Serial Port；終端機分頁會即時顯示連線狀態，同名連線自動加上穩定編號，背景工作區收到新輸出時則顯示獨立提示。終端機分頁可用滑鼠重新排序，快捷鍵會跟隨畫面順序。
 - 可把終端機分頁往下拖入相鄰連線的內容區，依綠色預覽合併為左右或上下雙窗格；一般分頁優先與前一個連線合併，第一個分頁則會使用後一個連線。每個 Workspace 最多兩個連線，可拖曳分隔線調整比例、個別切換焦點或關閉，也可把窗格標題列拖回頂部分頁列重新拆開。
 - 終端內容區使用文字選取游標與固定不閃爍的輸入游標；一般 shell、`cat` 與持續輸出可直接拖曳、雙擊或三擊選取。Vim、tmux 等程式明確啟用 mouse reporting 時，普通點擊、拖曳與滾輪交由遠端程式處理，Shift＋拖曳仍可強制建立 MyTerm 本機文字選取。
@@ -85,11 +85,13 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 ## 安裝需求
 
 - Apple Silicon Mac（arm64）
-- macOS 26 或更新版本
+- macOS 27 或更新版本
 
 下載並解壓縮後，請先把 `MyTerm.app` 移到「應用程式」資料夾，再從該位置啟動。不要直接從 ZIP、磁碟映像、下載後的暫時位置或唯讀位置執行；macOS App Translocation 或無法替換 App 的位置會阻止 Sparkle 完成更新。
 
 目前版本未加入 Apple Developer Program，因此第一次從網站下載後，macOS 仍可能顯示無法驗證開發者；請在「系統設定 → 隱私權與安全性」確認檔案來源後允許開啟一次。零費用自簽憑證沒有 Apple Team ID，無法保證跨版本延續 Keychain 身分；所有本機機密已集中於單一加密保管庫，使更新後需要的 Keychain 驗證不會隨主機數量增加。App 內更新仍會另外驗證 Sparkle Ed25519 簽章。
+
+這份原始碼建置的 App 需要 Apple Silicon 與 macOS 27 或更新版本。已下載的版本請以各自的系統需求為準，現有安裝不受原始碼調整影響。
 
 ## 基本使用
 
@@ -112,11 +114,22 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 
 ## 新增主機與遠端桌面（RDP）
 
-在「主機 → 新增 → 新增主機」輸入主機位址或 IP，再選 SSH 或 RDP。切換時名稱、位址、群組及備註會保留。SSH 預設使用 22，RDP 預設使用 3389。兩者各自保留這次編輯的連接埠與帳號，點選預設值可還原埠號。切離 SSH 會清除尚未儲存的密碼。已儲存的主機不能直接切換協定。
+在「主機 → 新增 → 新增主機」輸入主機位址或 IP，再選 SSH 或 RDP。切換時名稱、位址、群組及備註會保留。SSH 預設使用 22，RDP 預設使用 3389。兩者各自保留這次編輯的連接埠與帳號，點選預設值可還原埠號。切換協定會清除尚未儲存的密碼。已儲存的主機不能直接切換協定。
 
 1. RDP 一律使用通用桌面圖示及 RDP 標籤，不推測遠端作業系統。帳號可留空或填入 `網域\帳號`、`user@example.invalid`。同一台伺服器可分別建立 SSH 與 RDP 卡片。
-2. 每台 Mac 需安裝 [Microsoft Windows App](https://apps.apple.com/app/id1295203466)。雙擊 RDP 卡片、使用右鍵或快速操作開啟獨立視窗。只支援內網或 VPN 直連。請核對目的地、分享項目與遠端憑證，無法確認身分時請取消。密碼只在 Windows App 輸入。連線交接不會寫入 SSH Logs。
-3. 啟用同步後，設定會加密同步。既有純本機卡片可在「RDP 同步待確認」核對帳號後移入，衝突也在這裡處理。另一台 Mac 可使用「立即同步」，首次使用同步來的新目標或變更後的帳號時需核對。顯示方式只套用於本機。舊版不顯示 RDP，主機 JSON 匯出不含 RDP。自架請先更新 [Firestore 規則](FIREBASE_SETUP.md)。
+2. 使用外部用戶端時，每台 Mac 需安裝 [Microsoft Windows App](https://apps.apple.com/app/id1295203466)。雙擊 RDP 卡片、使用右鍵或快速操作開啟獨立視窗。只支援內網或 VPN 直連。請核對目的地、分享項目與遠端憑證，無法確認身分時請取消。外部連線的密碼在 Windows App 輸入。連線交接不會寫入 SSH Logs。
+3. 首次啟用同步時，核對 Google 帳號，展開主機清單後選「合併並啟用同步」，即可一次確認 SSH 和 RDP 主機。此後新增的 RDP 主機即使留空遠端帳號，也會自動加密同步。若已啟用同步的 Mac 仍有先前未合併的主機，可從「本機 RDP 主機」確認移入。它們不影響其他資料同步。兩端有衝突時，從「RDP 同步待確認」處理。
+4. 首次使用同步來的新目標或變更後的帳號時需核對。顯示方式只套用於本機。舊版不顯示 RDP，主機 JSON 匯出不含 RDP。自架請先更新 [Firestore 規則](FIREBASE_SETUP.md)。
+
+這台 Mac 在線上成功還原帳號後，下次開啟 MyTerm 就會先從本機顯示該帳號的 RDP 主機。從舊版升級的每台 Mac 都需要先連網還原一次。即使暫時無法連上 Firebase，仍可查看、編輯及連線到網路可達的主機。已啟用同步的帳號會在登入恢復後同步變更。登出或更換帳號會隱藏原帳號的主機。
+
+**包含原生桌面的版本**　選「以 MyTerm 開啟」時，視窗標題會顯示卡片名稱或位址。填入帳號及「MyTerm 密碼」並儲存卡片後，通過目的地及憑證檢查即可直接登入。未存密碼時顯示登入視窗，手動輸入只用於當次連線。編輯時密碼留空可保留原值，按「移除」再儲存才會刪除。更改位址、埠號或帳號後，原密碼不再適用。
+
+若 MyTerm 無法驗證遠端桌面的身分，請先確認位址和連接埠，再按「顯示憑證」核對完整 SHA-256 指紋與有效期限。確認後選「僅此次繼續」。若無法確認，請取消。
+
+啟用同步後，RDP 密碼隨卡片端對端加密同步。請先更新共用此帳號的裝置，舊版讀到含密碼的卡片會停止該輪 RDP 同步。Windows App 不會收到 MyTerm 儲存的密碼。
+
+在包含原生桌面的版本，Logs 顯示發起連線的 Mac 名稱與機型圖示，舊紀錄無法辨識時會標示「舊版未記錄」。啟用同步後，帳號內已結束的原生 RDP 連線會加密同步，包括失敗與取消。兩種 Logs 在同一輪都完成才更新共同成功時間。登入成功會立即更新本機主機清單和 ⌘K 排序，其他 Mac 在連線結束並同步後更新。外部 Windows App 交接不產生原生連線紀錄。
 
 ## 後量子金鑰交換
 
@@ -148,14 +161,14 @@ Google 驗證完成但同步服務暫未開放帳號時，畫面會提供「重�
 
 ## 從原始碼建置
 
-需要 Apple Silicon、macOS 26 或更新版本，以及 Xcode 26 或相容的 Command Line Tools。標準腳本會選擇相容的 SDK 並原樣封裝 SwiftTerm 著色器。使用 Swift 6.4.2 時，若預設 SDK 27.2 缺少 SwiftUI 巨集，已安裝的 SDK 26.5 可支援建置，詳見[建置工具檢查](DEVELOPMENT.md#swift-建置工具檢查)。下列 Dev 版本僅為命名範例，建置時請依實際目標版本調整。
+需要 Apple Silicon、macOS 27 或更新版本，以及 Xcode 27 或相容的 Command Line Tools。標準腳本會選擇相容的 SDK 並原樣封裝 SwiftTerm 著色器。使用 Swift 6.4.2 時，若預設 SDK 27.2 缺少 SwiftUI 巨集，已安裝的 SDK 26.5 可支援建置，詳見[建置工具檢查](DEVELOPMENT.md#swift-建置工具檢查)。下列 Dev 版本僅為命名範例，建置時請依實際目標版本調整。
 
 ```sh
 git clone https://github.com/crazy01100/myterm.git
 cd myterm
 ./scripts/project-python.sh scripts/run-isolated-tests.py
 ./scripts/run-dev-app.sh \
-  --version 1.0.22-dev.1 \
+  --version 2.0.0-dev.1 \
   --build "$(date '+%Y%m%d%H%M%S')"
 ```
 
@@ -163,13 +176,15 @@ cd myterm
 
 各建置通道、腳本用途、候選版與發布流程請見 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
+一般原始碼建置使用 Windows App 連線。若要加入 MyTerm 原生桌面，請先依[原生 RDP 建置](DEVELOPMENT.md#原生-rdp-建置)準備來源，建置時指定 `MYTERM_NATIVE_RDP=1`。可在「設定 → 外觀 → 遠端桌面」選擇用戶端。原生桌面使用獨立視窗，可選 Metal 硬體加速或 CPU 繪圖。
+
 ## 資料與安全界線
 
 - 主機清單不包含密碼；所有本機機密共用 AES-GCM 保管庫，其單一根金鑰使用 `WhenUnlockedThisDeviceOnly` Keychain 項目。
 - 主機匯出檔是明文，可能包含位址、帳號與備註，必須由使用者自行妥善保管。
 - MyTerm App 不直接讀取 Termius Vault。Repository 的選用工具只轉換相容的主機／群組中繼資料，不處理密碼或私鑰；完整限制見 [Termius 主機資料遷移](TERMIUS_MIGRATION.md)。
 - 主機／群組刪除會以通過端對端驗證的加密刪除標記同步；套用遠端刪除前會先建立本機還原備份。
-- Logs 是敏感使用軌跡，包含主機名稱、帳號端點、來源裝置、時間與連線結果；不進入主機匯出，也不包含密碼、命令、終端機輸入／輸出或 OpenSSH verbose debug。紀錄為唯讀，最多保留 30 天與 5,000 筆；啟用同步時，已結束紀錄會以 Master Key 端對端加密後同步，雲端看不到其明文內容。
+- Logs 是敏感使用軌跡，包含主機名稱、帳號端點、來源裝置、時間與連線結果；不進入主機匯出，也不包含密碼、命令、終端機輸入／輸出或 OpenSSH verbose debug。紀錄為唯讀，保留 30 天。本機 SSH 最多 5,000 筆，原生 RDP 每個帳號分區最多 1,000 筆；啟用同步時，已結束紀錄會以 Master Key 端對端加密後同步，雲端看不到其明文內容。
 - `sudo`／`su` 密碼不會自動送出，需在已辨識的安全提示中按按鈕或快捷鍵。
 
 更多信任邊界與儲存方式請見 [SECURITY.md](SECURITY.md) 及 [ARCHITECTURE.md](ARCHITECTURE.md)。
@@ -178,7 +193,7 @@ cd myterm
 
 MyTerm 原創程式碼與文件採用 [MIT License](LICENSE)，Copyright (c) 2026 LienYi。
 
-第三方元件與素材仍適用各自的授權及版權聲明，包括 [SwiftTerm](Vendor/SwiftTerm/LICENSE)、[平台圖示來源聲明](Sources/MySSHClient/Resources/PlatformIcons/NOTICE.txt)及 [OpenAI 品牌素材聲明](Resources/Readme/NOTICE.md)；本專案的 MIT License 不取代這些授權。
+請參閱[第三方授權與散布聲明](THIRD_PARTY_NOTICES.md)，查閱主程式、選配原生 RDP 桌面及素材的授權原文與[FreeRDP 修改紀錄](Native/RDP/MyTerm-Changes.txt)。主程式授權位於 `Contents/Resources/Licenses/`，原生版的桌面授權位於 App 內的 `Contents/Helpers/MyTerm Desktop.app/Contents/Resources/Licenses/`。散布前請分別核對 RDP 實作權利與伺服器存取條款。
 
 相依漏洞警示、隔離測試與公開金鑰部署驗證：[安全維護指南](SECURITY_MAINTENANCE.md)。
 

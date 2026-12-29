@@ -61,6 +61,7 @@ enum ConnectionAuditSyncCodec {
     }
 
     static func cloudRecord(
+        type: SyncRecordType = .connectionAudit,
         id: UUID,
         ciphertext: Data,
         nonce: Data,
@@ -70,7 +71,7 @@ enum ConnectionAuditSyncCodec {
     ) -> EncryptedSyncRecord {
         EncryptedSyncRecord(
             id: id,
-            recordType: .connectionAudit,
+            recordType: type,
             ciphertext: ciphertext,
             nonce: nonce,
             authenticationTag: authenticationTag,
@@ -83,7 +84,8 @@ enum ConnectionAuditSyncCodec {
         )
     }
 
-    private static func context(
+    static func context(
+        type: SyncRecordType = .connectionAudit,
         recordID: UUID,
         ownerUID: String,
         masterKey: VaultMasterKey
@@ -91,7 +93,7 @@ enum ConnectionAuditSyncCodec {
         VaultRecordContext(
             ownerUID: ownerUID,
             recordID: recordID,
-            recordType: .connectionAudit,
+            recordType: type,
             keyVersion: masterKey.version,
             formatVersion: VaultCryptoFormat.recordVersion,
             revision: 1,

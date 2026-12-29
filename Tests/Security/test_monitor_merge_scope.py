@@ -136,7 +136,8 @@ class MonitorMergeScopeTests(unittest.TestCase):
         self.assertTrue(a.blocking(report,merge_gate=True))
 
     def test_cli_merge_mode_is_explicit_and_mutually_exclusive(self):
-        with tempfile.TemporaryDirectory() as temp,patch.object(a,'run',return_value=report_for(expanded=[finding()])), \
+        from rdp_fixture import with_rdp
+        with tempfile.TemporaryDirectory() as temp,patch.object(a,'run',return_value=with_rdp(report_for(expanded=[finding()]))), \
              patch.object(a,'write_summary'),patch('builtins.print'):
             output=str(Path(temp)/'report.json')
             with patch('sys.argv',['audit','--output',output,'--merge-gate']):

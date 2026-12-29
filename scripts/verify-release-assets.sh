@@ -123,7 +123,7 @@ expected_url = f"https://mtus.lieniapp.work/downloads/{archive_name}"
 checks = {
     "版本": (item.findtext(f"{sparkle}shortVersionString"), version),
     "Build": (item.findtext(f"{sparkle}version"), build),
-    "最低系統": (item.findtext(f"{sparkle}minimumSystemVersion"), "26.0"),
+    "最低系統": (item.findtext(f"{sparkle}minimumSystemVersion"), ("26.0" if int(version.split(".")[0]) < 2 else "27.0")),
     "架構": (item.findtext(f"{sparkle}hardwareRequirements"), "arm64"),
     "下載網址": (enclosure.get("url"), expected_url),
 }

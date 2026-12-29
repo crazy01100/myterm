@@ -1,0 +1,8 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write* (require-not (require-any (subpath (param "WORK")) (literal "/dev/null") (literal "/dev/tty"))))
+(deny file-read-data (require-all (subpath "/Users") (require-not (require-any (subpath (param "WORK")) (subpath (param "TOOLS"))))))
+(deny file-read-data (subpath "/Volumes") (subpath "/usr/local") (subpath "/private/tmp") (literal "/private/etc/krb5.conf"))
+(deny file-read-data (subpath "/opt"))
+(deny mach-lookup (global-name "com.apple.securityd") (global-name "com.apple.mDNSResponder") (global-name "com.apple.SecurityServer"))

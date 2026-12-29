@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
+import runpy
 import xml.etree.ElementTree as ET
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
@@ -15,6 +17,15 @@ from cryptography.hazmat.primitives import serialization
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('verify_release', ROOT/'scripts/verify-signed-release.py')
 v = importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
+
+
+def add_license_fixture(archive, substitute=None):
+    licenses=runpy.run_path(str(ROOT/'scripts/security-app-licenses.py'))
+    for name,data in licenses['expected'](ROOT,False).items():
+        info=zipfile.ZipInfo('MyTerm.app/Contents/'+name)
+        info.external_attr=0o100644<<16
+        archive.writestr(info,data if name!=substitute else b'changed')
+
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -29,14 +40,18 @@ class ReleaseTests(unittest.TestCase):
 
     def sig(self,data):return base64.b64encode(self.key.sign(data)).decode()
     def make(self):
-        (self.assets/self.archive).write_bytes(b'inert archive fixture')
+        if self.version.startswith('1.'):
+            (self.assets/self.archive).write_bytes(b'inert archive fixture')
+        else:
+            with zipfile.ZipFile(self.assets/self.archive,'w') as archive:
+                add_license_fixture(archive,getattr(self,'substitute',None))
         (self.assets/'release-notes.html').write_bytes(b'<html>Fixture</html>')
         root=ET.Element('rss');item=ET.SubElement(ET.SubElement(root,'channel'),'item')
-        for name,value in [('shortVersionString',self.version),('version',self.build),('minimumSystemVersion','26.0'),('hardwareRequirements','arm64')]:ET.SubElement(item,v.SP+name).text=value
+        for name,value in [('shortVersionString',self.version),('version',self.build),('minimumSystemVersion',getattr(self,'floor','27.0')),('hardwareRequirements','arm64')]:ET.SubElement(item,v.SP+name).text=value
         data=(self.assets/self.archive).read_bytes()
         ET.SubElement(item,'enclosure',{'url':'https://updates.example.test/downloads/'+self.archive,'length':str(len(data)),v.SP+'edSignature':self.sig(data)})
         data=(self.assets/'release-notes.html').read_bytes()
-        ET.SubElement(item,v.SP+'releaseNotesLink',{'length':str(len(data)),v.SP+'edSignature':self.sig(data)}).text='https://updates.example.test/releases/9.9.9.html'
+        ET.SubElement(item,v.SP+'releaseNotesLink',{'length':str(len(data)),v.SP+'edSignature':self.sig(data)}).text=f'https://updates.example.test/releases/{self.version}.html'
         ET.SubElement(item,v.MT+'sourceCommit').text=self.commit
         ET.SubElement(item,v.MT+'dependencies').text=json.dumps(self.dependencies)
         self.content=ET.tostring(root,encoding='utf-8',xml_declaration=True)
@@ -60,6 +75,25 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises((ValueError,v.InvalidSignature,ET.ParseError)):self.verify(**kw)
 
     def test_valid(self):self.assertEqual(self.verify()['build'],'999')
+    def test_valid_signature_cannot_replace_a_license(self):
+        self.substitute='Resources/Licenses/Sparkle.txt'
+        self.make()
+        with self.assertRaisesRegex(ValueError,'App licenses'):
+            self.verify()
+    def test_minimum_matches_the_release_generation(self):
+        self.floor='26.0'
+        self.make()
+        self.reject()
+        self.version='1.12.0'
+        self.archive='MyTerm-1.12.0-build-999-arm64.zip'
+        self.assets=Path(self.tmp.name)/'historical'
+        self.assets.mkdir()
+        self.make()
+        self.assertEqual(self.verify()['version'],self.version)
+        self.floor='27.0'
+        self.make()
+        self.reject()
+
     def test_namespaced_and_dual_notes_lengths(self):
         for legacy in [False, True]:
             root=ET.fromstring(self.content);note=root.find('./channel/item/'+v.SP+'releaseNotesLink')
@@ -81,7 +115,7 @@ class ReleaseTests(unittest.TestCase):
         # Run the real binder/inventory against an isolated resolved-source fixture,
         # so a clean CI checkout does not need the developer's Swift build cache.
         project=self.root/'project';scripts=project/'scripts';scripts.mkdir(parents=True)
-        for name in ['bind-release-metadata.py','dependency-inventory.py']:
+        for name in ['bind-release-metadata.py','dependency-inventory.py','security-rdp.py']:
             shutil.copyfile(ROOT/'scripts'/name,scripts/name)
         revision='b'*40
         (project/'Package.resolved').write_text(json.dumps({'pins':[{
@@ -92,6 +126,8 @@ class ReleaseTests(unittest.TestCase):
         config=project/'Config/Security';config.mkdir(parents=True)
         (config/'native-components.json').write_text(json.dumps({'libsodium':{
             'swiftSodiumRevision':revision,'version':'1.0.0'}}))
+        from rdp_fixture import copy_sources
+        copy_sources(project)
         header=project/'.build/checkouts/swift-sodium/Clibsodium.xcframework/macos-arm64_arm64e_x86_64/Headers/Clibsodium/sodium/version.h'
         header.parent.mkdir(parents=True)
         header.write_text('#define SODIUM_VERSION_STRING "1.0.0"\n')
@@ -104,7 +140,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(node.get('length'),str(notes.stat().st_size))
         self.assertEqual(node.get(v.SP+'length'),node.get('length'))
         dependencies=json.loads(ET.parse(feed).find('./channel/item/'+v.MT+'dependencies').text)
-        self.assertEqual(len(dependencies),3)
+        self.assertEqual(len(dependencies),10)
+        self.assertEqual({x['rdpComponent'] for x in dependencies if 'rdpComponent' in x},
+                         {'FreeRDP','WinPR','OpenSSL','SDL3','SDL3_ttf','FreeType','Open Sans'})
         self.assertIn({'ecosystem':'native','name':'https://github.com/jedisct1/libsodium','version':'1.0.0'},dependencies)
     def test_wrong_key(self):self.reject(key=base64.b64encode(b'x'*32).decode())
     def test_changed_archive_even_with_updated_hashes(self):

@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "minimum": "27.0",
+  "arch": "arm64",
+  "sources": {
+    "FreeRDP": {
+      "archive": "freerdp-3.35.1.tar.gz",
+      "url": "https://pub.freerdp.com/releases/freerdp-3.35.1.tar.gz",
+      "sha256": "c9d237918f6ddb0823710ecb9e1e4ff3a4ccf6d0125a444dbf4dac7f0f20fbdb",
+      "bytes": 12502594,
+      "commit": "99feb58123c83346e5135378928383dd556ade0b",
+      "tag": "3.35.1"
+    },
+    "OpenSSL": {
+      "archive": "openssl-3.5.10.tar.gz",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "bytes": 53337293
+    },
+    "SDL3": {
+      "archive": "SDL3-3.4.22.tar.gz",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz",
+      "sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427",
+      "bytes": 15668511
+    },
+    "SDL3_ttf": {
+      "archive": "SDL3_ttf-3.2.2.tar.gz",
+      "url": "https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2.tar.gz",
+      "sha256": "63547d58d0185c833213885b635a2c0548201cc8f301e6587c0be1a67e1e045d",
+      "bytes": 1545950
+    },
+    "FreeType": {
+      "archive": "freetype-2.15.0.tar.xz",
+      "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz",
+      "sha256": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+      "bytes": 2716928
+    },
+    "CMake": {
+      "archive": "cmake-4.5.2-macos-universal.tar.gz",
+      "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-macos-universal.tar.gz",
+      "sha256": "55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778",
+      "bytes": 92800526
+    }
+  },
+  "components": [
+    {
+      "name": "FreeRDP",
+      "version": "3.35.1",
+      "source": "FreeRDP",
+      "usage": "bundled",
+      "repository": "FreeRDP/FreeRDP",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "WinPR",
+      "version": "3.35.1",
+      "source": "FreeRDP",
+      "usage": "bundled",
+      "repository": "FreeRDP/FreeRDP",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "source": "OpenSSL",
+      "usage": "static",
+      "repository": "openssl/openssl",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "SDL3",
+      "version": "3.4.22",
+      "source": "SDL3",
+      "usage": "bundled",
+      "repository": "libsdl-org/SDL",
+      "license": "Zlib"
+    },
+    {
+      "name": "SDL3_ttf",
+      "version": "3.2.2",
+      "source": "SDL3_ttf",
+      "usage": "bundled",
+      "repository": "libsdl-org/SDL_ttf",
+      "license": "Zlib"
+    },
+    {
+      "name": "FreeType",
+      "version": "2.15.0",
+      "source": "FreeType",
+      "usage": "static",
+      "repository": "freetype/freetype",
+      "license": "FTL"
+    },
+    {
+      "name": "Open Sans",
+      "version": "3.35.1",
+      "source": "FreeRDP",
+      "usage": "font",
+      "repository": "googlefonts/opensans",
+      "license": "OFL-1.1"
+    },
+    {
+      "name": "CMake",
+      "version": "4.5.2",
+      "source": "CMake",
+      "usage": "build",
+      "repository": "Kitware/CMake",
+      "license": "BSD-3-Clause"
+    }
+  ],
+  "tools": [
+    "Apple Clang",
+    "macOS SDK",
+    "codesign"
+  ],
+  "fontSHA256": "d1b1331ba90e949be8664b073976b4f0369b831f381e13e506d728e50ce29083"
+}

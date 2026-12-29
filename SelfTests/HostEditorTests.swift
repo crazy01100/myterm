@@ -98,6 +98,18 @@ struct HostEditorTests {
         check(!editingRDP.isNew && editingRDP.service == .rdp && editingRDP.originalRDP == selected,
               "RDP editing preserves account and version guards")
         check(try editingRDP.rdpProfile() == rdp, "edit existing RDP without converting or resetting")
+        var secure = HostEditorDraft(profile: nil, preferRDP: true)
+        secure.password = "test"
+        check(secure.newRDPPassword == nil, "no binding without a Windows login")
+        secure.account = "LAB\\user"
+        secure.password = "  fixture  "
+        check(secure.newRDPPassword == Data("  fixture  ".utf8) && secure.newSSHPassword == nil,
+              "RDP retains intentional whitespace and cannot feed SSH")
+        secure.port = "3390"
+        check(secure.newRDPPassword == nil, "RDP port edit clears the transient password")
+        secure.password = "temporary"
+        secure.select(.ssh)
+        check(secure.password.isEmpty && secure.newRDPPassword == nil, "switching to SSH discards RDP password")
         print("Host editor: \(passed) checks passed")
     }
 }

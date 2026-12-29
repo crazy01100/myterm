@@ -4,8 +4,9 @@
   "reviewedCommit": "148dc15158496a3450ca7ee5c46b8ea6c3b0d7b4",
   "workflows": {
     ".github/workflows/deploy-update-site.yml": "d72f62b78c694f54f55e74b4ebf5f57c5271339be5821513acc582d96627b180",
+    ".github/workflows/native-rdp.yml": "13233dd9d3ce3cc6d31bc067e47d66ecac414ed68522be41605343df93b12c03",
     ".github/workflows/security-checks.yml": "90ed0d2f97dd5176b5a7ae77b4b045da847bd364236c81170f0be94822c0c7aa",
-    ".github/workflows/security-gate.yml": "8204a45f5f2cb8529cce7246df81232a30175bd73d4d705cd9c8b94dd008b8c9",
+    ".github/workflows/security-gate.yml": "b9d61825cc4b8d652d4bdc9f281d21dd1a06b2cc283bd3d32f44e043a7f9882f",
     ".github/workflows/security-monitor-health.yml": "174055bef751a298299248c5ce107989191964cd0e7f6996625475c9d4d9d2c5"
   },
   "actions": [
