@@ -298,9 +298,17 @@
         ]
       },
       "absentSymbols": [
-        "get_server_certificate"
+        "get_server_certificate",
+        "start_tls"
       ],
       "operations": [
+        {
+          "advisory": "PSF-2026-57",
+          "proof": "operation-absent",
+          "symbol": "start_tls",
+          "evidenceSHA256": "3cb5c54aa21652293d64c62e7194ef780844ab9b150bf8ebbae6c83d1838c4b4",
+          "reason": "The reviewed Python consumers and both verified wheel sets do not use asyncio.StreamWriter.start_tls() to upgrade a plaintext connection. CPython remains in the affected range. Recheck the advisory, consumers and both environments at each release stage."
+        },
         {
           "advisory": "PSF-2026-56",
           "proof": "operation-absent",
