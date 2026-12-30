@@ -195,7 +195,130 @@ def delta(old,state):
     return lines
 
 
-def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None):
+def display_summary(status, rows, report):
+    """Keep public text bounded independently of candidate count and history."""
+    review = [r for r in rows if r['issueAction'] == 'review']
+    other = [r for r in rows if r['issueAction'] != 'review' and r.get('priority') == 'urgent']
+    counts = report['riskTriage']['counts']
+    lines = [
+        '## 安全監測摘要',
+        f"獨立追蹤 **{counts['individual']}** · 候選監測 **{len(rows)-len(review)}** · "
+        f"待審 **{len(review)}** · 檢查錯誤 **{status['operationalErrorCount']}**",
+        f"公告待確認 **{len(status['notices'])}** · 來源待審 **{len(status['baselineReviews'])}** · "
+        f"覆蓋缺口 **{len(status['gaps'])}**",
+        '[完整監測報告與歷次執行](https://github.com/crazy01100/myterm/actions/workflows/security-checks.yml)',
+    ]
+    def label(value):
+        return fmt.safe(' '.join(str(value).split()))[:140]
+
+    def section(title, items, describe, limit):
+        if not items:
+            return
+        lines.append(f'### {title}（{len(items)}）')
+        lines.extend('- '+describe(item) for item in items[:limit])
+        if len(items) > limit:
+            lines.append(f'另有 {len(items)-limit} 筆，請查看完整監測報告。')
+
+    def describe(row):
+        f = row['finding']
+        ref = ' · 原單 #'+str(row['originalIssue']) if row.get('originalIssue') else ''
+        scope = fmt.SCOPES.get(f['scope'],f['scope'])
+        level = fmt.LEVELS.get(f['severity'],f['severity'])
+        return label(f"{f['id']} · {f['component']} · {scope} · {level}")+ref
+
+    section('需要審閱', review, describe, 16)
+    section('其他優先候選', other, describe, 6)
+    section('待審公告', status['notices'], lambda n: label(n['title']), 8)
+    section('公告來源', status['baselineReviews'], lambda n: label(n['id']), 5)
+    section('覆蓋缺口', status['gaps'], lambda n: label(n['reason']), 5)
+    if status.get('pythonMaintenance'):
+        lines.append(maintenance.section(status['pythonMaintenance']))
+    return monitor_state.issue_body(monitor_state.summary_marker(status), '\n'.join(lines)+'\n')
+
+
+def active_state(report, status):
+    rows = triage.candidate_payload(report)
+    if triage.digest(rows) != status['candidateDigest']:
+        raise ValueError('Prior candidate evidence differs from restored state')
+    return {**status, 'candidates': rows, 'candidateKeys': [r['key'] for r in rows]}
+
+
+def previous_state(issue, previous):
+    if not issue or issue['number'] != triage.AGGREGATE_ISSUE:
+        raise ValueError('Original monitor aggregate required')
+    old = monitor_state.read_state(issue['body'])
+    current = (previous or {}).get('verifiedMonitorState')
+    if current is not None:
+        restored = active_state(previous, current['status'])
+        restored['verifiedSummary'] = current['summary']
+        return restored
+    if 'summaryVersion' in old:
+        # A prior run may have updated #183 and then failed before a receipt.
+        # Rebuild from successful evidence only. Never trust the partial writer.
+        if not previous or 'verifiedIssueBindings' not in previous:
+            raise ValueError('No verified state for summary recovery')
+        rows = triage.candidate_payload(previous)
+        return active_state(previous, dict(candidateDigest=triage.digest(rows),
+                            notices=previous.get('vendorNotices',{}).get('changes',[])))
+    if render(old) != issue['body']:
+        raise ValueError('Verified prior state or intact legacy aggregate required')
+    # A failed collector may have recorded an outage in the old Issue. Only
+    # the verified successful scan can authenticate its active candidates.
+    if old.get('candidateKeys'):
+        if not previous or 'verifiedIssueBindings' not in previous:
+            raise ValueError('Verified pre-migration scan required')
+        triage.verify_candidate_state(old, previous, triage.candidate_payload(previous))
+    return old
+
+
+def checkpoint(report, state, old, issue, env, report_path, prepare, api):
+    """Rotate current state. The previous full history is archived once, never nested."""
+    if report['riskTriage']['checksComplete'] is not True:
+        raise ValueError('Incomplete scan cannot replace the last verified summary')
+    identity = monitor_state.run_identity(env)
+    fields = ('baselineReviews', 'notices', 'gaps', 'operationalErrorCount', 'checksComplete',
+              'pythonMaintenance', 'candidateDigest', 'triagePolicySHA256')
+    status = {k:state[k] for k in fields if k in state}
+    summary = display_summary(status, state['candidates'], report)
+    migration = 'summaryVersion' not in monitor_state.read_state(issue['body'])
+    if not migration and issue['body'] not in (old.get('verifiedSummary'), summary):
+        raise ValueError('Summary differs from both verified prior and fresh scan')
+    if migration and 'verifiedSummary' in old:
+        raise ValueError('Unexpected rollback to legacy aggregate')
+    history = {'schemaVersion':1, **identity, 'changes':delta(old, state)}
+    if migration:
+        history['legacyBody'] = issue['body']
+    else:
+        active = {r['key']:r for r in state['candidates']}
+        history['previousObservations'] = [r for r in old['candidates'] if active.get(r['key']) != r]
+        history['resolvedNotices'] = [n for n in old['notices'] if n not in status['notices']]
+        if old.get('pythonMaintenance') != status.get('pythonMaintenance'):
+            history['priorMaintenance'] = old.get('pythonMaintenance')
+    if state.get('reviewedNotices'):
+        history['reviewedNotices'] = state['reviewedNotices']
+    raw = monitor_state.encode(history)
+    current = dict(schemaVersion=1, **identity, status=status, summary=summary,
+                   reportSHA256=monitor_state.sha(report_path.read_bytes()),
+                   historySHA256=monitor_state.sha(raw))
+    monitor_state.validate_current(current, report, identity, current['reportSHA256'], status['candidateDigest'])
+    if prepare:
+        for name, data in ((monitor_state.CURRENT,monitor_state.encode(current)),(monitor_state.ARCHIVE,raw)):
+            if len(data) > monitor_state.MAX_FILE:
+                raise ValueError('Oversized monitor snapshot')
+            report_path.with_name(name).write_bytes(data)
+        return current, None
+    stored, proof = monitor_state.readback(report_path, report, api, env, status['candidateDigest'])
+    if current != stored:
+        raise ValueError('Monitor inputs changed after checkpoint upload')
+    return current, proof
+
+
+def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None,
+                previous=None, report_path=None, prepare=False):
+    separate = report.get('monitorStateVersion') == 1
+    if prepare and (not separate or apply):
+        raise ValueError('Invalid checkpoint mode')
+
     verified=projection if projection is not None else triage.publication(report,root)
     rules=verified[0]
     state=snapshot(report,root,projection=verified);env=os.environ if environ is None else environ
@@ -216,8 +339,14 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
         if (any(r.get('originalIssue') in numbers for r in state['candidates'])
                 and (not issue or issue['number']!=triage.AGGREGATE_ISSUE)):
             raise ValueError('Reviewed transfers require the original monitor aggregate')
+    if separate:
+        if not triage.complete(report):
+            raise ValueError('Incomplete scan cannot replace the last verified summary')
+        old = previous_state(issue, previous)
+        state['candidates'] = verified[1]
     if issue:
-        old=monitor_state.read_state(issue['body'])
+        if not separate:
+            old=monitor_state.read_state(issue['body'])
         past = list(old.get('pythonMaintenanceHistory', []))
         previous = old.get('pythonMaintenance')
         if previous:
@@ -238,7 +367,7 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
             # Do not turn every candidate into a historical record during an outage.
             for field in ('candidateKeys','candidateDigest','triagePolicySHA256','candidates'):
                 state[field]=old[field]
-        elif old.get('candidates') or 'candidates' in state:
+        elif not separate and (old.get('candidates') or 'candidates' in state):
             current={r['key']:r for r in state.get('candidates',[])}
             for previous in old.get('candidates',[]):
                 item=current.get(previous['key'])
@@ -283,7 +412,13 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
             gaps={(g['collector'],g['source']):g for g in state['gaps']}
             for g in old.get('gaps',[]):gaps.setdefault((g['collector'],g['source']),g)
             state['gaps']=[gaps[k] for k in sorted(gaps)]
-        if {k:v for k,v in old.items() if k!='checkedAt'}=={k:v for k,v in state.items() if k!='checkedAt'}:
+        if separate:
+            current, proof = checkpoint(report, state, old, issue, env, report_path, prepare, api)
+            if prepare:
+                return {'action':'prepared','number':issue['number']}
+            if issue['body'] == current['summary']:
+                return {'action':'unchanged','number':issue['number'],'checkpoint':proof}
+        elif {k:v for k,v in old.items() if k!='checkedAt'}=={k:v for k,v in state.items() if k!='checkedAt'}:
             if apply and 'pythonMaintenance' in report:
                 stored = api.request(f"issues/{issue['number']}")
                 if (stored.get('number') != issue['number'] or stored.get('state') != 'open'
@@ -291,12 +426,20 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
                         or stored.get('body') != render(old) or 'pull_request' in stored):
                     raise ValueError('Unchanged maintenance readback differs')
             return {'action':'unchanged','number':issue['number']}
-    resolved=state['checksComplete'] and not state['gaps'] and not state['notices'] and not state['baselineReviews'] and not state['operationalErrorCount'] and not state.get('candidates') and not state.get('pythonMaintenance')
+    resolved=not separate and state['checksComplete'] and not state['gaps'] and not state['notices'] and not state['baselineReviews'] and not state['operationalErrorCount'] and not state.get('candidates') and not state.get('pythonMaintenance')
     if not issue and resolved:return {'action':'none'}
-    change={'title':'安全監測：候選風險、官方公告與檢查狀態' if 'candidates' in state else '安全監測：覆蓋範圍與官方公告待確認','body':render(state)}
+    title = '安全監測：候選風險、官方公告與檢查狀態' if 'candidates' in state else '安全監測：覆蓋範圍與官方公告待確認'
+    change={'title':'安全監測摘要' if separate else title,
+            'body':current['summary'] if separate else render(state)}
     if issue and resolved:change.update(state='closed',state_reason='completed')
     if apply:
         if issue:
+            if separate:
+                now = api.request(f"issues/{issue['number']}")
+                if (now.get('body') != issue['body'] or now.get('state') != 'open'
+                        or now.get('number') != triage.AGGREGATE_ISSUE or 'pull_request' in now
+                        or now.get('user',{}).get('login') != 'github-actions[bot]'):
+                    raise ValueError('Monitor aggregate changed before publication')
             token=hashlib.sha256(json.dumps([old,{k:v for k,v in state.items() if k!='checkedAt'}],sort_keys=True).encode()).hexdigest()
             marker='<!-- myterm-monitor-review-change:'+token+' -->'
             changes=delta(old,state)
@@ -306,7 +449,7 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
                       f"監測紀錄更新：{len(state.get('candidateKeys',[]))} 筆候選、{len(state['notices'])} 則公告、{len(state['baselineReviews'])} 個公告來源及 {len(state['gaps'])} 項覆蓋待確認。")
                 changes.sort(key=lambda text:(not text.startswith('優先待審'), '轉入候選' not in text and '新增候選' not in text))
                 summary='\n'.join('- '+fmt.safe(line)[:240] for line in changes[:12])
-                if len(changes)>12:summary+='\n其餘變更見彙總頁。'
+                if len(changes)>12:summary+='\n其餘變更見完整監測報告。'
                 api.request(f"issues/{issue['number']}/comments",'POST',{'body':marker+'\n'+text+'\n'+summary})
             api.request(f"issues/{issue['number']}",'PATCH',change)
         else:issue=api.request('issues','POST',change)
@@ -316,17 +459,23 @@ def synchronize(report,api,*,apply=False,environ=None,root=ROOT,projection=None)
                 stored.get('body')!=change['body'] or stored.get('title')!=change['title'] or
                 stored.get('state')!=('closed' if resolved else 'open')):
             raise ValueError('Monitor review publication readback differs')
+    if separate:
+        return {'action':'update','number':issue['number'],'checkpoint':proof}
     return {'action':'resolve' if resolved else ('update' if managed else 'create'),'number':issue['number'] if issue else None}
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--report',type=Path,required=True);parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--prepare',action='store_true')
+    parser.add_argument('--previous',type=Path)
     args=parser.parse_args();repo=os.environ.get('GITHUB_REPOSITORY','')
     if repo!='crazy01100/myterm':raise ValueError('Unreviewed monitoring repository')
     issue_tools=load('sync-security-issues')
     report=json.loads(args.report.read_text())
     actual=load('security-source-review').source_check()
-    if args.apply and actual.get('publicationAuthorized') is not True:
+    if (args.prepare or args.apply) and report.get('monitorStateVersion') != 1:
+        raise ValueError('A fresh checkpoint-enabled report is required')
+    if (args.prepare or args.apply) and actual.get('publicationAuthorized') is not True:
         raise ValueError('Only verified default-branch monitoring may publish')
     if actual['policySHA256']!=report.get('sourceReview',{}).get('policySHA256'):
         raise ValueError('Monitor publication source policy differs from scan')
@@ -336,7 +485,12 @@ if __name__=='__main__':
     if args.apply and report.get('scanStatus') == 'complete':
         checked_maintenance(report, ROOT)
     projection=triage.publication(report)
-    result=synchronize(report,issue_tools.GitHub(repo),apply=args.apply,projection=projection)
+    previous = json.loads(args.previous.read_bytes()) if args.previous and args.previous.is_file() else None
+    result=synchronize(report,issue_tools.GitHub(repo),apply=args.apply,projection=projection,
+                       previous=previous, report_path=args.report, prepare=args.prepare)
+    if args.prepare:
+        print('Prepared current monitor state and separate history')
+        raise SystemExit(0)
     result['applied']=args.apply
     if args.apply and 'pythonMaintenance' in report and report.get('scanStatus')=='complete':
         result['maintenanceDigest']=monitor_state.maintenance_digest(report)
@@ -344,7 +498,9 @@ if __name__=='__main__':
         result.update(runId=int(os.environ['GITHUB_RUN_ID']),runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']))
     result['reportSHA256']=hashlib.sha256(args.report.read_bytes()).hexdigest()
     if 'riskTriage' in report:
-        if args.apply:triage.require_saved(report,issue_tools.GitHub(repo),projection=projection)
+        if args.apply:
+            current=json.loads(args.report.with_name(monitor_state.CURRENT).read_bytes())
+            triage.require_saved(report,issue_tools.GitHub(repo),projection=projection,current=current)
         result['candidateDigest']=triage.digest(projection[1])
     args.report.with_name('security-monitor-status-result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result))

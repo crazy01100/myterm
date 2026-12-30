@@ -5,7 +5,7 @@
   "sourceFiles": {
     ".github/workflows/deploy-update-site.yml": "d72f62b78c694f54f55e74b4ebf5f57c5271339be5821513acc582d96627b180",
     ".github/workflows/native-rdp.yml": "6d4ee1c48c67546110d8a6f35123dd7affb8e84f9dfdfdd1925a2f896d428908",
-    ".github/workflows/security-checks.yml": "e706354970112c3183dfe7779477dbbcc562fcf3503718a44bf7f3a90b216102",
+    ".github/workflows/security-checks.yml": "3ea73fe60a1261ab0994949928ce6f257a9ae5c79d8db62237fe8ea91384eb00",
     ".github/workflows/security-gate.yml": "b9d61825cc4b8d652d4bdc9f281d21dd1a06b2cc283bd3d32f44e043a7f9882f",
     "Config/Security/node-tools.json": "f75ed93d76ef65bb4411bf47e4e3693e579231a951caf2047cb762221d3959c5",
     "package-lock.json": "1da3d21243d96fafaa234df9a051d150bab3c90daa476609b3944af9959efb87",

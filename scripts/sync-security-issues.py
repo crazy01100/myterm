@@ -303,7 +303,7 @@ def human_intervention(issue, api, comments):
 
 
 def synchronize(report, api, apply=False, environ=None, allow_public=False, refresh_format=False,
-                enrich=None, root=None, bindings_out=None):
+                enrich=None, root=None, bindings_out=None, checkpoint=None):
     root=root or Path(__file__).resolve().parents[1]
     triage=load('security-risk-triage')
     projection=triage.publication(report,root)
@@ -336,7 +336,7 @@ def synchronize(report, api, apply=False, environ=None, allow_public=False, refr
         if env.get('GITHUB_ACTIONS')!='true' or env.get('GITHUB_EVENT_NAME') not in ['schedule','workflow_dispatch'] or env.get('GITHUB_REF')!='refs/heads/'+metadata['default_branch']:
             raise ValueError('Issue writes require a default-branch scheduled/manual Actions run')
     inventory=api.pages('issues?state=all&creator=github-actions%5Bbot%5D')
-    aggregate=triage.require_saved(report,api,root,projection=projection,inventory=inventory) if candidate_rows else None
+    aggregate=triage.require_saved(report,api,root,projection=projection,inventory=inventory,current=checkpoint)
     scoped={triage.key(r):r['number'] for r in policy.get('reviewedTransfers',[])}
     dynamic={k:b['number'] for k,b in links.items()
              if k in candidate_rows and candidate_rows[k].get('originalIssue') is not None}
@@ -685,6 +685,17 @@ def main():
         raise ValueError('Notice publication failed; applicability review only')
     if args.apply and (report.get('trackingVersion')!=1 or not report.get('riskTriage')):
         raise ValueError('Verified impact decisions required before Issue publication')
+    current = proof = None
+    if args.apply:
+        triage=load('security-risk-triage')
+        current, proof=load('security-monitor-state').readback(
+            args.report,report,GitHub(repo),os.environ,triage.digest(triage.candidate_payload(report)))
+        status=json.loads(args.report.with_name('security-monitor-status-result.json').read_bytes())
+        if (status.get('checkpoint') != proof or status.get('applied') is not True
+                or status.get('number') != 183 or status.get('reportSHA256') != current['reportSHA256']
+                or any(status.get(k) != current[k] for k in ('runId','runAttempt'))
+                or status.get('candidateDigest') != current['status']['candidateDigest']):
+            raise ValueError('Monitor summary readback receipt mismatch')
     audit=load('security-audit');context=load('security-risk-context');cache={}
     load('security-pip-applicability').revalidate(report,Path(__file__).resolve().parents[1],audit.gh)
     load('security-openssl-supplier').revalidate(report,Path(__file__).resolve().parents[1])
@@ -693,9 +704,11 @@ def main():
     enrich=lambda finding:context.enrich(finding,audit.gh,audit.affected,historical=True,cache=cache)
     bindings={}
     actions=reopened+synchronize(report,GitHub(repo),args.apply,allow_public=args.allow_public,
-                                refresh_format=args.refresh_format,enrich=enrich,bindings_out=bindings)
+                                refresh_format=args.refresh_format,enrich=enrich,bindings_out=bindings,checkpoint=current)
     result={'applied':args.apply,'riskCount':len(report['findings']),'changes':actions,
             'reportSHA256':hashlib.sha256(args.report.read_bytes()).hexdigest()}
+    if proof:
+        result['checkpoint']=proof
     if report.get('trackingVersion')==1 and args.apply:
         result.update(runId=int(os.environ['GITHUB_RUN_ID']),runAttempt=int(os.environ['GITHUB_RUN_ATTEMPT']),
                       issueBindings=bindings)

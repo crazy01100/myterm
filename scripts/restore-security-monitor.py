@@ -31,6 +31,9 @@ if items:
   if member.file_size>8*1024*1024:raise ValueError('Previous report too large')
   report=json.loads(archive.read(member))
   report.pop('verifiedIssueBindings',None)
+  report.pop('verifiedMonitorState',None)
+  if 'monitorStateVersion' in report and report.get('trackingVersion')!=1:
+   raise ValueError('Checkpoint without verified tracking')
   if repo==health.REPOSITORY and 'trackingVersion' in report:
    if (items[0].get('digest')!='sha256:'+hashlib.sha256(blob).hexdigest()
        or run['head_repository'].get('full_name')!=repo or run['head_branch']!='main'
@@ -40,5 +43,7 @@ if items:
                                                'headSHA':run['head_sha']}, restore=True)
    result=json.loads(archive.read('security-issues-result.json'))
    report['verifiedIssueBindings']=result['issueBindings']
+   if 'monitorStateVersion' in report:
+    report['verifiedMonitorState']=json.loads(archive.read('security-monitor-current.json'))
  output.parent.mkdir(parents=True,exist_ok=True);output.write_text(json.dumps(report))
 else:print('No prior scheduled report; establishing a baseline.')

@@ -956,6 +956,7 @@ def main():
         # Only the previous successful monitor can supply publication metadata.
         # CI and release decisions never consume historical Issue state.
         report['trackingVersion']=1
+        report['monitorStateVersion']=1
         report['priorIssueBindings']=(previous or {}).get('verifiedIssueBindings',{}) if not report['stalePreviousScan'] else {}
         if report['priorIssueBindings']:
             report['riskTriage']=risk_triage().build(report,ROOT)

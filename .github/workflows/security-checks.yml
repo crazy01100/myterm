@@ -75,14 +75,34 @@ jobs:
             --include-release "$GITHUB_REPOSITORY" \
             --previous build/previous-security-report.json \
             --output build/security-report.json
+      - name: Prepare independent monitor checkpoint
+        run: >-
+          ./scripts/project-python.sh scripts/sync-security-monitor-status.py
+          --report build/security-report.json --previous build/previous-security-report.json --prepare
+      - name: Save full scan and checkpoint before Issue writes
+        id: snapshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitor-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/security-report.json
+            build/security-monitor-current.json
+            build/security-monitor-history.json
+          retention-days: 30
+          if-no-files-found: error
       - name: Record coverage and official notice review
         id: notice_issues
         if: always() && steps.dependencies.outcome == 'success' && steps.scan.outcome != 'skipped'
-        run: ./scripts/project-python.sh scripts/sync-security-monitor-status.py --report build/security-report.json --apply
+        env:
+          MONITOR_SNAPSHOT_ID: ${{ steps.snapshot.outputs.artifact-id }}
+        run: >-
+          ./scripts/project-python.sh scripts/sync-security-monitor-status.py
+          --report build/security-report.json --previous build/previous-security-report.json --apply
       - name: Record published advisory risks in Issues
         id: risk_issues
         if: always() && steps.dependencies.outcome == 'success' && steps.scan.outcome != 'skipped'
         env:
+          MONITOR_SNAPSHOT_ID: ${{ steps.snapshot.outputs.artifact-id }}
           REFRESH_ISSUE_FORMAT: ${{ inputs.refresh_issue_format }}
           NOTICE_ISSUES_OUTCOME: ${{ steps.notice_issues.outcome }}
         run: |
@@ -106,6 +126,7 @@ jobs:
           name: security-monitor-state
           path: |
             build/security-report.json
+            build/security-monitor-current.json
             build/security-issues-result.json
             build/security-monitor-status-result.json
             build/security-monitor-receipt.json

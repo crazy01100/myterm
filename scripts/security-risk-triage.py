@@ -480,10 +480,10 @@ def owned_transfer(snapshot):
             and row['aggregateIssue'] > 0 and row.get('key') == key(snapshot.get('finding', {})))
 
 
-def require_saved(report, api, root=ROOT, *, projection=None, inventory=None):
+def require_saved(report, api, root=ROOT, *, projection=None, inventory=None, current=None):
     """Read the bot-owned aggregate before any candidate is suppressed/closed."""
     _, wanted = projection if projection is not None else publication(report, root)
-    if not wanted:
+    if not wanted and "monitorStateVersion" not in report:
         return None
     spec = importlib.util.spec_from_file_location('monitor_state', Path(__file__).with_name('security-monitor-state.py'))
     monitor_state = importlib.util.module_from_spec(spec)
@@ -505,6 +505,20 @@ def require_saved(report, api, root=ROOT, *, projection=None, inventory=None):
     if (state.get('triagePolicySHA256')!=report['riskTriage']['policySHA256']
             or state.get('candidateDigest')!=digest(wanted)):
         raise ValueError('Candidate aggregate publication identity differs')
+    if 'monitorStateVersion' in report:
+        if (report['monitorStateVersion'] != 1 or not current or issue['number'] != AGGREGATE_ISSUE
+                or current['summary'] != issue['body'] or state != monitor_state.summary_marker(current['status'])
+                or wanted != candidate_payload(report) or len({r['key'] for r in wanted}) != len(wanted)):
+            raise ValueError('Verified snapshot or summary readback differs from scan')
+        return issue['number']
+    verify_candidate_state(state, report, wanted)
+    return issue['number']
+
+
+def verify_candidate_state(state, report, wanted):
+    if (state.get('triagePolicySHA256') != report['riskTriage']['policySHA256']
+            or state.get('candidateDigest') != digest(wanted)):
+        raise ValueError('Historical candidate identity differs')
     saved = {r['key']: r for r in state.get('candidates', [])}
     if (len(saved) != len(state.get('candidates', []))
             or state.get('candidateKeys') != [r['key'] for r in wanted]):
@@ -514,4 +528,3 @@ def require_saved(report, api, root=ROOT, *, projection=None, inventory=None):
         if (stored is None or any(stored.get(k) != v for k,v in row.items() if k != 'findingIndex')
                 or row['finding'] not in stored.get('observationHistory', [])):
             raise ValueError('Candidate aggregate differs from this scan')
-    return issue['number']
