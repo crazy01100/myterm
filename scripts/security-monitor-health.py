@@ -201,7 +201,8 @@ def retained_report(blob, *, expected_run=None, require_rdp=False, restore=False
         expected=triage.digest(triage.candidate_payload(report))
         if receipt.get('candidateDigest')!=expected:
             raise ValueError('Candidate aggregate receipt missing or substituted')
-    if 'trackingVersion' in report or 'issueBindingDigest' in receipt:
+    if ('trackingVersion' in report or 'issueBindingDigest' in receipt
+            or 'monitorStateVersion' in report or 'checkpoint' in receipt):
         spec=importlib.util.spec_from_file_location('monitor_state',Path(__file__).with_name('security-monitor-state.py'))
         state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state)
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
@@ -209,8 +210,15 @@ def retained_report(blob, *, expected_run=None, require_rdp=False, restore=False
                 info=archive.getinfo(name)
                 if info.file_size>8*1024*1024:raise ValueError('Oversized monitor publication')
                 return json.loads(archive.read(info))
-            state.verified_bindings(report,receipt,publication('security-issues-result.json'),
-                                    publication('security-monitor-status-result.json'))
+            risks=publication('security-issues-result.json')
+            notices=publication('security-monitor-status-result.json')
+            current=None
+            if state.CURRENT in archive.namelist():
+                if archive.getinfo(state.CURRENT).file_size > state.MAX_FILE:
+                    raise ValueError('Oversized retained checkpoint')
+                current=archive.read(state.CURRENT)
+            state.verify_publications(report,receipt,risks,notices,current)
+            state.verified_bindings(report,receipt,risks,notices)
     if report.get('scanStatus')!='complete' or report.get('errors')!=[] or not report.get('releaseTag'):
         raise ValueError('Retained monitor scan was incomplete')
     coverage=report.get('toolchainCoverage',{})

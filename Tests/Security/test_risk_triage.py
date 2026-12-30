@@ -435,6 +435,181 @@ class CandidateTests(unittest.TestCase):
         for n in ('security-issues-result.json','security-monitor-status-result.json'):
             (self.root/n).write_text(json.dumps({'applied':True,'reportSHA256':h,'candidateDigest':expected}))
         self.assertTrue(receipt.build(path,env)['complete'])
+    def stage_inputs(self, count=1):
+        codec = m.monitor_state
+        self.r.update(trackingVersion=1, monitorStateVersion=1, priorIssueBindings={})
+        prior = m.snapshot(self.r, self.root)
+        self.previous = {**copy.deepcopy(self.r), 'verifiedIssueBindings':{}}
+        self.previous.pop('monitorStateVersion')
+        self.api.issues = [dict(number=183, user={'login':s.BOT}, state='open',
+                                body=m.render(prior), title='monitor')]
+        self.env = dict(ENV, GITHUB_REPOSITORY=codec.REPO, GITHUB_RUN_ID='7',
+                        GITHUB_RUN_ATTEMPT='2', GITHUB_SHA='b'*40, MONITOR_SNAPSHOT_ID='91')
+        self.path = self.root/codec.REPORT
+        if count > 1:
+            sample = self.r['findings'][0]
+            self.r['findings'] = [dict(sample, id=f'CVE-2099-{10000+i}') for i in range(count)]
+            self.rebuild()
+        self.path.write_bytes(codec.encode(self.r))
+
+    def checkpoint(self, prepare):
+        return m.synchronize(self.r, self.api, apply=not prepare, environ=self.env,
+                             root=self.root, previous=self.previous, report_path=self.path, prepare=prepare)
+
+    def upload(self):
+        import io
+        import zipfile
+        codec = m.monitor_state
+        files = {n:(self.root/n).read_bytes() for n in codec.STAGED}
+        fp = io.BytesIO()
+        with zipfile.ZipFile(fp, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        b = fp.getvalue()
+        meta = dict(id=91, name='monitor-snapshot-7-2', expired=False, size_in_bytes=len(b),
+                    workflow_run=dict(id=7, head_sha='b'*40, head_branch='main'),
+                    digest='sha256:'+codec.sha(b))
+        return meta, b, files
+
+    def apply_checkpoint(self, meta, blob):
+        request = self.api.request
+        def read(path, *args, **kw):
+            if path == 'actions/artifacts/91':
+                return meta
+            return request(path, *args, **kw)
+        with patch.object(self.api, 'request', side_effect=read), \
+                patch('subprocess.run', return_value=type('Download', (), {'stdout':blob})()):
+            return self.checkpoint(False)
+
+    def test_bounded_dashboard_round_trip_and_no_timestamp_churn(self):
+        self.stage_inputs(500)
+        codec = m.monitor_state
+        old_body = self.api.issues[0]['body']
+        self.assertEqual(self.checkpoint(True)['action'], 'prepared')
+        self.assertEqual(self.api.issues[0]['body'], old_body)
+        self.assertFalse(self.api.comments)
+        meta, b, files = self.upload()
+        self.assertEqual(json.loads(files[codec.ARCHIVE])['legacyBody'], old_body)
+        self.assertEqual(self.apply_checkpoint(meta, b)['action'], 'update')
+        current = json.loads(files[codec.CURRENT])
+        self.assertEqual(len(t.candidate_payload(json.loads(files[codec.REPORT]))), 500)
+        self.assertNotIn('candidates', current['status'])
+        self.assertIn('500', current['summary'])
+        self.assertLess(len(current['summary'].encode()), 10000)
+        self.assertEqual(t.require_saved(self.r, self.api, self.root, current=current), 183)
+        with self.assertRaises(ValueError):
+            t.require_saved(self.r, self.api, self.root)
+        self.previous = {**copy.deepcopy(self.r), 'verifiedMonitorState':current,
+                         'verifiedIssueBindings':{}}
+        self.r['checkedAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
+        self.path.write_bytes(codec.encode(self.r))
+        wrote = len(self.api.comments)
+        self.checkpoint(True)
+        meta2, b2, files2 = self.upload()
+        self.assertNotIn('legacyBody', json.loads(files2[codec.ARCHIVE]))
+        self.assertFalse(json.loads(files2[codec.ARCHIVE])['previousObservations'])
+        self.assertEqual(self.apply_checkpoint(meta2, b2)['action'], 'unchanged')
+        self.assertEqual(len(self.api.comments), wrote)
+
+    def test_wrong_upload_or_attempt_never_changes_issues(self):
+        self.stage_inputs()
+        self.checkpoint(True)
+        meta, b, files = self.upload()
+        original = copy.deepcopy(self.api.issues)
+        for change in [dict(id=92), dict(name='monitor-snapshot-7-1'), dict(expired=True),
+                       dict(digest='sha256:'+'a'*64), dict(size_in_bytes=len(b)+1),
+                       dict(workflow_run={**meta['workflow_run'],'head_sha':'c'*40})]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.apply_checkpoint({**meta,**change}, b)
+        for name in files:
+            with self.subTest(file=name), self.assertRaises(ValueError):
+                m.monitor_state.verify_upload(meta, b, {**files,name:b'{}'},
+                                              m.monitor_state.run_identity(self.env),91)
+        self.assertEqual(self.api.issues, original)
+        self.assertFalse(self.api.comments)
+
+    def test_failed_collector_or_substituted_migration_does_not_publish(self):
+        self.stage_inputs()
+        self.previous['verifiedIssueBindings'] = {}
+        bad = copy.deepcopy(self.previous)
+        bad['findings'][0]['severity'] = 'unknown'
+        with self.assertRaises(ValueError):
+            m.previous_state(self.api.issues[0], bad)
+        with self.assertRaises(ValueError):
+            m.previous_state(self.api.issues[0], None)
+        self.r.update(errors=['fixture'], scanStatus='failed')
+        self.rebuild()
+        with self.assertRaises(ValueError):
+            self.checkpoint(True)
+        self.assertFalse((self.root/m.monitor_state.CURRENT).exists())
+
+    def test_changed_dashboard_or_missing_rows_blocks_transfer(self):
+        self.stage_inputs()
+        self.checkpoint(True)
+        meta, b, files = self.upload()
+        self.apply_checkpoint(meta, b)
+        current = json.loads(files[m.monitor_state.CURRENT])
+        for issue_change in [{'number':481}, {'body':current['summary']+'extra'}, {'state':'closed'}]:
+            with self.subTest(change=issue_change), patch.dict(self.api.issues[0],issue_change), \
+                    self.assertRaises(ValueError):
+                t.require_saved(self.r, self.api, self.root, current=current)
+        with self.assertRaises(ValueError):
+            t.require_saved(self.r, self.api, self.root, projection=(self.policy,[]), current=current)
+        with self.assertRaises(ValueError):
+            self.issues()
+
+    def test_recovery_only_when_fresh_summary_matches_interrupted_write(self):
+        self.stage_inputs(3)
+        self.checkpoint(True)
+        meta, b, _ = self.upload()
+        self.apply_checkpoint(meta,b)
+        comments = len(self.api.comments)
+        # The Issue was updated, but the run never produced a successful receipt.
+        self.checkpoint(True)
+        meta, b, _ = self.upload()
+        self.assertEqual(self.apply_checkpoint(meta, b)['action'],'unchanged')
+        self.assertEqual(len(self.api.comments),comments)
+        self.api.issues[0]['body'] += 'unrelated edit'
+        with self.assertRaisesRegex(ValueError, 'differs from both'):
+            self.checkpoint(True)
+
+    def test_rotation_keeps_unreviewed_notice_but_archives_departing_observation(self):
+        self.stage_inputs(3)
+        notice = {'source':'python-blog','id':'a'*64,'contentSHA256':'b'*64,
+                  'title':'Pending','url':'https://blog.python.org/2099/fixture.html'}
+        self.r['vendorNotices']['changes'] = [notice]
+        codec=m.monitor_state
+        self.path.write_bytes(codec.encode(self.r))
+        self.checkpoint(True)
+        meta, b, files = self.upload()
+        self.apply_checkpoint(meta,b)
+        self.previous = {**copy.deepcopy(self.r),'verifiedIssueBindings':{},
+                         'verifiedMonitorState':json.loads(files[codec.CURRENT])}
+        self.r['vendorNotices']['changes'] = []
+        removed = self.r['findings'].pop()
+        self.rebuild()
+        self.path.write_bytes(codec.encode(self.r))
+        self.checkpoint(True)
+        meta, b, files = self.upload()
+        cur = json.loads(files[codec.CURRENT])
+        self.assertIn(notice, cur['status']['notices'])
+        self.assertNotIn(removed['id'], cur['summary'])
+        hist = json.loads(files[codec.ARCHIVE])
+        self.assertEqual([r['finding']['id'] for r in hist['previousObservations']], [removed['id']])
+        self.assertNotIn('legacyBody',hist)
+        self.assertEqual(self.apply_checkpoint(meta,b)['action'],'update')
+        self.assertEqual(t.require_saved(self.r,self.api,self.root,current=cur),183)
+
+    def test_snapshot_must_precede_both_publications(self):
+        workflow = (ROOT/'.github/workflows/security-checks.yml').read_text()
+        for first, second in [('--prepare','id: snapshot'),('id: snapshot','id: notice_issues'),
+                              ('id: notice_issues','id: risk_issues')]:
+            self.assertLess(workflow.index(first), workflow.index(second))
+        self.assertEqual(workflow.count('steps.snapshot.outputs.artifact-id'), 2)
+        self.assertEqual(workflow.count('build/security-monitor-current.json'), 2)
+        self.assertEqual(workflow.count('build/security-monitor-history.json'), 1)
+        self.assertNotIn('actions: write', workflow)
+
     def test_monitor_order_saves_candidates_before_closing_and_receipt(self):
         text=(ROOT/'.github/workflows/security-checks.yml').read_text()
         self.assertLess(text.index('id: notice_issues'),text.index('id: risk_issues'))

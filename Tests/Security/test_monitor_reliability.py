@@ -440,6 +440,59 @@ class ReceiptTests(unittest.TestCase):
         self.risk.write_text(json.dumps(risk))
         self.assertFalse(r.build(self.path,ENV)['complete'])
 
+    def make_checkpoint(self):
+        self.tracked_publication()
+        state=load('security-monitor-state')
+        report=json.loads(self.path.read_bytes())
+        report['monitorStateVersion']=1
+        report['riskTriage']['policySHA256']='c'*64
+        self.path.write_bytes(state.encode(report))
+        hsh=state.sha(self.path.read_bytes())
+        status=dict(candidateDigest=json.loads(self.risk.read_bytes())['candidateDigest'],
+                    triagePolicySHA256='c'*64)
+        data=dict(self.expected,schemaVersion=1,reportSHA256=hsh,historySHA256='f'*64,
+                  summary=state.issue_body(state.summary_marker(status),'summary'),status=status)
+        self.current=self.path.with_name(state.CURRENT)
+        self.current.write_bytes(state.encode(data))
+        proof=state.publication_proof(self.current.read_bytes(), 71, 'sha256:'+'e'*64)
+        for path in (self.notices,self.risk):
+            result=dict(json.loads(path.read_bytes()),reportSHA256=hsh,checkpoint=proof)
+            if path==self.notices:result.update(number=183,action='update')
+            path.write_bytes(state.encode(result))
+        receipt=r.build(self.path,ENV)
+        self.assertTrue(receipt['complete'])
+        self.path.with_name('security-monitor-receipt.json').write_bytes(state.encode(receipt))
+        return data
+
+    def test_separate_checkpoint_required_in_health_and_restore(self):
+        data=self.make_checkpoint()
+        blob=self.archive()
+        self.assertIn('scanCheckedAt', h.retained_report(blob,expected_run=self.expected))
+        self.assertIn('scanCheckedAt', h.retained_report(blob,expected_run=self.expected,restore=True))
+        for field,value in [('runId',7),('runAttempt',1),('headSHA','c'*40),('summary','edited')]:
+            with self.subTest(field=field):
+                self.current.write_text(json.dumps({**data,field:value}))
+                self.assertFalse(r.build(self.path,ENV)['complete'])
+                with self.assertRaises(ValueError):
+                    h.retained_report(self.archive(),expected_run=self.expected)
+        self.current.unlink()
+        with self.assertRaises(ValueError):
+            h.retained_report(self.archive(),expected_run=self.expected,restore=True)
+        self.assertFalse(r.build(self.path,ENV)['complete'])
+
+    def test_checkpoint_proof_must_match_both_publications(self):
+        self.make_checkpoint()
+        for path in (self.risk,self.notices):
+            original=path.read_bytes()
+            for key in ('artifactId','artifactDigest','currentSHA256'):
+                row=json.loads(original)
+                row['checkpoint'][key]=222 if key=='artifactId' else 'd'*64
+                path.write_text(json.dumps(row))
+                self.assertFalse(r.build(self.path,ENV)['complete'])
+                with self.assertRaises(ValueError):
+                    h.retained_report(self.archive(),expected_run=self.expected)
+            path.write_bytes(original)
+
     def test_restore_only_verified_successful_monitor_relations(self):
         risk=self.tracked_publication()
         blob=self.archive()

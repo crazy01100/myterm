@@ -62,6 +62,12 @@ def build(report_path, env):
         if result['complete'] and report.get('trackingVersion')==1:
             if 'pythonMaintenance' in report:
                 result['maintenanceDigest'] = state.maintenance_digest(report)
+            current_path = report_path.with_name(state.CURRENT)
+            current = current_path.read_bytes() if current_path.is_file() else None
+            if 'monitorStateVersion' in report:
+                result['checkpoint'] = publications['security-monitor-status-result.json']['checkpoint']
+            state.verify_publications(report, result, publications['security-issues-result.json'],
+                                      publications['security-monitor-status-result.json'], current)
             state.verified_bindings(report,result,publications['security-issues-result.json'],
                                     publications['security-monitor-status-result.json'])
     except (OSError,ValueError,KeyError,TypeError) as error:
@@ -73,7 +79,7 @@ def build(report_path, env):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--report',type=Path,required=True)
     args=p.parse_args();result=build(args.report,os.environ)
-    if not result.get('rdpDigest'):result['complete']=False
+    if not result.get('rdpDigest') or not result.get('checkpoint'):result['complete']=False
     path=args.report.with_name('security-monitor-receipt.json');path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(json.dumps(result,indent=2)+'\n')
     raise SystemExit(0 if result['complete'] else 1)
