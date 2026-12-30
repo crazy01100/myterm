@@ -211,6 +211,35 @@ class SparkleTests(unittest.TestCase):
             self.make_assets()
             self.assertEqual(self.evaluate(r)['outcomes'][1]['status'], 'needs-review')
 
+    def test_signed_rdp_release_never_inherits_current_source_or_legacy_package_rules(self):
+        self.pin = m.RDP_SPARKLE
+        self.make_assets()
+        r = self.report()
+        r['findings'][1]['version'] = self.pin[0]
+        self.assertEqual(self.evaluate(r)['outcomes'][1]['status'], 'needs-review')
+        hashes = {f.name: m.sha(f.read_bytes()) for f in self.f.assets.iterdir()}
+        identity = (self.f.version, self.f.build, self.f.commit, m.digest(hashes))
+        with patch.object(m, 'RDP_RELEASE', identity):
+            self.classify(r)
+            m.validate_envelope(r)
+            current, released = r['sparkleApplicability']['outcomes']
+            self.assertEqual((current['version'], released['version']), (m.VERSION, self.pin[0]))
+            self.assertFalse(m.covers(current, r['rawFindings'][1]))
+            self.assertFalse(m.covers(released, r['rawFindings'][0]))
+            self.assertFalse(m.target({**r['rawFindings'][1], 'id':'GHSA-x8vx-9cjg-vr2f'}))
+            for key, value in [('allowsPackageUpdates',True),('commit','e'*40),('build','0'),('hashes',{}),
+                               ('frameworkVersion',m.VERSION)]:
+                with self.subTest(key=key), patch.dict(released['evidence'],{key:value}):
+                    with self.assertRaises(ValueError):
+                        m.validate_envelope(r)
+        # Even a separately authenticated build with a missing package flag
+        # cannot use the historical pre-flag rules.
+        self.info.pop(m.PACKAGE_KEY)
+        self.make_assets()
+        hashes = {f.name: m.sha(f.read_bytes()) for f in self.f.assets.iterdir()}
+        with patch.object(m, 'RDP_RELEASE', (*identity[:3], m.digest(hashes))):
+            self.assertEqual(self.evaluate(self.report())['outcomes'][1]['status'], 'needs-review')
+
     def test_unreviewed_revision_and_feed_identity_preserve_release_finding(self):
         self.pin = (m.VERSION, m.PREVIOUS_SPARKLE[1])
         self.make_assets()

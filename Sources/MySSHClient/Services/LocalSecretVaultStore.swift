@@ -127,6 +127,17 @@ enum LocalSecretVaultStore {
         return payload.entries[key] == nil && !payload.suppressedLegacyEntries.contains(key)
     }
 
+    // Serialize the read, comparison and verified save across all windows.
+    static func compareAndSave(_ value: Data, replacing expected: Data?,
+                               service: String, account: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard try data(service: service, account: account) == expected else {
+            throw LocalSecretVaultError.verificationFailed
+        }
+        try save(value, service: service, account: account)
+    }
+
     static func save(_ data: Data, service: String, account: String,
                      companion: (service: String, data: Data)? = nil) throws {
         lock.lock()

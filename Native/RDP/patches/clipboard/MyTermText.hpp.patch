@@ -1,0 +1,20 @@
+--- /dev/null
++++ b/client/SDL/SDL3/MyTermText.hpp
+@@ -0,0 +1,17 @@
++// MyTerm SDL3 integration for FreeRDP 3.35.1. See MyTerm-Changes.txt.
++#pragma once
++#include <freerdp/freerdp.h>
++#include <freerdp/client/cliprdr.h>
++
++// One native client and exactly one connection per helper process.
++class MyTermText final
++{
++public:
++    static bool configure(rdpSettings* settings);
++    static bool permittedConfiguration(const rdpSettings* settings);
++    static void install();
++    static void uninstall();
++    static void cancel();
++    bool init(CliprdrClientContext* channel);
++    bool uninit(CliprdrClientContext* channel);
++};

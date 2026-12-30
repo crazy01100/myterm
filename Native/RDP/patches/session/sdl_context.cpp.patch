@@ -1,32 +1,20 @@
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
-@@ -1,3 +1,4 @@
+@@ -0,0 +1 @@
 +// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
- /**
-  * FreeRDP: A Remote Desktop Protocol Implementation
-  * SDL Client
-@@ -43,6 +44,8 @@
- #include <freerdp/client/geometry.h>
- #include <freerdp/gdi/gdi.h>
- #include <freerdp/client/monitor.h>
+@@ -45,0 +47,3 @@
 +#include "Observer.hpp"
 +#include "Context.hpp"
- 
- static constexpr auto sdl_allow_screensaver = "sdl-allow-screensaver";
- static constexpr auto sdl_connection_dialog = "sdl-connection-dialog";
-@@ -69,7 +72,7 @@
- 	instance->LogonErrorInfo = sdl_logon_error_info;
- 	instance->PresentGatewayMessage = sdl_present_gateway_message;
- 	instance->ChooseSmartcard = sdl_choose_smartcard;
++#include "Drawing.hpp"
+@@ -54 +58 @@
+-      _clip(this), _rail(this), _dialog(_log)
++      _rail(this), _dialog(_log)
+@@ -72 +76 @@
 -	instance->RetryDialog = sdl_retry_dialog;
 +	instance->RetryDialog = nullptr;
- 	instance->GetAccessToken = client_failsafe_get_access_token;
- 
- 	/* TODO: Client display set up */
-@@ -337,25 +340,9 @@
- 
- 	sdl->_credentialsRead = false;
- 
+@@ -282,0 +287 @@
++            !freerdp_settings_get_bool(settings, FreeRDP_DynamicResolutionUpdate) &&
+@@ -340,19 +345,3 @@
 -	/* Settings are consistent at this point, the dialog can be created. */
 -	auto prefs = SdlPref::instance();
 -	auto dialog = prefs->get_bool("SDL_ConnectionDialog", true);
@@ -49,38 +37,32 @@
 +	// MyTerm presents progress and cancellation on the originating card.
 +    // Keep certificate dialogs and the post-authentication desktop separate.
 +    return TRUE;
- }
- 
- /* Called after a RDP connection was successfully established.
-@@ -824,7 +811,9 @@
- 	WINPR_ASSERT(instance);
- 
- 	_rdpThreadRunning = true;
+@@ -777,0 +767 @@
++	sdl->_awaitingPixels.store(false);
+@@ -827 +817,3 @@
 -	BOOL rc = freerdp_connect(instance);
 +	if (!MyTermObservation::begin(instance, accountHint))return sdl::error::CONN_FAILED;
 +    BOOL rc = freerdp_connect(instance);
 +    MyTermObservation::connection(rc, context());
- 
- 	rdpSettings* settings = context()->settings;
- 	WINPR_ASSERT(settings);
-@@ -997,7 +986,8 @@
- 		free(msg);
- 	}
- 
+@@ -1000 +992,2 @@
 -	freerdp_disconnect(instance);
 +	MyTermObservation::emit(MyTermObservation::Note::Lost);
 +    freerdp_disconnect(instance);
- 
- 	return exit_code;
- }
-@@ -1056,23 +1046,15 @@
- 	if (!gdi || !surface)
- 		return true;
- 
+@@ -1044,0 +1038,10 @@
++int SdlContext::displayWaitMs()
++{
++    if (!isConnected() || !freerdp_settings_get_bool(context()->settings,FreeRDP_DynamicResolutionUpdate))
++        return 1000;
++    auto* window = overlayWindow();
++    const bool busy = desk::held.dragging() || _awaitingPresentation.load() ||
++        std::any_of(desk::held.keys.begin(), desk::held.keys.end(), [](bool key){ return key; });
++    return _disp.pollWindow(window ? window->window() : nullptr,busy);
++}
++
+@@ -1059,2 +1061,0 @@
 -	auto size = window.rect();
 -
- 	if (useLocalScale())
- 	{
+@@ -1063,13 +1064,10 @@
 -		window.setOffsetX(0);
 -		window.setOffsetY(0);
 -		if (gdi->width < size.w)
@@ -96,39 +78,41 @@
 -			            static_cast<float>(size.h) / static_cast<float>(gdi->height) };
 +
 +        if (!fixedDesk::Viewport::fit(surface->w,surface->h,1,1,1,1)) return false;
-+        desk::width=surface->w; desk::height=surface->h;
 +        if (fixedDesk::hidden(window.window())) return true;
-+        auto fit=desk::box(window.id());
++        if (_awaitingPixels.load()) {
++            window.updateSurface(nullptr);
++            return true;
++        }
++        auto fit=fixedDesk::viewport(window.window(),surface->w,surface->h);
 +        if (!fit) return true;
 +        _localScale={float(fit->dw)/float(surface->w),float(fit->dh)/float(surface->h)};
- 		if (!window.drawScaledRects(surface, _localScale, rects))
- 			return false;
- 	}
-@@ -1405,6 +1387,7 @@
- bool SdlContext::handleEvent(const SDL_MouseMotionEvent& ev)
- {
- 	SDL_Event copy{};
+@@ -1088,2 +1086,10 @@
+-	window.updateSurface((&window == overlayWindow()) ? &_overlay : nullptr);
+-	return true;
++    const auto before = drawing::frames;
++    window.updateSurface((&window == overlayWindow()) ? &_overlay : nullptr);
++    if (drawing::frames != before && useLocalScale()) {
++        const bool changed = desk::width != surface->w || desk::height != surface->h;
++        desk::width = surface->w;
++        desk::height = surface->h;
++        if (changed) _disp.presented(surface->w,surface->h);
++        _awaitingPresentation.store(false);
++    }
++    return true;
+@@ -1362 +1368 @@
+-sdlClip& SdlContext::getClipboardChannelContext()
++MyTermText& SdlContext::getClipboardChannelContext()
+@@ -1407,0 +1414 @@
 +	if(!desk::active(ev.windowID))return true;
- 	copy.motion = ev;
- 	/* SDL follows a release outside the window with a motion clamped to its edge: drop it. */
- 	if (_rail.enabled() && (ev.state == 0) && (ev.windowID == _lastRelease.window) &&
-@@ -1438,6 +1421,7 @@
- bool SdlContext::handleEvent(const SDL_MouseWheelEvent& ev)
- {
- 	SDL_Event copy{};
+@@ -1440,0 +1448 @@
 +	if(!desk::active(ev.windowID))return true;
- 	copy.wheel = ev;
- 	SDL_FPoint pos{};
- 	if (!screenToRdp(ev.windowID, { ev.mouse_x, ev.mouse_y }, pos))
-@@ -1453,6 +1437,30 @@
- 		return false;
- 
- 	auto window = getWindowForId(ev.windowID);
+@@ -1455,0 +1464,25 @@
 +    if (window && isConnected()) {
 +        switch(ev.type) {
 +        case SDL_EVENT_WINDOW_FOCUS_LOST:
 +        case SDL_EVENT_WINDOW_MINIMIZED:
 +        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
++            _clip.cancel();
 +            if(!desk::held.release([&](SDL_Scancode code){
 +                SDL_KeyboardEvent up{};up.type=SDL_EVENT_KEY_UP;up.windowID=ev.windowID;
 +                up.scancode=code;up.key=SDL_GetKeyFromScancode(code,SDL_KMOD_NONE,false);
@@ -148,31 +132,13 @@
 +        default:break;
 +        }
 +    }
- 	if (!window)
- 	{
- 		/* RAIL windows aren't in _windows; handle their events here. */
-@@ -1567,6 +1575,7 @@
- 				return false;
- 			if (!restoreCursor())
- 				return false;
+@@ -1569,0 +1603 @@
 +			MyTermObservation::redraw(ev.data1,ev.data2);
- 			updateWindowInfo();
- 			break;
- 		case SDL_EVENT_WINDOW_RESTORED:
-@@ -1590,7 +1599,8 @@
- 		break;
- 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
- 		{
+@@ -1593 +1627,2 @@
 -			SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
 +			MyTermObservation::emit(MyTermObservation::Note::Closed);
 +            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
- 			std::ignore = abortConnect();
- 		}
- 		break;
-@@ -1667,9 +1677,17 @@
- 	}
- 
- 	SDL_FPoint pos{};
+@@ -1670,3 +1705,11 @@
 -	if (!screenToRdp(ev.windowID, { ev.x, ev.y }, pos))
 -		return true;
 -	copy.button.x = pos.x;
@@ -187,13 +153,7 @@
 +    }
 +    desk::held.buttons[key]=down;
 +    copy.button.x = pos.x;
- 	copy.button.y = pos.y;
- 
- 	if (_rail.enabled() && _rail.ownsWindow(ev.windowID))
-@@ -1801,10 +1819,12 @@
- bool SdlContext::screenToRdp(SDL_WindowID id, const SDL_FPoint& pos, SDL_FPoint& rpos,
-                              SDL_FPoint* delta)
- {
+@@ -1804,4 +1847,6 @@
 -	if (_rail.enabled() && _rail.dragPointer(id, rpos))
 -		return true;
 -	const auto origin = inputOrigin();
@@ -204,13 +164,7 @@
 +        return true;
 +    const auto origin = inputOrigin();
 +    std::optional<size_t> source;
- 	const auto windows = inputWindows(id, origin, source);
- 	if (!source)
- 		return false;
-@@ -1917,8 +1937,15 @@
- 	if (!renderer)
- 		return pos;
- 
+@@ -1920,2 +1965,9 @@
 -	SDL_FPoint rpos{};
 -	if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
 +
@@ -222,39 +176,76 @@
 +    }
 +    SDL_FPoint rpos{};
 +    if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
- 		return {};
- 	return applyLocalScaling(rpos);
- }
-@@ -1926,7 +1953,9 @@
- SDL_FRect SdlContext::pixelToScreen(SDL_WindowID id, const SDL_FRect& pos, bool round)
- {
- 	const auto fpos = pixelToScreen(id, SDL_FPoint{ pos.x, pos.y });
+@@ -1929 +1981,3 @@
 -	const auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
 +	auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
 +    auto base = pixelToScreen(id, SDL_FPoint{0,0});
 +    size.x-=base.x;size.y-=base.y;
- 	SDL_FRect r{ fpos.x, fpos.y, size.x, size.y };
- 	if (round)
- 	{
-@@ -1965,7 +1994,10 @@
- 
- 	switch (ev.type)
- 	{
+@@ -1963,6 +2017,16 @@
+-	if (!isConnected())
+-		return true;
+-
+-	switch (ev.type)
+-	{
 -		case SDL_EVENT_FINGER_DOWN:
++    if (!isConnected()) return true;
++
++    // Only start a resize after all held inputs have drained. Preserve releases
++    // if an unsolicited desktop resize arrives during a drag.
++    if ((ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_WHEEL ||
++         ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_FINGER_DOWN ||
++         ev.type == SDL_EVENT_FINGER_MOTION || ev.type == SDL_EVENT_PEN_DOWN ||
++         ev.type == SDL_EVENT_PEN_MOTION || ev.type == SDL_EVENT_PEN_BUTTON_DOWN) &&
++        (_awaitingPresentation.load() || _disp.changing())) return true;
++
++    switch (ev.type)
++    {
 +        case SDL_EVENT_TEXT_INPUT:
 +        case SDL_EVENT_TEXT_EDITING:
 +            return true; // use scancodes only; composition remains on the remote desktop
 +        case SDL_EVENT_FINGER_DOWN:
- 		case SDL_EVENT_FINGER_UP:
- 		case SDL_EVENT_FINGER_MOTION:
- 		{
-@@ -2011,7 +2043,8 @@
- 		case SDL_EVENT_KEY_UP:
- 		{
- 			const auto& cev = ev.key;
+@@ -1988,3 +2052,2 @@
+-		case SDL_EVENT_MOUSE_MOTION:
+-
+-		{
++        case SDL_EVENT_MOUSE_MOTION:
++        {
+@@ -2007,2 +2070 @@
+-			const auto& cev = ev.clipboard;
+-			return getClipboardChannelContext().handleEvent(cev);
++			return true; // No automatic clipboard forwarding.
+@@ -2014 +2076,2 @@
 -			return getInputChannelContext().handleEvent(cev);
 +			if(!getWindowForId(cev.windowID) || !desk::held.key(cev,desk::active(cev.windowID)))return true;
 +            return getInputChannelContext().handleEvent(cev);
- 		}
- 		default:
- 			return true;
+@@ -2108,2 +2171,3 @@
+-	if (freerdp_settings_get_bool(context()->settings, FreeRDP_SmartSizing))
+-		return true;
++    if (freerdp_settings_get_bool(context()->settings, FreeRDP_SmartSizing) ||
++        freerdp_settings_get_bool(context()->settings, FreeRDP_DynamicResolutionUpdate))
++        return true;
+@@ -2126 +2190 @@
+-	return !dynResize && !fs && !multimon;
++	return !multimon && (dynResize || !fs);
+@@ -2193,5 +2257,11 @@
+-	gdi = context->gdi;
+-	if (!gdi_resize(gdi, freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth),
+-	                freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight)))
+-		return FALSE;
+-	return sdl->createPrimary();
++    gdi = context->gdi;
++    const auto width = freerdp_settings_get_uint32(settings,FreeRDP_DesktopWidth);
++    const auto height = freerdp_settings_get_uint32(settings,FreeRDP_DesktopHeight);
++    if (!width || !height || width > 3840 || height > 2160) return FALSE;
++    if (gdi->width == static_cast<int>(width) && gdi->height == static_cast<int>(height))
++        return TRUE;
++    sdl->_awaitingPresentation.store(true);
++    sdl->_awaitingPixels.store(true);
++    sdl->_primary.reset();
++    if (!gdi_resize(gdi,width,height)) return FALSE;
++    return sdl->createPrimary();
+@@ -2456 +2526,3 @@
+-	bool use = (dyn && enable) || smart;
++	// Even without DISP the local renderer can scale the last usable surface.
++    bool use = dyn || smart;
++    (void)enable;

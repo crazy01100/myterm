@@ -5,6 +5,7 @@ import Combine
 enum RDPDesktopPreferences {
     static let native = "rdp.useMyTerm.v1"
     static let acceleration = "rdp.metal.v1"
+    static let dynamicResolution = "rdp.dynamicResolution.v1"
     static let willOpen = Notification.Name("MyTerm.Dev.RDPWillOpen")
     static var useNative: Bool {
         RDPDesktopEngine.supported && UserDefaults.standard.bool(forKey: native)
@@ -45,6 +46,8 @@ final class RDPDesktopSessions: ObservableObject {
         var attempt = RDPDesktopAttempt()
         var approved = false
         var usedPassword = false
+        var trust: RDPPeerCheck?
+        var revoked = false
         var phase = Phase.opening
 
         init(_ target: RDPSelection, _ worker: RDPDesktopWorker, history: RDPDesktopHistoryStore,
@@ -150,6 +153,34 @@ final class RDPDesktopSessions: ObservableObject {
         session.history.end(session.attempt.id, session.attempt.confirmed ? .closed : .cancelled)
         remove(session, stop: true)
     }
+    // A block revokes pending handoffs and clipboard access immediately.
+    // Do not terminate an already logged-in desktop without explicit consent.
+    func revoke(_ key: RDPTrustKey, scope: String) -> Set<UUID> {
+        var active = Set<UUID>()
+        for session in Array(sessions.values) + Array(unlinked.values) {
+            guard session.trust?.scope == scope, session.trust?.key == key else { continue }
+            session.revoked = true
+            session.trust?.cancel()
+            if session.attempt.confirmed {
+                active.insert(session.attempt.id)
+            } else {
+                session.history.end(session.attempt.id, .certificate)
+                remove(session, stop: true)
+            }
+        }
+        return active
+    }
+
+    func closeRevoked(_ ids: Set<UUID>) {
+        for session in Array(sessions.values) + Array(unlinked.values)
+            where session.revoked && ids.contains(session.attempt.id) {
+            session.history.end(session.attempt.id, .closed)
+            unlinked.removeValue(forKey: session.attempt.id)
+            remove(session, stop: false)
+            session.worker.stop()
+        }
+    }
+
     func closeAll(reason: RDPDesktopRecord.Reason = .partition) {
         let old = Array(sessions.values) + Array(unlinked.values)
         sessions.removeAll()
@@ -174,11 +205,19 @@ final class RDPDesktopSessions: ObservableObject {
         NotificationCenter.default.post(name: RDPDesktopPreferences.willOpen, object: nil)
         if let existing = sessions[item.id] {
             guard existing.matches(item) else { throw RDPDesktopFailure.target }
+            guard !existing.revoked else { throw RDPDesktopFailure.certificate }
             existing.worker.bringForward()
             return
         }
         let session = Session(item, create(), history: store.desktopHistory, error: error)
         if let worker = session.worker as? RDPDesktopProcess {
+            let check = try RDPPeerCheck(key: RDPTrustKey(request), scope: store.scope,
+                store: .shared, auth: LocalUserAuthentication(reason: "在這台 Mac 記住已核對的遠端桌面憑證")) {
+                [weak self, weak session] in
+                guard let self, let session, !session.revoked else { return false }
+                return self.isCurrent(session)
+            }
+            session.trust = check
             let duplicate = store.selections.contains {
                 $0.id != item.id && $0.profile.displayName == item.profile.displayName
             }
@@ -187,13 +226,23 @@ final class RDPDesktopSessions: ObservableObject {
             let parent = NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow ?? NSApp.keyWindow
             let login = RDPDesktopLogin(parent: parent, request: request,
                                          title: title) { [weak self, weak store, weak session] peer in
-                guard let self, let store, let session, session.approved, self.isCurrent(session)
+                guard let self, let store, let session, session.approved, check.permitsDelivery(), self.isCurrent(session)
                 else { throw RDPDesktopFailure.target }
                 let secret = try store.loginPassword(item, peer: peer, reviewed: reviewed)
                 session.usedPassword = secret != nil
                 return secret
             }
-            worker.configure(title: title, login: login)
+            let dynamic = UserDefaults.standard.bool(forKey: RDPDesktopPreferences.dynamicResolution)
+            worker.configure(title: title, login: login, check: check, dynamicResolution: dynamic) { [weak self, weak session, weak store] in
+                guard let self, let session, let store, self.source === store,
+                      self.sessions[item.id] === session, session.approved,
+                      !session.revoked, session.attempt.permitsTextTransfer, session.phase == .online,
+                      let live = store.selections.first(where: { $0.id == item.id }),
+                      session.matches(live), live.profile.sameTarget(as: item.profile),
+                      let entry = try? store.current(live), !entry.confirmTarget, !entry.conflict
+                else { return false }
+                return true
+            }
         }
         let id = session.attempt.id
         session.history.begin(id, card: item.id, profile: item.profile)

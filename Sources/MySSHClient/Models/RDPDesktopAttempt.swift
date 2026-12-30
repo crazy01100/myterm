@@ -6,7 +6,7 @@ import Foundation
 enum RDPDesktopSignal: UInt8, CaseIterable {
     case started = 1, activated, active, inactive, ready
     case logon, longLogon, plainLogon, extended, warning
-    case rejected, failure, cancelled, closed, disconnected, trustFailed, resized, metal, software, fullscreen, windowed, confirmTarget
+    case rejected, failure, cancelled, closed, disconnected, trustFailed, resized, metal, software, fullscreen, windowed, confirmTarget, reviewCertificate
 }
 
 struct RDPDesktopFrame {
@@ -42,6 +42,10 @@ struct RDPDesktopAttempt {
     private var ready = false
     private var notified = false
 
+    var permitsTextTransfer: Bool {
+        confirmed && activated && active && ready && terminal == nil
+    }
+
     init(id: UUID = UUID()) { self.id = id }
 
     var login: Login {
@@ -70,7 +74,7 @@ struct RDPDesktopAttempt {
         case .inactive: active = false; activated = false
         case .ready: ready = true
         case .logon, .longLogon, .plainLogon: notified = true
-        case .extended, .resized, .metal, .software, .fullscreen, .windowed, .confirmTarget: break
+        case .extended, .resized, .metal, .software, .fullscreen, .windowed, .confirmTarget, .reviewCertificate: break
         case .warning:
             // A prompt can put a session back at the login screen.
             if !confirmed { notified = false }

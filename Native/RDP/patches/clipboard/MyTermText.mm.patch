@@ -1,0 +1,1144 @@
+--- /dev/null
++++ b/client/SDL/SDL3/MyTermText.mm
+@@ -0,0 +1,1141 @@
++// MyTerm private SDL3 client. See MyTerm-Changes.txt.
++// The stock SDL clipboard, its file adapter and its event forwarding are not linked.
++#import <AppKit/AppKit.h>
++#include <poll.h>
++#include <unistd.h>
++#include <algorithm>
++#include <cstring>
++#include <arpa/inet.h>
++#include <freerdp/utils/cliprdr_utils.h>
++#include <sys/socket.h>
++#include <mutex>
++#include <chrono>
++#include <SDL3/SDL.h>
++#include "MyTermText.hpp"
++#include <freerdp/input.h>
++
++// Attached to the SDL content view, never a separate key window. All
++// layout is in AppKit points and never affects the renderer or input map.
++@interface MTRDPFileHUD : NSVisualEffectView
++@property(nonatomic,strong) NSImageView* symbol;
++@property(nonatomic,strong) NSTextField *file, *status, *amount;
++@property(nonatomic,strong) NSProgressIndicator* track;
++- (void)showName:(NSString*)name upload:(BOOL)upload bytes:(uint32_t)value total:(uint32_t)total
++           known:(BOOL)known finished:(BOOL)finished;
++- (void)showFailure:(NSString*)reason;
++@end
++
++@implementation MTRDPFileHUD
++- (BOOL)isFlipped { return YES; }
++- (NSView*)hitTest:(NSPoint)point { return nil; }
++- (BOOL)acceptsFirstResponder { return NO; }
++- (BOOL)mouseDownCanMoveWindow { return NO; }
++- (instancetype)initWithFrame:(NSRect)frame {
++    self=[super initWithFrame:frame];
++    if (!self) return nil;
++    self.material=NSVisualEffectMaterialHUDWindow;
++    self.blendingMode=NSVisualEffectBlendingModeWithinWindow;
++    self.state=NSVisualEffectStateActive;
++    self.wantsLayer=YES;
++    self.layer.cornerRadius=14;
++    self.layer.masksToBounds=YES;
++    _symbol=[NSImageView new];
++    _symbol.symbolConfiguration=[NSImageSymbolConfiguration configurationWithPointSize:16 weight:NSFontWeightSemibold];
++    _file=[NSTextField labelWithString:@""];
++    _file.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
++    _file.lineBreakMode=NSLineBreakByTruncatingMiddle;
++    _file.maximumNumberOfLines=1;
++    _status=[NSTextField labelWithString:@""];
++    _status.font=[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
++    _status.alignment=NSTextAlignmentRight;
++    _amount=[NSTextField labelWithString:@""];
++    _amount.font=[NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
++    _amount.textColor=NSColor.secondaryLabelColor;
++    _track=[NSProgressIndicator new];
++    _track.style=NSProgressIndicatorStyleBar;
++    _track.displayedWhenStopped=YES;
++    _track.controlSize=NSControlSizeSmall;
++    _track.minValue=0; _track.maxValue=1;
++    for (NSView* view in @[_symbol,_file,_status,_track,_amount]) [self addSubview:view];
++    return self;
++}
++- (void)layout {
++    [super layout];
++    const CGFloat w=NSWidth(self.bounds);
++    _symbol.frame=NSMakeRect(14,10,19,19);
++    _file.frame=NSMakeRect(40,11,MAX(0,w-120),18);
++    _status.frame=NSMakeRect(MAX(0,w-78),12,62,17);
++    _track.frame=NSMakeRect(16,34,MAX(0,w-32),9);
++    _amount.frame=NSMakeRect(15,_track.hidden ? 32 : 49,MAX(0,w-30),_track.hidden ? 34 : 16);
++}
++static NSString* transferBytes(uint32_t bytes) {
++    if (bytes<1024) return [NSString stringWithFormat:@"%u B",bytes];
++    if (bytes<1048576) return [NSString stringWithFormat:@"%.1f KiB",bytes/1024.0];
++    return [NSString stringWithFormat:@"%.1f MiB",bytes/1048576.0];
++}
++- (void)showName:(NSString*)name upload:(BOOL)upload bytes:(uint32_t)value total:(uint32_t)total
++           known:(BOOL)known finished:(BOOL)finished {
++    NSString* direction=upload?@"傳送至 Windows":@"複製到 Mac";
++    _symbol.image=[NSImage imageWithSystemSymbolName:finished?@"checkmark.circle.fill":
++        (upload?@"arrow.up.circle.fill":@"arrow.down.circle.fill") accessibilityDescription:direction];
++    _symbol.contentTintColor=finished?NSColor.systemGreenColor:NSColor.controlAccentColor;
++    _file.stringValue=name.length?name:direction;
++    _track.hidden=NO;
++    _track.indeterminate=!known;
++    if (known) {
++        [_track stopAnimation:nil];
++        double fraction=finished?1.0:(total?std::min(0.99,double(value)/total):0.0);
++        _track.doubleValue=fraction;
++        _amount.stringValue=[NSString stringWithFormat:@"%@ / %@",transferBytes(finished?total:value),transferBytes(total)];
++        _status.stringValue=finished?(upload?@"已送出":@"可貼上"):
++            [NSString stringWithFormat:@"%u%%",total?static_cast<unsigned>(std::min<uint64_t>(99,(uint64_t(value)*100)/total)):0];
++    } else {
++        [_track startAnimation:nil];
++        _status.stringValue=@"";
++        _amount.stringValue=@"準備中";
++    }
++    [_track setAccessibilityLabel:direction];
++}
++- (void)showFailure:(NSString*)reason {
++    [_track stopAnimation:nil];
++    _track.hidden=YES;
++    _symbol.image=[NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill" accessibilityDescription:@"傳輸失敗"];
++    _symbol.contentTintColor=NSColor.systemOrangeColor;
++    _file.stringValue=@"檔案傳輸未完成";
++    _status.stringValue=@"";
++    _amount.textColor=NSColor.labelColor;
++    _amount.maximumNumberOfLines=2;
++    _amount.lineBreakMode=NSLineBreakByWordWrapping;
++    _amount.stringValue=reason;
++}
++@end
++
++namespace {
++constexpr NSUInteger limit = 1024 * 1024;
++constexpr UINT32 unicodeText = 13; // CF_UNICODETEXT
++constexpr uint8_t toWindows = 1, toMac = 2;
++NSString* const owner = @"tw.local.MySSHClient.rdp-text";
++using Clock = std::chrono::steady_clock;
++constexpr UINT32 textMask = CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL;
++
++NSString* normalized(NSString* value) {
++    return [[value stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
++                   stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
++}
++
++bool validText(const uint8_t* bytes, NSUInteger length) {
++    bool pair = false;
++    for (NSUInteger i=0; i<length; i+=2) {
++        const unsigned unit = bytes[i] | (static_cast<unsigned>(bytes[i+1]) << 8);
++        if (!unit || pair != (unit>=0xdc00 && unit<=0xdfff)) return false;
++        pair = unit>=0xd800 && unit<=0xdbff;
++    }
++    return !pair;
++}
++
++NSMutableData* encode(NSString* value) {
++    if (!value.length || value.length >= limit / 2 ||
++        [value rangeOfString:@"\0" options:NSLiteralSearch].location != NSNotFound) return nil;
++    NSString* windows = [normalized(value) stringByReplacingOccurrencesOfString:@"\n" withString:@"\r\n"];
++    if (windows.length >= limit / 2) return nil;
++    NSMutableData* data = [NSMutableData dataWithLength:(windows.length + 1) * 2];
++    NSUInteger length = 0;
++    if (![windows getBytes:data.mutableBytes maxLength:data.length - 2 usedLength:&length
++           encoding:NSUTF16LittleEndianStringEncoding options:0 range:NSMakeRange(0,windows.length)
++           remainingRange:nullptr] || length + 2 != data.length) return nil;
++    return validText(static_cast<const uint8_t*>(data.bytes), length) ? data : nil;
++}
++
++NSString* decode(NSData* data) {
++    if (data.length < 4 || data.length > limit || data.length % 2) return nil;
++    const auto* bytes = static_cast<const uint8_t*>(data.bytes);
++    if (bytes[data.length-2] || bytes[data.length-1]) return nil;
++    if (!validText(bytes,data.length-2)) return nil;
++    NSString* decoded = [[NSString alloc] initWithBytes:bytes length:data.length-2
++                                               encoding:NSUTF16LittleEndianStringEncoding];
++    return normalized(decoded);
++}
++
++bool plain(NSPasteboard* board) {
++    if (board.pasteboardItems.count != 1 || ![board.types containsObject:NSPasteboardTypeString]) return false;
++    for (NSString* type in board.types) {
++        // Credential markers describe plain text. A user gesture permits the
++        // string only; never forward the marker or re-export a received item.
++        if ([type isEqual:owner] ||
++            [type isEqual:NSPasteboardTypeFileURL] || [type isEqual:NSPasteboardTypeURL] ||
++            [type isEqual:NSPasteboardTypePNG] || [type isEqual:NSPasteboardTypeTIFF] ||
++            [type isEqual:@"NSFilenamesPboardType"] || [type containsString:@"filepromise"] ||
++            [type containsString:@"file-url"]) return false;
++    }
++    return true;
++}
++
++// Serialized, one request outstanding. A timed-out decision can never authorize a later transfer.
++bool permission(uint8_t operation) {
++    if ((operation != toWindows && operation != toMac) || !NSApp.active || !NSApp.keyWindow || NSApp.modalWindow ||
++        !SDL_GetKeyboardFocus()) return false;
++    static bool connected = true;
++    if (!connected) return false;
++    pollfd socket{11, POLLIN, 0};
++    uint8_t reply = 0;
++    if (send(11, &operation, 1, MSG_DONTWAIT) != 1 || poll(&socket, 1, 500) != 1 ||
++        socket.revents != POLLIN || recv(11, &reply, 1, MSG_DONTWAIT) != 1) {
++        connected = false;
++        return false;
++    }
++    return reply == operation && NSApp.active && NSApp.keyWindow && SDL_GetKeyboardFocus();
++}
++
++// WinPR channel callbacks and the AppKit command thread share only this bounded mailbox.
++// Never wait for AppKit, the pasteboard or the parent under this lock.
++struct Channel {
++    std::mutex mutex;
++    CliprdrClientContext* link = nullptr;
++    bool ready = false, remote = false, queued = false;
++    uint64_t revision = 0, serial = 0, offer = 0, awaitingAck = 0, awaitingData = 0;
++    uint64_t ack = 0, request = 0, response = 0;
++    bool accepted = false, oversized = false;
++    NSData* incoming = nil;
++} wire;
++
++enum class Step { idle, announcing, sending, selecting, fetching };
++struct Transfer {
++    Step step = Step::idle;
++    uint64_t id = 0, revision = 0;
++    NSInteger stamp = 0;
++    Clock::time_point until;
++    NSMutableData* outgoing = nil;
++    void clear() {
++        if (outgoing) [outgoing resetBytesInRange:NSMakeRange(0,outgoing.length)];
++        outgoing = nil;
++        step = Step::idle;
++        id = 0;
++    }
++    bool current(NSPasteboard* board) const {
++        return step != Step::idle && until > Clock::now() && stamp == board.changeCount;
++    }
++} task; // Main thread only.
++
++void expire() {
++    const auto id = task.id;
++    task.clear();
++    std::lock_guard guard(wire.mutex);
++    if (id && wire.offer == id) wire.offer = 0;
++    // No correlation ID on the wire: keep stale response slots until drained.
++}
++
++bool shortcut(CliprdrClientContext* link, UINT8 key) {
++    if (!link || !link->rdpcontext || !link->rdpcontext->input) return false;
++    auto input = link->rdpcontext->input;
++    if (!freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, 0x1D)) return false;
++    const bool down = freerdp_input_send_keyboard_event(input, KBD_FLAGS_DOWN, key);
++    const bool up = freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, key);
++    const bool released = freerdp_input_send_keyboard_event(input, KBD_FLAGS_RELEASE, 0x1D);
++    return down && up && released;
++}
++
++bool fetchLocked() {
++    if (!wire.link || !wire.remote || wire.awaitingData) return false;
++    CLIPRDR_FORMAT_DATA_REQUEST request{};
++    request.requestedFormatId = unicodeText;
++    task.step = Step::fetching;
++    task.revision = wire.revision;
++    wire.awaitingData = task.id;
++    return wire.link->ClientFormatDataRequest(wire.link,&request) == CHANNEL_RC_OK;
++}
++
++UINT respondLocked(NSData* data) {
++    if (!wire.link) return CHANNEL_RC_OK;
++    CLIPRDR_FORMAT_DATA_RESPONSE reply{};
++    reply.common.msgFlags = data ? CB_RESPONSE_OK : CB_RESPONSE_FAIL;
++    reply.common.dataLen = static_cast<UINT32>(data.length);
++    reply.requestedFormatData = static_cast<const BYTE*>(data.bytes);
++    return wire.link->ClientFormatDataResponse(wire.link,&reply);
++}
++
++bool commit(NSPasteboard* board, NSString* text, NSInteger expected) {
++    NSPasteboardItem* item = [NSPasteboardItem new];
++    if (!text.length || ![item setString:text forType:NSPasteboardTypeString] ||
++        ![item setString:@"1" forType:owner] || board.changeCount != expected) return false;
++    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
++    return [board writeObjects:@[item]];
++}
++
++void message(NSString* title) {
++    if (!NSApp.active || !NSApp.keyWindow || NSApp.modalWindow) return;
++    NSAlert* alert = [NSAlert new];
++    alert.messageText = title;
++    [alert addButtonWithTitle:@"好"];
++    [alert runModal];
++}
++
++// A per-session, gesture-bound file stream. The parent alone handles user URLs.
++// All CLIPRDR and parent transitions below serialize on wire.mutex. Socket
++// writes are nonblocking; a partial frame poisons this stream, never text.
++namespace Files {
++constexpr uint32_t limitBytes = 100 * 1024 * 1024, block = 32768;
++constexpr uint32_t descriptorID = 0xC081;
++constexpr char descriptorName[] = "FileGroupDescriptorW";
++constexpr uint32_t fileMask = CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES;
++constexpr uint32_t capabilities = CB_STREAM_FILECLIP_ENABLED | CB_USE_LONG_FORMAT_NAMES;
++enum class State { idle, choosing, listing, reviewing, saving, announcing, offered, reading, fetching, writing };
++enum Op : uint8_t { Select=1, Save=2, Read=3, Write=4, Done=5, Cancel=6, Fail=7, Inspect=8, Visible=9 };
++struct Job {
++    State state = State::idle;
++    uint32_t id = 0, size = 0, cursor = 0, wanted = 0, stream = 0, requests = 0;
++    uint64_t revision = 0;
++    Clock::time_point deadline;
++    NSData* descriptor = nil;
++    NSString* label = nil;
++    NSString* validatedName = nil;
++    NSMutableData* buffer = nil;
++    bool listed = false, inFlight = false, pasteOnAck = false;
++    void touch() { deadline = Clock::now() + std::chrono::seconds(60); }
++} job;
++static int port = -1;
++static bool supported = false;
++static uint32_t nextID = 0, nextStream = 0, remoteFormat = 0;
++static uint64_t fileListSlot = 0, announceSlot = 0;
++static dispatch_source_t reader, timer;
++static NSMutableData* input;
++static NSInteger stamp;
++
++uint32_t get32(const uint8_t* p) {
++    return (uint32_t(p[0])<<24) | (uint32_t(p[1])<<16) | (uint32_t(p[2])<<8) | p[3];
++}
++bool sendParent(Op op, uint32_t value=0, const void* bytes=nullptr, uint32_t n=0) {
++    if (port<0 || n>block || (n && !bytes)) return false;
++    uint8_t header[13]{op};
++    auto put = [&](int at, uint32_t v) { v=htonl(v); std::memcpy(header+at,&v,4); };
++    put(1,job.id); put(5,value); put(9,n);
++    iovec parts[]={{header,13},{const_cast<void*>(bytes),n}};
++    msghdr msg{};
++    msg.msg_iov=parts;
++    msg.msg_iovlen=n?2:1;
++    if (sendmsg(port,&msg,MSG_DONTWAIT)==ssize_t(n+13)) return true;
++    shutdown(port,SHUT_RDWR);
++    port=-1;
++    return false;
++}
++bool active() { return job.state != State::idle; }
++bool live() {
++    return active() && port>=0 && supported && wire.ready && wire.link &&
++           job.revision==wire.revision && Clock::now()<job.deadline;
++}
++UINT reply(uint32_t stream, bool ok, const void* data=nullptr, uint32_t length=0) {
++    if (!wire.link) return CHANNEL_RC_OK;
++    CLIPRDR_FILE_CONTENTS_RESPONSE r{};
++    r.common.msgFlags=ok?CB_RESPONSE_OK:CB_RESPONSE_FAIL;
++    r.common.dataLen=4+length;
++    r.streamId=stream;
++    r.cbRequested=length;
++    r.requestedData=static_cast<const BYTE*>(data);
++    return wire.link->ClientFileContentsResponse(wire.link,&r);
++}
++namespace HUD { void finish(uint32_t id, Op result, NSString* reason); void sent(uint32_t,NSString*,uint32_t); }
++void end(Op op=Fail) {
++    if (!active()) return;
++    if (job.inFlight) (void)reply(job.stream,false);
++    if (op==Done && (!live() || job.cursor!=job.size)) op=Fail;
++    const auto id=job.id;
++    if (!sendParent(op,job.cursor)) op=Fail;
++    if (op==Done) {
++        const auto size=job.size;
++        NSString* label=job.label;
++        dispatch_async(dispatch_get_main_queue(),^{ HUD::sent(id,label,size); });
++    } else dispatch_async(dispatch_get_main_queue(),^{ HUD::finish(id,op,nil); });
++    job=Job{};
++    // Format responses have no request ID. Leave pending slots occupied
++    // until their matching response drains, even on cancellation.
++}
++void cancel() { std::lock_guard guard(wire.mutex); end(Cancel); }
++// UI state belongs to this one desktop's main thread. Clipboard callbacks
++// publish only bounded job fields under wire.mutex, never AppKit objects.
++namespace HUD {
++static __weak NSWindow* target;
++static MTRDPFileHUD* overlay;
++static uint32_t identity=0, total=0, transferred=0;
++static uint64_t generation=0;
++static bool uploading=false, known=false;
++static NSString* name;
++static Clock::time_point finalDeadline;
++static bool awaitingCommit=false;
++
++NSWindow* currentWindow() {
++    auto* window=SDL_GetKeyboardFocus();
++    if (!window) return nil;
++    auto* native=SDL_GetPointerProperty(SDL_GetWindowProperties(window),SDL_PROP_WINDOW_COCOA_WINDOW_POINTER,nullptr);
++    return (__bridge NSWindow*)native;
++}
++void clear() {
++    ++generation;
++    identity=0; total=0; transferred=0; known=false; awaitingCommit=false; name=nil;
++    [overlay.track stopAnimation:nil];
++    [overlay removeFromSuperview]; overlay=nil; target=nil;
++}
++void fade(CGFloat opacity) {
++    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
++        overlay.alphaValue=opacity;
++    } else {
++        [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
++            context.duration=0.12;
++            [overlay.animator setAlphaValue:opacity];
++        } completionHandler:nil];
++    }
++}
++bool attach() {
++    NSView* content=target.contentView;
++    if (!content) return false;
++    if (overlay && overlay.superview==content) return true;
++    [overlay removeFromSuperview];
++    overlay=[[MTRDPFileHUD alloc] initWithFrame:NSMakeRect(0,0,318,76)];
++    overlay.alphaValue=0;
++    overlay.translatesAutoresizingMaskIntoConstraints=NO;
++    [content addSubview:overlay positioned:NSWindowAbove relativeTo:nil];
++    auto* width=[overlay.widthAnchor constraintEqualToConstant:318];
++    width.priority=NSLayoutPriorityDefaultHigh;
++    [NSLayoutConstraint activateConstraints:@[
++        [overlay.topAnchor constraintEqualToAnchor:content.topAnchor constant:16],
++        [overlay.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
++        [overlay.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-24],
++        width,[overlay.heightAnchor constraintEqualToConstant:76]]];
++    fade(1);
++    return true;
++}
++void hideLater(int64_t delay) {
++    const auto token=++generation;
++    identity=0;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay),dispatch_get_main_queue(),^{
++        if (token!=generation) return;
++        fade(0);
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,130*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
++            if (token==generation) clear();
++        });
++    });
++}
++void error(NSString* reason) {
++    NSWindow* window=target ?: currentWindow();
++    clear();
++    target=window;
++    if (attach()) {
++        [overlay showFailure:reason ?: @"請確認連線及剪貼簿內容。"];
++        hideLater(3*NSEC_PER_SEC);
++    }
++}
++void finish(uint32_t id, Op result, NSString* reason=nil) {
++    if (!id || identity!=id) return;
++    if (result==Fail) { error(reason); return; }
++    if (result==Cancel || !overlay) { clear(); return; }
++    [overlay showName:name upload:uploading bytes:total total:total known:YES finished:YES];
++    hideLater(NSEC_PER_SEC);
++}
++void sent(uint32_t id, NSString* label, uint32_t size) {
++    if (identity!=id) return;
++    awaitingCommit=true;
++    finalDeadline=Clock::now()+std::chrono::seconds(60);
++    name=label; total=size; transferred=size; known=true;
++}
++void sample(uint32_t id, uint64_t token) {
++    if (!id || identity!=id || token!=generation) return;
++    bool pending=false;
++    {
++        std::lock_guard guard(wire.mutex);
++        if (job.id==id) {
++            total=job.size; transferred=job.cursor;
++            if (job.label) { name=job.label; known=true; }
++        } else pending=true;
++    }
++    // Only the parent's final acknowledgement may report Finder readiness.
++    if ((!pending || awaitingCommit) && attach()) {
++        [overlay showName:name upload:uploading bytes:transferred total:total known:known finished:NO];
++        const bool visible=target.isVisible && !target.miniaturized &&
++            (target.occlusionState & NSWindowOcclusionStateVisible) && overlay.window==target &&
++            !overlay.hiddenOrHasHiddenAncestor && overlay.alphaValue>0;
++        std::lock_guard guard(wire.mutex);
++        if (known && job.id==id && !sendParent(Visible,visible?1:0)) end(Fail);
++    }
++    if (pending && Clock::now()>finalDeadline) {
++        finish(id,Fail,@"檔案傳輸逾時。");
++        return;
++    }
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
++        sample(id,token);
++    });
++}
++void begin(uint32_t id, bool upload) {
++    clear();
++    target=currentWindow();
++    identity=id; uploading=upload; finalDeadline=Clock::now()+std::chrono::seconds(61);
++    const auto token=generation;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
++        sample(id,token);
++    });
++}
++} // namespace HUD
++
++
++UINT peerCaps(CliprdrClientContext* link,const CLIPRDR_CAPABILITIES* caps) {
++    std::lock_guard guard(wire.mutex);
++    if (link!=wire.link) return ERROR_INVALID_DATA;
++    if (wire.ready) { supported=false; end(); return CHANNEL_RC_OK; }
++    supported=false;
++    if (port>=0 && caps && caps->cCapabilitiesSets==1 && caps->capabilitySets) {
++        CLIPRDR_GENERAL_CAPABILITY_SET general{};
++        if (caps->capabilitySets->capabilitySetType!=CB_CAPSTYPE_GENERAL ||
++            caps->capabilitySets->capabilitySetLength!=sizeof(general)) return CHANNEL_RC_OK;
++        std::memcpy(&general,caps->capabilitySets,sizeof(general));
++        supported=general.version==CB_CAPS_VERSION_2 && (general.generalFlags&capabilities)==capabilities;
++    }
++    return CHANNEL_RC_OK;
++}
++void changed(const CLIPRDR_FORMAT_LIST* list) {
++    end(Cancel);
++    remoteFormat=0;
++    if (!supported) return;
++    for (UINT32 i=0;i<list->numFormats;i++) {
++        const auto& f=list->formats[i];
++        if (f.formatName && std::strcmp(f.formatName,descriptorName)==0) {
++            if (remoteFormat || f.formatId<0xc000 || f.formatId>0xffff) { remoteFormat=0; return; }
++            remoteFormat=f.formatId;
++        }
++    }
++}
++NSData* descriptor(NSString* name,uint32_t size) {
++    FILEDESCRIPTORW file{};
++    if (!name.length || name.length>=260 || size>limitBytes) return nil;
++    file.dwFlags=FD_ATTRIBUTES|FD_FILESIZE|FD_PROGRESSUI;
++    file.dwFileAttributes=FILE_ATTRIBUTE_NORMAL;
++    file.nFileSizeLow=size;
++    [name getCharacters:reinterpret_cast<unichar*>(file.cFileName) range:NSMakeRange(0,name.length)];
++    BYTE* bytes=nullptr;
++    UINT32 n=0;
++    if (cliprdr_serialize_file_list(&file,1,&bytes,&n)!=CHANNEL_RC_OK || !bytes || n!=596) {
++        free(bytes); return nil;
++    }
++    return [NSData dataWithBytesNoCopy:bytes length:n freeWhenDone:YES];
++}
++bool decodeList(const CLIPRDR_FORMAT_DATA_RESPONSE* r) {
++    if (!live() || job.state!=State::listing || r->common.msgFlags!=CB_RESPONSE_OK ||
++        r->common.dataLen!=596 || !r->requestedFormatData || std::memcmp(r->requestedFormatData,"\1\0\0\0",4))
++        return false;
++    FILEDESCRIPTORW* list=nullptr;
++    UINT32 count=0;
++    if (cliprdr_parse_file_list(r->requestedFormatData,596,&list,&count)!=CHANNEL_RC_OK || !list || count!=1) {
++        free(list); return false;
++    }
++    const auto file=*list;
++    free(list);
++    constexpr uint32_t required=FD_ATTRIBUTES|FD_FILESIZE;
++    if ((file.dwFlags&required)!=required || file.nFileSizeHigh || file.nFileSizeLow>limitBytes ||
++        (file.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE)))
++        return false;
++    NSUInteger n=0;
++    while(n<260 && file.cFileName[n]) ++n;
++    if (!n || n==260 || !validText(reinterpret_cast<const uint8_t*>(file.cFileName),n*2)) return false;
++    for (NSUInteger i=n;i<260;i++) if(file.cFileName[i]) return false;
++    NSString* name=[[NSString alloc] initWithCharacters:reinterpret_cast<const unichar*>(file.cFileName) length:n];
++    NSData* utf8=[name dataUsingEncoding:NSUTF8StringEncoding];
++    if (!utf8.length || utf8.length>255 ||
++        [name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"/\\:"]].location!=NSNotFound)
++        return false;
++    job.size=file.nFileSizeLow;
++    // Only present this name after validation by the parent (Save).
++    job.validatedName=name;
++    job.state=State::saving; job.touch();
++    return sendParent(Save,job.size,utf8.bytes,static_cast<uint32_t>(utf8.length));
++}
++bool fetch() {
++    if (!live() || job.cursor>=job.size || nextStream==UINT32_MAX) return false;
++    CLIPRDR_FILE_CONTENTS_REQUEST r{};
++    job.state=State::fetching;
++    r.dwFlags=FILECONTENTS_RANGE;
++    r.streamId=job.stream=++nextStream;
++    r.nPositionLow=job.cursor;
++    r.cbRequested=job.wanted=std::min(block,job.size-job.cursor);
++    return wire.link->ClientFileContentsRequest(wire.link,&r)==CHANNEL_RC_OK;
++}
++UINT incoming(CliprdrClientContext* link,const CLIPRDR_FILE_CONTENTS_RESPONSE* r) {
++    std::lock_guard guard(wire.mutex);
++    if (link!=wire.link || job.state!=State::fetching || job.stream!=r->streamId) return CHANNEL_RC_OK;
++    if (!live() || r->common.msgFlags!=CB_RESPONSE_OK || r->cbRequested!=job.wanted ||
++        r->common.dataLen!=4+job.wanted || !r->requestedData ||
++        !sendParent(Write,job.cursor,r->requestedData,job.wanted)) end();
++    else { job.state=State::writing; job.touch(); }
++    return CHANNEL_RC_OK;
++}
++bool askRead() {
++    const uint32_t n=std::min(block,job.wanted-static_cast<uint32_t>(job.buffer.length));
++    const uint32_t count=htonl(n);
++    return sendParent(Read,job.cursor+static_cast<uint32_t>(job.buffer.length),&count,4);
++}
++UINT outgoing(CliprdrClientContext* link,const CLIPRDR_FILE_CONTENTS_REQUEST* r) {
++    std::lock_guard guard(wire.mutex);
++    if (link!=wire.link) return ERROR_INVALID_DATA;
++    auto fail=[&]{return reply(r->streamId,false);};
++    if (!live() || job.state!=State::offered || !job.listed || r->listIndex || r->nPositionHigh ||
++        r->haveClipDataId || ++job.requests>16384) return fail();
++    if (r->dwFlags==FILECONTENTS_SIZE && !r->nPositionLow && r->cbRequested==8) {
++        const uint64_t bytes=job.size;
++        const auto result=reply(r->streamId,true,&bytes,8);
++        if (job.size==0) end(result==CHANNEL_RC_OK?Done:Fail);
++        return result;
++    }
++    if (r->dwFlags!=FILECONTENTS_RANGE || r->nPositionLow!=job.cursor ||
++        !r->cbRequested || r->cbRequested>4*1024*1024) return fail();
++    if (!job.size) {
++        const auto result=reply(r->streamId,true);
++        end(result==CHANNEL_RC_OK?Done:Fail);
++        return result;
++    }
++    job.stream=r->streamId; job.state=State::reading; job.inFlight=true;
++    job.wanted=std::min(r->cbRequested,job.size-job.cursor);
++    job.buffer=[NSMutableData dataWithCapacity:job.wanted];
++    if (!askRead()) end();
++    return CHANNEL_RC_OK;
++}
++bool fromParent(Op op,uint32_t number,const uint8_t* bytes,uint32_t n) {
++    if (!live()) return false;
++    job.touch();
++    switch (op) {
++        case Select: {
++            if (job.state!=State::choosing || number>limitBytes || !n || n>255) return false;
++            NSString* name=[[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding];
++            job.label=name;
++            job.descriptor=descriptor(name,number);
++            if (!job.descriptor) return false;
++            job.size=number; job.state=State::announcing;
++            CLIPRDR_FORMAT format{};
++            format.formatId=descriptorID;
++            format.formatName=const_cast<char*>(descriptorName);
++            CLIPRDR_FORMAT_LIST offer{};
++            offer.numFormats=1; offer.formats=&format;
++            wire.remote=false; remoteFormat=0;
++            announceSlot=wire.awaitingAck=++wire.serial;
++            return wire.link->ClientFormatList(wire.link,&offer)==CHANNEL_RC_OK;
++        }
++        case Inspect: {
++            if (job.state!=State::reviewing || !remoteFormat || n || number) return false;
++            CLIPRDR_FORMAT_DATA_REQUEST req{};
++            req.requestedFormatId=remoteFormat;
++            job.state=State::listing;
++            fileListSlot=wire.awaitingData=++wire.serial;
++            return wire.link->ClientFormatDataRequest(wire.link,&req)==CHANNEL_RC_OK;
++        }
++        case Save:
++            if (job.state!=State::saving || n || number!=job.size) return false;
++            job.label=job.validatedName;
++            if (!number) { end(Done); return true; }
++            return fetch();
++        case Read: {
++            const uint32_t used=static_cast<uint32_t>(job.buffer.length);
++            if (job.state!=State::reading || used>job.wanted || number!=job.cursor+used ||
++                !n || n!=std::min(block,job.wanted-used)) return false;
++            [job.buffer appendBytes:bytes length:n];
++            if (job.buffer.length!=job.wanted) return askRead();
++            job.inFlight=false;
++            if (reply(job.stream,true,job.buffer.bytes,job.wanted)!=CHANNEL_RC_OK) return false;
++            job.cursor+=job.wanted;
++            job.buffer=nil; job.state=State::offered;
++            if (job.cursor==job.size) end(Done);
++            return true;
++        }
++        case Write:
++            if (job.state!=State::writing || n || number!=job.cursor+job.wanted) return false;
++            job.cursor=number;
++            if (job.cursor==job.size) { end(Done); return true; }
++            return fetch();
++        default: return false;
++    }
++}
++bool enabled() {
++    const auto* setting=std::getenv("MYTERM_FILE_CHANNEL");
++    if (!setting || std::strcmp(setting,"12")!=0) return false;
++    sockaddr_storage address{};
++    socklen_t size=sizeof(address);
++    return getpeername(12,reinterpret_cast<sockaddr*>(&address),&size)==0 && address.ss_family==AF_UNIX;
++}
++// AppKit may temporarily remove SDL focus while tracking a menu. Never
++// synthesize a paste until both processes agree on the destination again.
++void deliverPaste(uint32_t id, unsigned remaining) {
++    const bool focused=NSApp.active && NSApp.keyWindow && !NSApp.modalWindow && SDL_GetKeyboardFocus();
++    const auto change=NSPasteboard.generalPasteboard.changeCount;
++    {
++        std::lock_guard guard(wire.mutex);
++        if (job.id!=id || !job.pasteOnAck) return;
++        if (!live() || change!=stamp) { end(Cancel); return; }
++    }
++    if (!focused && remaining) {
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,50*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
++            deliverPaste(id,remaining-1);
++        });
++        return;
++    }
++    const bool ok=focused && permission(toWindows) && NSPasteboard.generalPasteboard.changeCount==stamp;
++    std::lock_guard guard(wire.mutex);
++    if (job.id!=id || !job.pasteOnAck) return;
++    job.pasteOnAck=false;
++    if (!ok || !live() || !shortcut(wire.link,0x2F)) end();
++}
++void readFrames() {
++    uint8_t bytes[block+13];
++    ssize_t count=recv(12,bytes,sizeof(bytes),MSG_DONTWAIT);
++    if (count<0 && (errno==EAGAIN || errno==EINTR)) return;
++    NSInteger change=NSPasteboard.generalPasteboard.changeCount;
++    std::lock_guard guard(wire.mutex);
++    if (count<=0 || port<0) {
++        port=-1; end(Cancel);
++        dispatch_async(dispatch_get_main_queue(),^{ HUD::clear(); });
++        if (reader) dispatch_source_cancel(reader);
++        return;
++    }
++    [input appendBytes:bytes length:static_cast<NSUInteger>(count)];
++    while (input.length>=13) {
++        const auto* p=static_cast<const uint8_t*>(input.bytes);
++        const auto n=get32(p+9);
++        if (n>block) { shutdown(12,SHUT_RDWR); end(); return; }
++        if (input.length<n+13) return;
++        const auto op=static_cast<Op>(p[0]);
++        const auto id=get32(p+1);
++        if (op==Done || op==Cancel || op==Fail) {
++            // The receive direction intentionally changes the pasteboard on
++            // success. Check the terminal acknowledgement before the stamp.
++            NSString* reason=nil;
++            if (op==Fail && n && n<=512)
++                reason=[[NSString alloc] initWithBytes:p+13 length:n encoding:NSUTF8StringEncoding];
++            if (active() && id==job.id) {
++                if (op==Done) { end(Fail); }
++                else {
++                    if (job.inFlight) (void)reply(job.stream,false);
++                    job=Job{};
++                }
++            }
++            dispatch_async(dispatch_get_main_queue(),^{ HUD::finish(id,op,reason); });
++        } else if (active() && id==job.id) {
++            if (stamp!=change) end(Cancel);
++            else if (!fromParent(op,get32(p+5),p+13,n)) end();
++        }
++        [input replaceBytesInRange:NSMakeRange(0,n+13) withBytes:nullptr length:0];
++    }
++}
++void start(bool upload, NSInteger expected) {
++    if (!NSApp.active || !NSApp.keyWindow || NSApp.modalWindow || !SDL_GetKeyboardFocus() || task.id) {
++        HUD::error(@"請先切回已登入的遠端桌面。"); return;
++    }
++    NSInteger change=NSPasteboard.generalPasteboard.changeCount;
++    if (change!=expected) { HUD::error(@"剪貼簿內容已變更，請重新複製。"); return; }
++    uint32_t launched=0;
++    NSString* error=nil;
++    {
++        std::lock_guard guard(wire.mutex);
++        if (!wire.ready || !wire.link || !supported || port<0)
++            error=@"此連線不支援檔案傳輸。";
++        else if (active() || wire.awaitingAck || wire.awaitingData || wire.ack || wire.response ||
++                 wire.request || nextID==UINT32_MAX)
++            error=@"剪貼簿仍有工作等待完成。";
++        else if (!upload && !remoteFormat) error=@"請先在 Windows 複製一個檔案。";
++        else {
++            job.id=++nextID;
++            job.revision=wire.revision;
++            stamp=change;
++            job.state=upload?State::choosing:State::reviewing;
++            job.touch();
++            job.pasteOnAck=upload;
++            if (sendParent(upload?Select:Inspect,static_cast<uint32_t>(change))) launched=job.id;
++            else { end(); error=@"無法開始傳輸。"; }
++        }
++    }
++    if (launched) HUD::begin(launched,upload);
++    else if (error && !HUD::identity) HUD::error(error);
++}
++void install() {
++    if (!enabled()) return;
++    input=[NSMutableData data];
++    reader=dispatch_source_create(DISPATCH_SOURCE_TYPE_READ,12,0,dispatch_get_main_queue());
++    timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
++    dispatch_source_set_event_handler(reader,^{ readFrames(); });
++    dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),NSEC_PER_SEC/2,NSEC_PER_SEC/10);
++    dispatch_source_set_event_handler(timer,^{
++        { std::lock_guard guard(wire.mutex); if (!active()) return; }
++        const auto count=NSPasteboard.generalPasteboard.changeCount;
++        std::lock_guard guard(wire.mutex);
++        if (!live() || stamp!=count) end(Cancel);
++    });
++    { std::lock_guard guard(wire.mutex); port=12; }
++    dispatch_resume(reader); dispatch_resume(timer);
++}
++void uninstall() {
++    cancel();
++    HUD::clear();
++    if (reader) dispatch_source_cancel(reader);
++    if (timer) dispatch_source_cancel(timer);
++    reader=nil; timer=nil;
++    std::lock_guard guard(wire.mutex);
++    port=-1; input=nil;
++}
++} // namespace Files
++
++void pump(NSPasteboard* board, bool (*allowed)(uint8_t)) {
++    uint64_t ack, request, response, revision;
++    bool accepted, ready, oversized;
++    NSData* data;
++    {
++        std::lock_guard guard(wire.mutex);
++        wire.queued = false;
++        ack = wire.ack; request = wire.request; response = wire.response;
++        accepted = wire.accepted; ready = wire.ready; revision = wire.revision;
++        data = wire.incoming; oversized = wire.oversized;
++        wire.incoming = nil;
++        wire.ack = wire.request = wire.response = 0;
++    }
++    if (!task.id && !request) return;
++    if (!board && task.id) board = NSPasteboard.generalPasteboard;
++    const bool sending = task.step == Step::announcing || task.step == Step::sending;
++    bool valid = ready && task.current(board) && (task.step == Step::selecting || task.revision == revision);
++    if (valid && (ack == task.id || request == task.id || response == task.id || task.step == Step::selecting))
++        valid = allowed(sending ? toWindows : toMac) && task.current(board);
++
++    bool finished = !valid;
++    bool write = false, copyFile = false;
++    const auto originalStamp = task.stamp;
++    {
++        std::lock_guard guard(wire.mutex);
++        if (!wire.link || wire.revision != revision) finished = true;
++        if (!finished && task.step == Step::selecting && task.revision != revision) {
++            // Prefer a new file descriptor offer to its optional textual fallback.
++            // A passive format broadcast is never permission to read a file.
++            if (Files::supported && Files::remoteFormat) copyFile=finished=true;
++            else finished = !fetchLocked();
++        }
++        if (!finished && task.step == Step::announcing && ack == task.id) {
++            finished = !accepted || !shortcut(wire.link, 0x2F); // Ctrl+V
++            if (!finished) task.step = Step::sending;
++        }
++        if (request) {
++            bool serve = !finished && request == task.id && task.step == Step::sending;
++            (void)respondLocked(serve ? task.outgoing : nil);
++            if (serve) finished = true;
++        }
++        if (!finished && response == task.id && task.step == Step::fetching) {
++            write = true;
++            finished = true;
++        }
++    }
++    const NSInteger stamp = task.stamp;
++    if (finished) expire();
++    if (copyFile) { Files::start(false,originalStamp); return; }
++    if (write) {
++        NSString* text = decode(data);
++        if (!text.length) message(oversized ? @"文字超過 1 MiB，無法複製。" : @"無法取得 Windows 純文字。");
++        else if (!commit(board, text, stamp)) NSBeep();
++    }
++}
++
++void notify() {
++    {
++        std::lock_guard guard(wire.mutex);
++        if (wire.queued) return;
++        wire.queued = true;
++    }
++    dispatch_async(dispatch_get_main_queue(), ^{ pump(nil, permission); });
++}
++
++UINT monitor(CliprdrClientContext* link, const CLIPRDR_MONITOR_READY*) {
++    CLIPRDR_GENERAL_CAPABILITY_SET general = { CB_CAPSTYPE_GENERAL, 12, CB_CAPS_VERSION_2, CB_USE_LONG_FORMAT_NAMES };
++    {
++        std::lock_guard guard(wire.mutex);
++        if (Files::supported && Files::port>=0)
++            general.generalFlags |= CB_STREAM_FILECLIP_ENABLED | CB_FILECLIP_NO_FILE_PATHS;
++    }
++    CLIPRDR_CAPABILITIES capabilities = {{CB_TYPE_NONE,0,0},1,
++        reinterpret_cast<CLIPRDR_CAPABILITY_SET*>(&general)};
++    if (link->ClientCapabilities(link,&capabilities) != CHANNEL_RC_OK) return ERROR_INTERNAL_ERROR;
++    CLIPRDR_FORMAT_LIST empty{};
++    std::lock_guard guard(wire.mutex);
++    if (wire.link != link || wire.ready) return ERROR_INVALID_DATA;
++    wire.ready = true;
++    wire.awaitingAck = ++wire.serial;
++    return link->ClientFormatList(link,&empty);
++}
++
++UINT formats(CliprdrClientContext* link, const CLIPRDR_FORMAT_LIST* list) {
++    bool offered = false;
++    for (UINT32 i = 0; i < list->numFormats; i++)
++        if (list->formats[i].formatId == unicodeText) offered = true;
++    {
++        std::lock_guard guard(wire.mutex);
++        if (wire.link != link) return ERROR_INVALID_DATA;
++        Files::changed(list);
++        wire.revision++;
++        wire.remote = offered;
++        wire.offer = 0;
++    }
++    CLIPRDR_FORMAT_LIST_RESPONSE reply{};
++    reply.common.msgFlags = CB_RESPONSE_OK;
++    notify();
++    return link->ClientFormatListResponse(link,&reply);
++}
++
++UINT acknowledged(CliprdrClientContext* link, const CLIPRDR_FORMAT_LIST_RESPONSE* reply) {
++    {
++        std::lock_guard guard(wire.mutex);
++        if (wire.link != link || !wire.awaitingAck) return CHANNEL_RC_OK;
++        if (Files::announceSlot==wire.awaitingAck) {
++            Files::announceSlot=wire.awaitingAck=0;
++            if (Files::job.state==Files::State::announcing) {
++                if (reply->common.msgFlags==CB_RESPONSE_OK && Files::live()) {
++                    Files::job.state=Files::State::offered;
++                    if (Files::job.pasteOnAck) {
++                        const auto id=Files::job.id;
++                        dispatch_async(dispatch_get_main_queue(),^{ Files::deliverPaste(id,40); });
++                    }
++                } else Files::end();
++            }
++            return CHANNEL_RC_OK;
++        }
++        wire.ack = wire.awaitingAck; wire.awaitingAck = 0;
++        wire.accepted = reply->common.msgFlags == CB_RESPONSE_OK;
++    }
++    notify();
++    return CHANNEL_RC_OK;
++}
++
++UINT requested(CliprdrClientContext* link, const CLIPRDR_FORMAT_DATA_REQUEST* request) {
++    {
++        std::lock_guard guard(wire.mutex);
++        if (wire.link != link) return ERROR_INVALID_DATA;
++        if (request->requestedFormatId==Files::descriptorID) {
++            if (!Files::live() || Files::job.state!=Files::State::offered ||
++                Files::job.listed || wire.awaitingAck) return respondLocked(nil);
++            Files::job.listed=true;
++            return respondLocked(Files::job.descriptor);
++        }
++        if (!wire.offer || wire.request || wire.awaitingAck ||
++            request->requestedFormatId != unicodeText) return respondLocked(nil);
++        wire.request = wire.offer;
++        wire.offer = 0;
++    }
++    notify();
++    return CHANNEL_RC_OK;
++}
++
++UINT received(CliprdrClientContext* link, const CLIPRDR_FORMAT_DATA_RESPONSE* reply) {
++    {
++        std::lock_guard guard(wire.mutex);
++        if (wire.link != link || !wire.awaitingData) return CHANNEL_RC_OK;
++        if (Files::fileListSlot==wire.awaitingData) {
++            Files::fileListSlot=wire.awaitingData=0;
++            if (!Files::decodeList(reply)) Files::end();
++            return CHANNEL_RC_OK;
++        }
++        wire.response = wire.awaitingData; wire.awaitingData = 0;
++        const auto length = reply->common.dataLen;
++        wire.oversized = length > limit;
++        if (reply->common.msgFlags == CB_RESPONSE_OK && reply->requestedFormatData &&
++            length && !wire.oversized)
++            wire.incoming = [[NSData alloc] initWithBytes:reply->requestedFormatData length:length];
++    }
++    notify();
++    return CHANNEL_RC_OK;
++}
++
++enum class Command { paste, copy, existing };
++bool begin(Command command, NSInteger stamp, NSMutableData* data) {
++    std::lock_guard guard(wire.mutex);
++    if (!wire.link || !wire.ready || Files::active() || task.id || wire.awaitingData || wire.request ||
++        wire.response || wire.ack || wire.awaitingAck) return false;
++    task.id = ++wire.serial;
++    task.stamp = stamp;
++    task.until = Clock::now() + std::chrono::seconds(5);
++    task.revision = wire.revision;
++    if (command == Command::paste && data.length) {
++        task.step = Step::announcing;
++        task.outgoing = data;
++        Files::remoteFormat=0;
++        wire.awaitingAck = wire.offer = task.id;
++        wire.remote = false;
++        CLIPRDR_FORMAT format{};
++        format.formatId = unicodeText;
++        CLIPRDR_FORMAT_LIST list{};
++        list.formats = &format;
++        list.numFormats = 1;
++        if (wire.link->ClientFormatList(wire.link,&list) == CHANNEL_RC_OK) return true;
++        wire.offer = 0;
++    } else if (command == Command::existing && fetchLocked()) {
++        return true;
++    } else if (command == Command::copy) {
++        wire.remote = false;
++        task.step = Step::selecting;
++        if (shortcut(wire.link,0x2E)) return true; // Ctrl+C; only a NEW offer may satisfy this.
++    }
++    task.clear();
++    return false;
++}
++
++// Only the foreground menu commands enter this path. Neither CLIPRDR
++// callbacks nor pasteboard changes may initiate a transfer.
++bool startCommand(Command command, NSPasteboard* board, bool (*allowed)(uint8_t)) {
++    if (task.id) return false;
++    const auto direction = command == Command::paste ? toWindows : toMac;
++    if (!allowed(direction)) return false;
++    bool ready;
++    {
++        std::lock_guard guard(wire.mutex);
++        ready = wire.ready && wire.link;
++    }
++    if (!ready) { Files::HUD::error(@"遠端桌面未開放剪貼簿。"); return true; }
++    if (!board) board = NSPasteboard.generalPasteboard;
++    const auto stamp = board.changeCount;
++    if (command != Command::paste) return begin(command,stamp,nil);
++    if (Files::enabled() && [board.types containsObject:NSPasteboardTypeFileURL]) {
++        Files::start(true,stamp);
++        return true;
++    }
++
++    // An explicit paste covers the entire string, including newlines. No
++    // modal panel between checking the foreground window and offering text.
++    @autoreleasepool {
++        if (!plain(board)) { message(@"請複製單一純文字項目。"); return false; }
++        NSString* text = [board stringForType:NSPasteboardTypeString];
++        NSMutableData* data = encode(text);
++        if (!data) {
++            message(text.length >= limit/4 ? @"無法貼上，純文字上限為 1 MiB。" : @"無法讀取有效的純文字。");
++            return false;
++        }
++        if (allowed(toWindows) && stamp == board.changeCount && begin(command,stamp,data)) return true;
++        [data resetBytesInRange:NSMakeRange(0,data.length)];
++        return false;
++    }
++}
++
++void perform(Command command) {
++    if ((NSEvent.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption |
++                                   NSEventModifierFlagShift)) || (NSApp.currentEvent.type == NSEventTypeKeyDown && NSApp.currentEvent.isARepeat)) return;
++    if (!startCommand(command,nil,permission)) {
++        if (!Files::HUD::identity) Files::HUD::error(@"目前無法複製或貼上，請確認已登入且沒有其他傳輸。");
++        return;
++    }
++    const auto id = task.id;
++    if (!id) return;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++        if (task.id == id) { expire(); if (NSApp.active) NSBeep(); }
++    });
++}
++void afterMenu(Command command, NSInteger version, unsigned remaining) {
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
++        if (!NSApp.active || NSApp.modalWindow || NSPasteboard.generalPasteboard.changeCount!=version) return;
++        if ((!NSApp.keyWindow || !SDL_GetKeyboardFocus()) && remaining)
++            afterMenu(command,version,remaining-1);
++        else perform(command);
++    });
++}
++void userCommand(Command command) {
++    if ((NSEvent.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption |
++                                   NSEventModifierFlagShift)) || (NSApp.currentEvent.type == NSEventTypeKeyDown && NSApp.currentEvent.isARepeat)) return;
++    if (NSApp.currentEvent.type==NSEventTypeKeyDown && SDL_GetKeyboardFocus() && NSApp.keyWindow)
++        perform(command);
++    else afterMenu(command,NSPasteboard.generalPasteboard.changeCount,10);
++}
++} // namespace
++
++@interface MyTermTextMenu : NSObject
++@end
++@implementation MyTermTextMenu
++- (void)pasteText:(id)sender { userCommand(Command::paste); }
++- (void)copyText:(id)sender { userCommand(Command::copy); }
++- (void)takeText:(id)sender { userCommand(Command::existing); }
++- (void)cancelFile:(id)sender { Files::cancel(); }
++- (void)invalidate:(NSNotification*)note {
++    MyTermText::cancel();
++    if (![note.name isEqualToString:NSApplicationDidResignActiveNotification]) Files::cancel();
++}
++@end
++
++static MyTermTextMenu* commands;
++static NSMenuItem* entry;
++
++// Independent check at the original pre-connect boundary. No implicit file flags,
++// wildcard directions, missing authorization socket or unexpected redirection.
++bool MyTermText::permittedConfiguration(const rdpSettings* settings) {
++    if (!settings || freerdp_settings_get_uint32(settings,FreeRDP_ClipboardFeatureMask) != (textMask | (Files::enabled()?Files::fileMask:0)) ||
++        !freerdp_settings_get_bool(settings,FreeRDP_RedirectClipboard)) return false;
++    sockaddr_storage peer{};
++    socklen_t length = sizeof(peer);
++    return getpeername(11,reinterpret_cast<sockaddr*>(&peer),&length) == 0 && peer.ss_family == AF_UNIX;
++}
++
++bool MyTermText::configure(rdpSettings* settings) {
++    return settings && freerdp_settings_get_bool(settings,FreeRDP_RedirectClipboard) &&
++           freerdp_settings_set_uint32(settings,FreeRDP_ClipboardFeatureMask,textMask | (Files::enabled()?Files::fileMask:0));
++}
++
++void MyTermText::install() {
++    if (!NSApp.mainMenu) return;
++    commands = [MyTermTextMenu new];
++    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"剪貼簿"];
++    [menu addItemWithTitle:@"從 Windows 複製" action:@selector(copyText:) keyEquivalent:@"c"].target = commands;
++    [menu addItemWithTitle:@"取回 Windows 剪貼簿文字" action:@selector(takeText:) keyEquivalent:@""].target = commands;
++    [menu addItemWithTitle:@"貼到 Windows" action:@selector(pasteText:) keyEquivalent:@"v"].target = commands;
++    if (Files::enabled()) {
++        Files::install();
++        [menu addItem:NSMenuItem.separatorItem];
++        [menu addItemWithTitle:@"取消傳輸" action:@selector(cancelFile:) keyEquivalent:@""].target=commands;
++    }
++    entry = [NSApp.mainMenu addItemWithTitle:menu.title action:nil keyEquivalent:@""];
++    entry.submenu = menu;
++    [NSNotificationCenter.defaultCenter addObserver:commands selector:@selector(invalidate:)
++        name:NSApplicationDidResignActiveNotification object:nil];
++    for (NSString* name in @[NSWorkspaceScreensDidSleepNotification, NSWorkspaceSessionDidResignActiveNotification,
++                            NSWorkspaceWillSleepNotification])
++        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:commands selector:@selector(invalidate:)
++            name:name object:nil];
++    [NSDistributedNotificationCenter.defaultCenter addObserver:commands selector:@selector(invalidate:)
++        name:@"com.apple.screenIsLocked" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
++}
++
++void MyTermText::uninstall() {
++    if (!commands) return;
++    Files::uninstall();
++    expire();
++    [NSNotificationCenter.defaultCenter removeObserver:commands];
++    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:commands];
++    [NSDistributedNotificationCenter.defaultCenter removeObserver:commands];
++    [NSApp.mainMenu removeItem:entry];
++    entry = nil;
++    commands = nil;
++}
++
++void MyTermText::cancel() { if (task.id) expire(); }
++
++bool MyTermText::init(CliprdrClientContext* link) {
++    std::lock_guard guard(wire.mutex);
++    if (!link || wire.link || wire.serial) return false;
++    wire.link = link;
++    link->custom = this;
++    link->MonitorReady = monitor;
++    if (Files::enabled()) {
++        Files::port=12;
++        link->ServerCapabilities = Files::peerCaps;
++        link->ServerFileContentsRequest = Files::outgoing;
++        link->ServerFileContentsResponse = Files::incoming;
++    }
++    link->ServerFormatList = formats;
++    link->ServerFormatListResponse = acknowledged;
++    link->ServerFormatDataRequest = requested;
++    link->ServerFormatDataResponse = received;
++    return true;
++}
++
++bool MyTermText::uninit(CliprdrClientContext* link) {
++    {
++        std::lock_guard guard(wire.mutex);
++        if (!link || wire.link != link) return false;
++        link->custom = nullptr;
++        wire.link = nullptr; wire.ready = wire.remote = false;
++        Files::end(Files::Cancel);
++        wire.incoming = nil;
++        wire.offer = wire.awaitingAck = wire.awaitingData = 0;
++        ++wire.revision;
++    }
++    notify();
++    return true;
++}

@@ -48,6 +48,10 @@ The default source build retains Windows App. `prepare-release-build.sh` enables
 
 When updating FreeRDP, compare the tag, archive and WinPR source, inspect each patch against its original and new contents, and preserve the upstream fixes. Update the version in the helper packaging and `RDPDesktopProcess.swift` together. Verify two clean offline builds with the same toolchain before reviewing the native prerequisite evidence. A local build receipt cannot authorize a release. See [native applicability](SECURITY_MAINTENANCE.en.md#applicability-of-native-components).
 
+After the offline native build, run `zsh SelfTests/run-rdp-text.sh <build-label>` from the project root. The tests use that build’s patched source, simulated channel and private pasteboard. Verify both directions, direct multiline and long pastes, single delivery and clearing of synthetic passwords, expiry and invalid replies. Use Dev separately to check menus, shortcuts, focus changes and remote policy.
+
+Run `zsh SelfTests/run-rdp-display.sh <build-label>` to test single-desktop limits, resize coalescing, held inputs, expiry and coordinate mapping. Check the remote geometry and new frames with a local peer on both Metal and CPU. Local scaling alone cannot establish remote reflow.
+
 ### Swift build tools
 
 [SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) uses Swift Build by default. App builds and isolated tests share `scripts/swift-build-common.sh`. It checks SwiftUI `@State` in Swift 5 language mode targeting arm64 macOS 27.0. Only when no SDK is specified and the default 27.2 SDK lacks `SwiftUIMacros` will it try an installed macOS 26.5 SDK. An incompatible explicit SDK, any other probe error or a failed build stops the process. Set `SDKROOT` or `DEVELOPER_DIR` for one command if needed. Compatible Command Line Tools and an SDK suffice for this build path.
@@ -107,6 +111,10 @@ Use an isolated Dev build. Set MYTERM_DEV_LOCAL_ONLY=1 to omit cloud configurati
 For Dev builds with the native component, verify the desktop title, window order, zero password reads on certificate rejection, native fields, direct login and cancellation. Use an isolated test vault for restart, account and target changes, rejection and removal. Verify that the Windows App handoff contains no password. The build checks the local component package and digest only when native desktop support is selected.
 
 Use synthetic certificates in both appearances to check the lock and app badge, destination, initial collapsed state, expansion and collapse, full fingerprint, local dates and change warning. Test Cancel, Escape, Return, closing the window and Continue Once. Verify the helper signature and pinned manifest after rebuilding.
+
+Run `zsh SelfTests/run-rdp-trust.sh` on the development Mac. It creates a temporary encrypted vault and a unique test Keychain item. Test remembering, cancellation, rotation, blocking and forgetting. Verify on loopback that changed self-signed certificates and changed trusted chains both stop before password access. Older builds cannot enforce local pins or blocks. Disable the native connection path if rolling back.
+
+Run `zsh SelfTests/run-rdp-files.sh` for local storage and framing. Run `zsh SelfTests/run-rdp-file-channel.sh <build-label>` against the verified desktop sources for both CLIPRDR directions. Use separate processes to test ⌘C and ⌘V in both directions, unchanged focus, no confirmation panels, no flash on quick transfers, progress and final acknowledgements in both directions, temporary file expiry and retention of completed Finder copies. Check both digests, clipboard changes, cancellation, interrupted sessions, permission revocation and clean restart. Use only disposable files and an approved destination for manual testing.
 
 The native history cases in SelfTests/RDPLogSyncTests.swift run through scripts/run-rdp-profile-tests.sh. Test offline merges, older records, target changes, origins and status. Follow Firebase Setup to run --emulator for immutable ciphertext and ordering in both directions. If the local emulator omits HTTP Date, first verify that normal sync rejects the response, then test transport with a loopback-only fixture clock. Check device names, failed attempts, normal and interrupted logins, ordering, ⌘K, search and focus on two Macs.
 
@@ -192,7 +200,7 @@ Development tools require Node.js 24 LTS (pinned to 24.24.0) and Python 3.12 or 
 ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
 ```
 
-The project pins Firebase SDK 13.5.1, CLI 16.0.1, and Rules testing tools 6.0.0. When updating the CLI, review the version-specific minimatch override. Both the CLI and superstatic must resolve minimatch 11.0.10. Both the CLI and node-gyp must resolve tar 8.1.9. The SDK is used only for Rules development tests. The App does not bundle it or enable Crashlytics or OpenTelemetry. CLI regressions cover parent and nested .gitignore rules, stopping on ignore-file read failures, and archive filtering.
+The project pins Firebase SDK 13.5.1, CLI 16.0.1, and Rules testing tools 6.0.0. When updating the CLI, review the version-specific minimatch override. Both the CLI and superstatic must resolve minimatch 11.0.25. Both the CLI and node-gyp must resolve tar 8.1.9. The SDK is used only for Rules development tests. The App does not bundle it or enable Crashlytics or OpenTelemetry. CLI regressions cover parent and nested .gitignore rules, stopping on ignore-file read failures, and archive filtering.
 
 The verifier checks the original `firebase-tools/lib/fsAsync.js`, `superstatic/lib/utils/patterns.js`, and resolved dependencies. The existing `--apply-minimatch` flag remains compatible with CI and performs read-only checks. Run `./scripts/project-node.sh --npm run test:development-tools` for the installation and its consumers, then `./scripts/project-node.sh --npm run test:firestore-rules` for the local demo emulator. See [Security maintenance](SECURITY_MAINTENANCE.en.md).
 

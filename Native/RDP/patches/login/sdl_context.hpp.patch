@@ -1,26 +1,28 @@
 --- a/client/SDL/SDL3/sdl_context.hpp
 +++ b/client/SDL/SDL3/sdl_context.hpp
-@@ -1,3 +1,4 @@
+@@ -0,0 +1 @@
 +// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
- /**
-  * FreeRDP: A Remote Desktop Protocol Implementation
-  * SDL Client
-@@ -47,6 +48,7 @@
- #include "sdl_wheel.hpp"
- 
- #include "dialogs/sdl_connection_dialog_wrapper.hpp"
+@@ -42 +43,2 @@
+-#include "sdl_clip.hpp"
++#include "sdl_utils.hpp"
++#include "MyTermText.hpp"
+@@ -49,0 +52 @@
 +#include "dialogs/myterm_account.hpp"
- 
- class SdlContext
- {
-@@ -217,7 +219,9 @@
- 	[[nodiscard]] std::vector<rdpPointer*>& pointers();
- 	[[nodiscard]] bool contains(const rdpPointer* ptr) const;
- 
+@@ -174,0 +178 @@
++    [[nodiscard]] int displayWaitMs();
+@@ -176 +180 @@
+-	[[nodiscard]] sdlClip& getClipboardChannelContext();
++	[[nodiscard]] MyTermText& getClipboardChannelContext();
+@@ -220 +224,3 @@
 -	[[nodiscard]] bool credentialsRead() const;
 +	myterm::Exchange loginExchange;
 +	myterm::AccountHint accountHint;
 +    [[nodiscard]] bool credentialsRead() const;
- 	void setCredentialsRead();
- 
- 	/* the wheel rotation not yet sent, one axis each */
+@@ -307,0 +314,4 @@
++    // GDI reallocates before receiving the new frame. Keep presenting the old texture
++    // and block new pointer input until the replacement has actually been rendered.
++    std::atomic_bool _awaitingPixels{false};
++    std::atomic_bool _awaitingPresentation{false};
+@@ -312 +322 @@
+-	sdlClip _clip;
++	MyTermText _clip;

@@ -5,6 +5,10 @@ struct KnownHostsView: View {
 
     @EnvironmentObject private var knownHostsStore: KnownHostsStore
     @State private var searchText = ""
+    @State private var remote = false
+    #if MYTERM_RDP_P4
+    @EnvironmentObject private var profiles: RDPProfileStore
+    #endif
 
     private var filteredRecords: [KnownHostRecord] {
         guard !searchText.isEmpty else { return knownHostsStore.records }
@@ -20,7 +24,14 @@ struct KnownHostsView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            #if MYTERM_RDP_P4
+            if remote {
+                RDPKnownHostsList(search: searchText, profiles: profiles)
+                    .id(profiles.generation)
+            } else { content }
+            #else
             content
+            #endif
         }
         .background(AppVisualTheme.contentBackground)
     }
@@ -32,8 +43,20 @@ struct KnownHostsView: View {
                 .fixedSize()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Known Hosts").font(.title2.weight(.semibold))
-                Text(summaryText).font(.caption).foregroundStyle(.secondary)
+                Text(remote ? "RDP · 僅限這台 Mac" : summaryText).font(.caption).foregroundStyle(.secondary)
             }
+            #if MYTERM_RDP_P4
+            if RDPDesktopEngine.supported {
+                Picker("連線方式", selection: $remote) {
+                    Text("SSH").tag(false)
+                    Text("RDP").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 138)
+                .onChange(of: remote) { searchText = "" }
+            }
+            #endif
             Spacer()
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -45,15 +68,17 @@ struct KnownHostsView: View {
             .padding(.vertical, 7)
             .background(AppVisualTheme.subtleSurface, in: .rect(cornerRadius: 8))
 
-            Button {
-                do { try knownHostsStore.syncFromSystem() }
-                catch { knownHostsStore.lastError = error.localizedDescription }
-            } label: {
-                Label(knownHostsStore.lastSyncedAt == nil ? "載入" : "同步", systemImage: "arrow.triangle.2.circlepath")
+            if !remote {
+                Button {
+                    do { try knownHostsStore.syncFromSystem() }
+                    catch { knownHostsStore.lastError = error.localizedDescription }
+                } label: {
+                    Label(knownHostsStore.lastSyncedAt == nil ? "載入" : "同步", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!knownHostsStore.sourceExists)
+                .help("只有按下此按鈕時才讀取 ~/.ssh/known_hosts")
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(!knownHostsStore.sourceExists)
-            .help("只有按下此按鈕時才讀取 ~/.ssh/known_hosts")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)

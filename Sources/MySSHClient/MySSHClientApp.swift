@@ -23,6 +23,11 @@ struct MySSHClientApp: App {
     @StateObject private var appearanceStore = AppAppearanceStore()
 
     init() {
+        #if MYTERM_RDP_P4
+        if RDPDesktopEngine.supported {
+            DispatchQueue.global(qos: .utility).async { RDPFileReceipt.recover() }
+        }
+        #endif
         let account = CloudAccountStore()
         _cloudAccountStore = StateObject(wrappedValue: account)
         _rdpStore = StateObject(wrappedValue: RDPProfileStore(vault: .local, initialScope: account.offlineRDPScope))

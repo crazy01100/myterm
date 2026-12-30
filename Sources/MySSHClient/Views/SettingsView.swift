@@ -102,6 +102,7 @@ struct SettingsView: View {
     #if MYTERM_RDP_P4
     @AppStorage(RDPDesktopPreferences.native) private var useMyTermDesktop = false
     @AppStorage(RDPDesktopPreferences.acceleration) private var accelerateDesktop = true
+    @AppStorage(RDPDesktopPreferences.dynamicResolution) private var dynamicResolution = false
     @AppStorage(RDPConnectionRequest.Display.preferenceKey) private var windowsDisplay = RDPConnectionRequest.Display.client
     #endif
     @AppStorage(TerminalMessageHighlight.storageKey) private var messageHighlightEnabled = true
@@ -1048,6 +1049,10 @@ struct SettingsView: View {
                         Text("MyTerm").tag(true)
                     }
                     if useMyTermDesktop {
+                        Picker("解析度", selection: $dynamicResolution) {
+                            Text("固定 1920 × 1080").tag(false)
+                            Text("隨視窗調整").tag(true)
+                        }
                         Toggle("MyTerm 硬體加速", isOn: $accelerateDesktop)
                     } else {
                         RDPDisplayPicker(display: $windowsDisplay)

@@ -11,7 +11,7 @@ See [Package.resolved](Package.resolved) for the Swift package versions and the 
 | Component and source | Purpose | License and notices |
 |---|---|---|
 | [SwiftTerm](Vendor/SwiftTerm/) | Terminal display and input | [MIT](Vendor/SwiftTerm/LICENSE) |
-| [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/tree/2.11.1) | App updates and signature verification | [Sparkle and bundled licenses](Licenses/Sparkle.txt) |
+| [Sparkle 2.11.2](https://github.com/sparkle-project/Sparkle/tree/2.11.2) | App updates and signature verification | [Sparkle and bundled licenses](Licenses/Sparkle.txt) |
 | [swift-sodium 0.12.0](https://github.com/jedisct1/swift-sodium/tree/0.12.0) | Swift cryptography interface | [ISC](Licenses/swift-sodium.txt) |
 | [libsodium 1.0.22](https://github.com/jedisct1/libsodium/tree/1.0.22-RELEASE) | Cryptography library bundled with swift-sodium | [ISC](Licenses/libsodium.txt) |
 
@@ -29,7 +29,7 @@ The default source build hands connections to a separately installed Windows App
 | [FreeType 2.15.0](https://freetype.org/) | Font processing | MyTerm uses the [FreeType License](Licenses/RDP/FreeType.txt) · [License options](Licenses/RDP/FreeType-options.txt) · [Additional source notices](Licenses/RDP/FreeType-additional-notices.txt) |
 | [Open Sans](https://github.com/FreeRDP/FreeRDP/tree/3.35.1/resources/font) | Interface font from the FreeRDP 3.35.1 source tree | [SIL Open Font License 1.1](Licenses/RDP/Open-Sans.txt) |
 
-MyTerm modifies the FreeRDP SDL3 client to handle session state, login and certificate dialogs, keyboard and pointer input, and display scaling. See the [per-file change notices](Native/RDP/MyTerm-Changes.txt), [patch inventory](Native/RDP/patches.json) and [patches](Native/RDP/patches/).
+MyTerm modifies the FreeRDP SDL3 client to handle session state, login and certificate dialogs, local peer verification with the existing OpenSSL library, keyboard and pointer input, display scaling, dynamic resolution, plain text clipboard commands and single-file copy and paste over CLIPRDR with in-window progress. See the [per-file change notices](Native/RDP/MyTerm-Changes.txt), [patch inventory](Native/RDP/patches.json) and [patches](Native/RDP/patches/).
 
 This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit.
 

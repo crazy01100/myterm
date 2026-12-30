@@ -22,9 +22,14 @@ ID = 'GHSA-gcjm-h3jh-p2vc'
 COMPONENT = 'sparkle-project/Sparkle'
 DECISION = 'sparkle-app-bundle-updates'
 SCOPES = {'current-source': 217, 'released-app': 218}
-VERSION = '2.11.1'
-REVISION = '7653e0fd5fedeac1951de8059ca891396f8b808c'
-# The last signed release predates SUAllowsPackageUpdates. Never apply this
+VERSION = '2.11.2'
+REVISION = '436ee087635f9632a2337e3f8ad0d91a6daeff65'
+# The installed 2.0.0 build must be authenticated against its own complete
+# asset set. Its Sparkle version cannot inherit a fix in a newer checkout.
+RDP_RELEASE = ('2.0.0', '20261229222922', 'a156457580234466401fdea89dc7dda07c67e7c4',
+               '1de64265fb6061c8cfe30d617a877e07dd7965e8a8f41acc6a8c90797537e62f')
+RDP_SPARKLE = ('2.11.1', '7653e0fd5fedeac1951de8059ca891396f8b808c')
+# The older 1.11.1 release predates SUAllowsPackageUpdates. Never apply this
 # identity to a source checkout, a new build or a different set of assets.
 PREVIOUS_RELEASE = ('1.11.1', '20261205125524', '166a35a9e3b75cb41abce46c0da3fd69d913b5a2',
                     '6e740a9a76a0ce88c31e71303b37399ae4e51ee671b1348625880f7b5bbfb09e')
@@ -149,6 +154,10 @@ def asset_pin(verified):
         if (verified['version'], verified['build'], verified['commit'], digest(verified['hashes'])) != PREVIOUS_RELEASE:
             raise ValueError('Previous signed release identity changed')
         pin = PREVIOUS_SPARKLE
+    elif verified['version'] == RDP_RELEASE[0]:
+        if (verified['version'], verified['build'], verified['commit'], digest(verified['hashes'])) != RDP_RELEASE:
+            raise ValueError('Signed 2.0.0 release identity changed')
+        pin = RDP_SPARKLE
     else:
         pin = (VERSION, REVISION)
     dependencies = [(p.get('version'), p.get('revision')) for p in verified['dependencies']
@@ -221,7 +230,7 @@ def asset_evidence(root, directory, policy, *, version, build=None, commit=None)
                 raise ValueError('Invalid bundle metadata')
             return plistlib.loads(z.read(i))
         info = plist('MyTerm.app/Contents/Info.plist')
-        if framework_version == VERSION and info.get(PACKAGE_KEY) is not False:
+        if framework_version != PREVIOUS_SPARKLE[0] and info.get(PACKAGE_KEY) is not False:
             raise ValueError('Signed App must disable Sparkle package installation')
         expected = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version,
                     'CFBundleVersion': verified['build'], 'SUFeedURL': BASE_URL+'/appcast.xml',
@@ -408,7 +417,7 @@ def validate_envelope(report):
             elif (proof.get('kind') != 'authenticated-app-bundle' or proof.get('releaseTag') != report.get('releaseTag')
                     or proof.get('releaseTag') != 'v'+proof['version'] or row.get('version') != asset_pin(proof)[0]
                     or row['version'] != proof.get('frameworkVersion')
-                    or (row['version'] == VERSION and proof.get('allowsPackageUpdates') is not False)):
+                    or (row['version'] != PREVIOUS_SPARKLE[0] and proof.get('allowsPackageUpdates') is not False)):
                 raise ValueError('Released applicability belongs to different authenticated assets')
         if row['id'] == SANDBOX_ID and row['status'] == 'not-affected':
             proof = row['evidence']
@@ -473,7 +482,7 @@ def delivery_decision(report, ctx, root, read):
             or proof.get('commit') != ctx.get('releaseCommit')
             or proof.get('version') != ctx.get('version') or proof.get('build') != ctx.get('build')
             or proof.get('frameworkVersion') != asset_pin(proof)[0]
-            or (proof['frameworkVersion'] == VERSION and proof.get('allowsPackageUpdates') is not False)
+            or (proof['frameworkVersion'] != PREVIOUS_SPARKLE[0] and proof.get('allowsPackageUpdates') is not False)
             or (proof['frameworkVersion'] != VERSION and ctx['stage'] != 'deploy')
             or any(f.get('version') != proof['frameworkVersion'] or f.get('queryComplete') is not True for _, f in rows)):
         raise ValueError('Current delivery lacks independent App applicability evidence')

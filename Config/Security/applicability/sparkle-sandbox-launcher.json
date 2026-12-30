@@ -9,8 +9,8 @@
     "current-source": 242,
     "released-app": 243
   },
-  "version": "2.11.1",
-  "revision": "7653e0fd5fedeac1951de8059ca891396f8b808c",
+  "version": "2.11.2",
+  "revision": "436ee087635f9632a2337e3f8ad0d91a6daeff65",
   "repository": "crazy01100/myterm",
   "bundleIdentifier": "tw.local.MySSHClient",
   "baseURL": "https://mtus.lieniapp.work",
@@ -18,8 +18,8 @@
   "publicKeySHA256": "bbf8cf94fa2ce3e7dc1ff6b21e50f472c8dad7b79c6ebd40e9c02e7ee686baae",
   "sourceSHA256": {
     "Config/Release/SparklePublicKey.txt": "bbf8cf94fa2ce3e7dc1ff6b21e50f472c8dad7b79c6ebd40e9c02e7ee686baae",
-    "Package.resolved": "64ef0faa1aa2bed8440172d3ac42dc5b6db4a38768515f3477c63e4eaaf92118",
-    "Package.swift": "4cd0662c6a8e287ea7dd5e8699682751f85ea140ccc2c0e5adfa3a7498a78612",
+    "Package.resolved": "c446f9edab5259143719eda1f4e2133c4bbc5c117022659d1856c27d2c494a31",
+    "Package.swift": "db1463ea7ee2c814328cf3874b00fdb744cca4236ba33b9f909ee45a3280171f",
     "Resources/Info.plist": "e6ba3d633adf55e58f6bde4ebd1c83480ac619ce04318798ea6ad6d8d6b74221",
     "Sources/MySSHClient/Services/AppUpdaterStore.swift": "185603bb926833eac16997ed2c2da3385f1fade8b60a4210c80ef5011ce858eb",
     "Vendor/SwiftTerm/Package.swift": "b0e6652be9a69d12ab032b3c07e9cb6a438583272ba01194b3fe6a094c694f4c",
@@ -41,7 +41,7 @@
     "scripts/verify-signed-release.py": "4bac1fa1592ffe6a01b0bf7252fe5c8b981d4727a2ff86d2549ae37ead828658"
   },
   "upstreamBlobs": {
-    "Sparkle/SPUInstallerDriver.m": "c35129d6a074af603f74bcd1432f86497237e35d",
+    "Sparkle/SPUInstallerDriver.m": "5cdffcac196250d36cdd3a16b52e9f94dc165932",
     "Sparkle/SPUXPCServiceInfo.m": "6cd87a71d79b0d76e74269b63871cd9e6035ed58",
     "Sparkle/SUHost.m": "f5972e693f0342faf98d1d78ed2327dbe2de0c69"
   },

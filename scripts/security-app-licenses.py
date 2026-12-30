@@ -31,6 +31,12 @@ LOCKED_INPUTS = ('Package.resolved', 'Config/Security/native-components.json',
                  'Native/RDP/manifest.json', 'Vendor/SwiftTerm/UPSTREAM.md')
 LIMIT = 128 * 1024
 
+# A signed, already published ZIP has its own immutable change notice. Only
+# this exact pair differs from today's files. New app bundles always use
+# expected() unchanged, including when their version string is forged.
+ARCHIVED_ZIP_SHA256 = 'ebea9a546c67553cebd45bc0b587e64530ec392b6c33f9a4f4efe6a3208b63a8'
+ARCHIVED_CHANGES_SHA256 = '67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019'
+
 
 def require(ok, detail):
     if not ok:
@@ -96,6 +102,7 @@ def bundle(root, app, *, install=False):
 def verify_archive(root, data, native):
     """Read the signed archive in memory, without extracting or executing it."""
     entries = expected(root, native)
+    archived = native and sha(data) == ARCHIVED_ZIP_SHA256
     prefix = 'MyTerm.app/Contents/'
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -118,7 +125,12 @@ def verify_archive(root, data, native):
                 if canonical in protected:
                     require(name == canonical and stat.S_ISREG(info.external_attr >> 16)
                             and 0 < info.file_size <= LIMIT, 'invalid ZIP license')
-                    check(entries, name[len(prefix):], archive.read(info))
+                    relative = name[len(prefix):]
+                    contents = archive.read(info)
+                    if archived and relative == HELPER+'MyTerm-Changes.txt':
+                        require(sha(contents) == ARCHIVED_CHANGES_SHA256, 'changed archived RDP notice')
+                    else:
+                        check(entries, relative, contents)
             require(protected <= seen, 'missing ZIP licenses')
     except zipfile.BadZipFile as error:
         raise ValueError('Invalid license archive') from error

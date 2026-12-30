@@ -48,6 +48,10 @@ MYTERM_DEV_LOCAL_ONLY=1 MYTERM_NATIVE_RDP=1 ./scripts/run-dev-app.sh --build-onl
 
 升級 FreeRDP 時比對標籤、封存檔及 WinPR 來源，逐項核對補丁在兩版的原始內容，保留上游修正。封裝與 `RDPDesktopProcess.swift` 的元件版本須同步變更。先在同一工具鏈做兩次乾淨離線重建，才審閱功能判定證據。本機建置收據不授予發布權限。詳見[原生元件適用性](SECURITY_MAINTENANCE.md#原生元件適用性)。
 
+完成離線原生建置後，在專案根目錄執行 `zsh SelfTests/run-rdp-text.sh <建置標籤>`。測試使用該次套用補丁後的原始碼、模擬通道和獨立剪貼簿。逐一核對雙向文字、多行和長文直接貼上、模擬密碼的單次交付與清除、逾時及錯誤回應。另需透過 Dev 實測選單、快捷鍵、前景切換及遠端政策。
+
+執行 `zsh SelfTests/run-rdp-display.sh <建置標籤>` 驗證單一桌面的尺寸上限、拖曳合併、按鍵延後、逾時與座標。用本機回送端分別核對 Metal 與 CPU 的遠端尺寸與新畫面。僅有視窗縮放不能證明遠端已重新排版。
+
 ### Swift 建置工具檢查
 
 [SwiftPM 6.4](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) 預設使用 Swift Build。App 建置和隔離測試共用 `scripts/swift-build-common.sh`，以 Swift 5 語言模式和 arm64 macOS 27.0 目標檢查 SwiftUI 的 `@State`。只有未指定 SDK，且預設 SDK 27.2 缺少 `SwiftUIMacros` 時，才會嘗試本機已有的 macOS 26.5 SDK。明確指定的 SDK、其他探測錯誤或建置失敗都直接停止。可為單次命令設定 `SDKROOT` 或 `DEVELOPER_DIR`，無須全域切換。只裝相容的 Command Line Tools 和 SDK 即可完成這條建置路徑。
@@ -107,6 +111,10 @@ Git 歷史清理會改變 commit／tag 的識別，並可能影響 PR 差異與�
 具備原生元件的 Dev 需另驗證桌面標題、開窗、憑證拒絕時零次取用、原生帳密欄位、直接登入與取消。用隔離的測試保管庫核對重開、換帳號、改目標、拒絕與移除。確認 Windows App 交接不含密碼。建置入口只在選用原生元件時核對本機封裝及摘要。
 
 以合成憑證在深淺色下驗證鎖頭與 App 圖示、實際目的地、初始收合、展開與收合、完整指紋、當地時間以及變更警告。測試取消、Esc、Return、關閉和僅此次繼續，並確認更新桌面元件後重新驗簽及核對固定摘要。
+
+在開發 Mac 執行 `zsh SelfTests/run-rdp-trust.sh`，使用臨時加密保管庫與獨立測試鑰匙圈項目。驗證記住、取消、換證、封鎖與忘記。另以本機回送確認更換自簽憑證或受信任鏈時，均在讀取密碼前停止。舊版無法執行本機指紋及封鎖判定，回退時停用原生連線路徑。
+
+用 `zsh SelfTests/run-rdp-files.sh` 核對本機檔案及訊息，再用 `zsh SelfTests/run-rdp-file-channel.sh <build-label>` 對已驗證的桌面建置測試雙向 CLIPRDR。以兩個程序驗證雙向 ⌘C／⌘V、無額外確認、焦點不變、短傳輸不閃現、雙向進度與完成回執、暫存到期及 Finder 已貼上檔案保留。核對兩端摘要、更換剪貼簿、取消、斷線、撤銷及重啟清理。實機須確認拋棄式檔案與測試目的地。
 
 原生 Logs 驗證使用 SelfTests/RDPLogSyncTests.swift。執行 scripts/run-rdp-profile-tests.sh 核對離線合併、舊資料、目標變更、來源與狀態。再依 Firebase 設定執行 --emulator，確認不可變密文及雙向排序。若本機模擬器缺少 HTTP Date，先驗證一般程式拒絕該次同步，再由限定本機測試的時鐘驗證傳輸。雙 Mac 實測需分別確認來源名稱、失敗不置頂、正常及中斷後同步、⌘K、搜尋和焦點。
 
@@ -192,7 +200,7 @@ SFTP 排序／搜尋回歸可執行 `zsh scripts/run-sftp-list-tests.sh`，並�
 ./scripts/project-node.sh scripts/verify-firebase-tools.cjs --apply-minimatch
 ```
 
-目前固定 Firebase SDK 13.5.1、CLI 16.0.1 與 Rules 測試工具 6.0.0。更新 CLI 時，請核對限定版本的 minimatch 覆寫。CLI 與 superstatic 都須載入 minimatch 11.0.10，CLI 與 node-gyp 都須載入 tar 8.1.9。SDK 僅供 Rules 開發測試，未啟用 Crashlytics 或 OpenTelemetry，也未封裝至 App。CLI 回歸涵蓋父層與巢狀 .gitignore、忽略檔讀取失敗時停止、檔案封裝與篩選。
+目前固定 Firebase SDK 13.5.1、CLI 16.0.1 與 Rules 測試工具 6.0.0。更新 CLI 時，請核對限定版本的 minimatch 覆寫。CLI 與 superstatic 都須載入 minimatch 11.0.25，CLI 與 node-gyp 都須載入 tar 8.1.9。SDK 僅供 Rules 開發測試，未啟用 Crashlytics 或 OpenTelemetry，也未封裝至 App。CLI 回歸涵蓋父層與巢狀 .gitignore、忽略檔讀取失敗時停止、檔案封裝與篩選。
 
 驗證器會唯讀核對原廠的 `firebase-tools/lib/fsAsync.js`、`superstatic/lib/utils/patterns.js` 及實際相依。保留 `--apply-minimatch` 以相容既有 CI，執行時不改寫任何相依。執行 `./scripts/project-node.sh --npm run test:development-tools` 測試安裝與消費端，再用 `./scripts/project-node.sh --npm run test:firestore-rules` 測試本機 demo Emulator。詳見[安全維護指南](SECURITY_MAINTENANCE.md)。
 
