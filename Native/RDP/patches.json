@@ -1,4 +1,15 @@
 {
+  "client/SDL/SDL3/CMakeLists.txt": {
+    "action": "modified",
+    "group": "clipboard",
+    "reason": "select only the user-initiated text adapter instead of the SDL clipboard",
+    "source": "d6e0ad101752c0e3f0f8a95f4b89e3bfe60e66c20539f5a8467945c6e7ce02b9",
+    "sha256": "bb86d3366688343cf1c384936e5b4fc59f78d5e66c828aed2de5bb5852f02108",
+    "verify": "P1",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/clipboard/CMakeLists.txt.patch",
+    "patchSHA256": "400f63c6fb3f2c3997210230391617ffc947ea0a0dd22074f07584bfe37649ff"
+  },
   "client/SDL/SDL3/Context.hpp": {
     "action": "added",
     "group": "session",
@@ -32,6 +43,17 @@
     "file": "patches/display/Drawing.hpp.patch",
     "patchSHA256": "ecb8fe5a94b9d0ece1e9ad2c5039d27c72a84b8baf1056d667a2582d5a686ec1"
   },
+  "client/SDL/SDL3/DynamicDisplay.hpp": {
+    "action": "added",
+    "group": "display",
+    "reason": "single-screen bounded sizes, debounce, expiration and fallback",
+    "source": null,
+    "sha256": "4f0eaa0ef076ad9b3932b9582b36c5aba7aaece89e873a29c531568faa736fd8",
+    "verify": "P2",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/display/DynamicDisplay.hpp.patch",
+    "patchSHA256": "1ca2fdfd147f738b33271126f33deeaef04325292762306d3c34ffe1c184f155"
+  },
   "client/SDL/SDL3/Hotspot.hpp": {
     "action": "added",
     "group": "display",
@@ -43,16 +65,38 @@
     "file": "patches/display/Hotspot.hpp.patch",
     "patchSHA256": "ecb3380eeb4e37d2e725469b1e27c5e410044a23434762086fd7cc21e350d03b"
   },
+  "client/SDL/SDL3/MyTermText.hpp": {
+    "action": "added",
+    "group": "clipboard",
+    "reason": "bounded text channel lifecycle",
+    "source": null,
+    "sha256": "839f507e0f6cfa077ad3d53ceda99f11902cde5108712b35e34597fb335fc37b",
+    "verify": "P1",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/clipboard/MyTermText.hpp.patch",
+    "patchSHA256": "168fae9a6cc0d5ef1732a0bd279b4c24db2dfe0c7783a74c8de38cd3ee1607c2"
+  },
+  "client/SDL/SDL3/MyTermText.mm": {
+    "action": "added",
+    "group": "clipboard",
+    "reason": "foreground text and single-file gestures, per-desktop nonactivating progress and no access to Mac file paths",
+    "source": null,
+    "sha256": "cb3a354e28f2b8cab2d3b4e3e5077f45aa66fec9f81fb680ab42e973e35ef92d",
+    "verify": "P1 + P4",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/clipboard/MyTermText.mm.patch",
+    "patchSHA256": "d4f5f8813c6f3895c5e4ffca5e859169fb0da48e6d3df1040d948a24350a41f9"
+  },
   "client/SDL/SDL3/Observer.hpp": {
     "action": "added",
     "group": "session",
-    "reason": "validated local preamble, single TCP, consent and event lifecycle",
+    "reason": "validated local preamble, single TCP, consent and event lifecycle, verify exact negotiated text mask and local authorization socket before connection, sequence peer verification separately from credential delivery",
     "source": null,
-    "sha256": "fddf981d91a544e26b06abcc170e298aeea0c9381e83b2bb3c7e00f5bcdcc141",
-    "verify": "C1",
+    "sha256": "3ad7690e585f3946da193ee234bcd1cd6ca0591af68fae209e9462b27f755461",
+    "verify": "C1 + P1 + P3",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/session/Observer.hpp.patch",
-    "patchSHA256": "fe7ae99d74042cfdabecd42ee30e2aca04e1a3a38b9f63a0ebdbbeca04bf1b06"
+    "patchSHA256": "58a976477546147e6e55c27ec2db89e0c3d8f562d559e6211dc3266355a0cc7f"
   },
   "client/SDL/SDL3/Viewport.hpp": {
     "action": "added",
@@ -68,35 +112,35 @@
   "client/SDL/SDL3/dialogs/CMakeLists.txt": {
     "action": "modified",
     "group": "login",
-    "reason": "link system AppKit for the private macOS prompt",
+    "reason": "link system AppKit for the private macOS prompt, use the existing pinned OpenSSL crypto library for self-signature and server purpose",
     "source": "ce0dc5b5331988d3a1efc9517a58251f935f7737da46423738c1339d030f1963",
-    "sha256": "4c791bb6d30e884129cdaa5534d250ae29f7173080be40ee8fc528efa00755ac",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "71d32361e95a187883083424d4bfb83b41b2c3693f652bd3f22199f754207845",
+    "verify": "A1-A5 + C1 + C2 + P3",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/CMakeLists.txt.patch",
-    "patchSHA256": "caa4fc5f0d5f3faf4a77afb5f601c58bfd69151f45ec413afde761659d00db68"
+    "patchSHA256": "3399f4a991f6f3c85a915507edc996042d64f3e329b9382d92cd230c9b3ba5b6"
   },
   "client/SDL/SDL3/dialogs/CertificatePanel.hpp": {
     "action": "added",
     "group": "login",
-    "reason": "bounded certificate presentation fields owned by this attempt",
+    "reason": "bounded certificate presentation fields owned by this attempt, distinguish requested local trust from one-time acceptance",
     "source": null,
-    "sha256": "f73d008327e003b6c1172971fd8f42e0dd7376ac15e691a823f4e000e767d66c",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "71e0d8c1db0746d25aee0ff11e37dcf0cab328e52efc0ec227d4bf80ad772caf",
+    "verify": "A1-A5 + C1 + C2 + P3",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/CertificatePanel.hpp.patch",
-    "patchSHA256": "9bf1b91e6de122c6b01e589679a388eb83e7a46309133965ffec2b962a60d7cf"
+    "patchSHA256": "f8edcf96958b0959dc37ef31b8b1f87a5b1d47fbfcf0c52fb46f7ef8a39f51ef"
   },
   "client/SDL/SDL3/dialogs/CertificatePanel.mm": {
     "action": "added",
     "group": "login",
-    "reason": "localized macOS certificate disclosure and explicit single-use decisions",
+    "reason": "localized macOS certificate disclosure and explicit single-use decisions, require expanded fingerprint and expiry review for local trust",
     "source": null,
-    "sha256": "fabedf747d9f93be4152a12bffed55e2e0d30db25a6e18bd6f113afaca510cd9",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "4aedf09781c9cb6d78db09563646e3a96d614ec091c6009d62e95e25dd75c935",
+    "verify": "A1-A5 + C1 + C2 + P3",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/CertificatePanel.mm.patch",
-    "patchSHA256": "7cb48fbe7ef1f89878b06f056df3f3f96f2b54591b866c92213614cfe395a5c3"
+    "patchSHA256": "b36f929633e71d72cad2f2f02e294fe8afc87606acca4c974ba57dd40558b45b"
   },
   "client/SDL/SDL3/dialogs/myterm_account.hpp": {
     "action": "added",
@@ -134,13 +178,13 @@
   "client/SDL/SDL3/dialogs/sdl_dialogs.cpp": {
     "action": "modified",
     "group": "login",
-    "reason": "certificate snapshot, single-use review on the main thread, temporary trust and one-shot native credentials over a private socket",
+    "reason": "certificate snapshot, single-use review on the main thread, temporary trust and one-shot native credentials over a private socket, prove the TLS leaf to the verified parent before each decision and before authentication",
     "source": "93a6fb247a770d7302eee7b0955d734f16358fc47589a15a73d83dd0fa83d417",
-    "sha256": "d12cb7398a5be9c646d7bb56fc553d5f595bc49833c9f87d0f71e24c50f0c96c",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "a89512478f15ef7ea99142d505ab18341646243b37e925063eb342e79c1ea437",
+    "verify": "A1-A5 + C1 + C2 + P3",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/sdl_dialogs.cpp.patch",
-    "patchSHA256": "017c1c3fb94d67e4541e72c7a803611fb8c74b2d714b803f75cd8f341f68e222"
+    "patchSHA256": "8f59d6e3fdbbc2281a014e246c9b9e612ba36817aa20a590fb369246e62b16ba"
   },
   "client/SDL/SDL3/dialogs/sdl_dialogs.hpp": {
     "action": "modified",
@@ -200,35 +244,57 @@
   "client/SDL/SDL3/sdl_context.cpp": {
     "action": "modified",
     "group": "session",
-    "reason": "parent progress, desktop state and renderer",
+    "reason": "parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, preserve the last rendered frame and gate input until presentation",
     "source": "c25865842f426d34e207e3c065f01280dff695d15fa94239b523775298843655",
-    "sha256": "485d76097dea492b805348544df1d4a22dbe9bbcd14fddf6b595930d35e58070",
-    "verify": "C1",
+    "sha256": "878401518112d31c78fe5801d0a00a744180b1824d2bca1ef4d4c4f9d9d9b35a",
+    "verify": "C1 + P1 + P2",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/session/sdl_context.cpp.patch",
-    "patchSHA256": "dba7983f156413676cc5af950b4691f3dc595f3a6d306e77946503219318032d"
+    "patchSHA256": "eb23ca998dde16618d553852d56df2ceec3b514deb8f9c5d3c5c20d8d488df9b"
   },
   "client/SDL/SDL3/sdl_context.hpp": {
     "action": "modified",
     "group": "login",
-    "reason": "own exactly one auth exchange and account hint per context",
+    "reason": "own exactly one auth exchange and account hint per context, own the text-only adapter, track first pixels and presentation during desktop resize",
     "source": "2eb17211e341995e196c1e6cdf603cf8782378d2364b200fb06e4b1f248a427f",
-    "sha256": "c46aff940205c1217f3a7bab294a6f0ad8e0a2b1047b37f28ac3f0de8f971741",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "7431c75e65ec24da2377a468ac9c96a861979bb4a72c979f73d76146617465fd",
+    "verify": "A1-A5 + C1 + C2 + P1 + P2",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/sdl_context.hpp.patch",
-    "patchSHA256": "9e1b11a191599a366851763e4fd1a88cbd01c6810ad908421639430ddd13b34c"
+    "patchSHA256": "9d3cdd5a825683677a068c8139989e20b56f93803d145fe58c8938a8b74d1c18"
+  },
+  "client/SDL/SDL3/sdl_disp.cpp": {
+    "action": "modified",
+    "group": "display",
+    "reason": "use verified display caps and one in-flight DISP request on the SDL event loop",
+    "source": "7c50861536cc5b45860ff77fca1f09c9072e4f14a9d268e5f99e86b58db3de87",
+    "sha256": "fdcdd3c7b2c3f7386d8e985c5eb8bc0615ce0d2156a9bae55cd72691cd563243",
+    "verify": "P2",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/display/sdl_disp.cpp.patch",
+    "patchSHA256": "fa7c85f6457bca1a7b7f5090ecfc8ea55ad42ad1edae7e8442109c2bcf7bfb0f"
+  },
+  "client/SDL/SDL3/sdl_disp.hpp": {
+    "action": "modified",
+    "group": "display",
+    "reason": "synchronize display channel with negotiated size state",
+    "source": "9bc5ab0008d2c33888f048fe18d4c37be072886855bda8f3fc85cd84091a528b",
+    "sha256": "db2842a97d47cd2db4e38794a7ad1a440a815527d18cd43396d3b91be53ce619",
+    "verify": "P2",
+    "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
+    "file": "patches/display/sdl_disp.hpp.patch",
+    "patchSHA256": "3c9259ce9cf52ba1b907384a5d309661928bc1825b5897f782e9165644c0a669"
   },
   "client/SDL/SDL3/sdl_freerdp.cpp": {
     "action": "modified",
     "group": "login",
-    "reason": "take only live login and certificate tickets",
+    "reason": "take only live login and certificate tickets, apply text direction mask and install per-desktop commands, schedule display negotiation via SDL event wait deadlines",
     "source": "88d0557caff1d136c0a8d7b0e625c38e465f071d79b123d270b39be247a6f9fd",
-    "sha256": "50eca1b2287f23c91f4beb18067ddb17182281e719d4f196862c31d8f58ebde9",
-    "verify": "A1-A5 + C1 + C2",
+    "sha256": "0896601f3ebea22a9a94c123a21c938af83ff6d46bd4f375ef6c2e1825edb257",
+    "verify": "A1-A5 + C1 + C2 + P1 + P2",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/sdl_freerdp.cpp.patch",
-    "patchSHA256": "180524864ab85fc2d5a775fcd2e6dcbd7995f5532d1e6b53624ea787af094f81"
+    "patchSHA256": "cdb82a670d4c249e16fce30230cd7fc542e728fa3eec17b4d0f72752281c5fb8"
   },
   "client/SDL/SDL3/sdl_input.cpp": {
     "action": "modified",

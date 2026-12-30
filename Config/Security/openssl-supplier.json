@@ -126,7 +126,7 @@
         },
         "CVE-2026-54872": {
           "fixedVersion": "3.5.5-1ubuntu3.6",
-          "advisorySHA256": "2d1335ff0a84a8194e3624d8c3c916390ca20123e2964969758304bd90e12bd7"
+          "advisorySHA256": "cc9d69754525733b72fe7691605d6ce8e0c9a6f4f1ebd50d7516e9c265685f16"
         },
         "CVE-2026-54873": {
           "fixedVersion": "3.5.5-1ubuntu3.7",
@@ -162,7 +162,7 @@
         },
         "CVE-2026-72897": {
           "fixedVersion": "3.5.5-1ubuntu3.6",
-          "advisorySHA256": "eba188b4b56be43ee6860994ad5babe30e3d9dc78fec2bb04314df4be2a6b73b"
+          "advisorySHA256": "d4eaf486b34095a702a84a78c391f0ff760073e14400621aee431f9f04589edb"
         },
         "CVE-2026-7383": {
           "fixedVersion": "3.5.5-1ubuntu3.2",

@@ -17,7 +17,7 @@ enum RDPDesktopFailure: LocalizedError {
         case .interrupted: "遠端桌面連線已中斷。"
         case .invalid: "無法確認遠端桌面狀態，已停止連線。"
         case .denied: "遠端桌面拒絕登入。"
-        case .certificate: "未能驗證遠端桌面憑證。"
+        case .certificate: "未能驗證遠端桌面憑證。請至 Known Hosts 的 RDP 頁面核對指紋及封鎖狀態。"
         case .cleanup: "遠端桌面已結束，本次暫存尚未清除。"
         }
     }
@@ -122,12 +122,22 @@ struct RDPDesktopEngine {
     }
 }
 
+// Only a direction byte and its decision cross this per-child socket.
+// Neither clipboard data nor login data belongs on this control channel.
+enum RDPTextOperation: UInt8 {
+    case pasteToWindows = 1
+    case copyToMac = 2
+}
+
 final class RDPDesktopProcess: Sendable {
     // A single worker owns the live socket and child. An unreaped child cannot be
     // assigned to another process. Stop and nonblocking reap share this lock.
     private struct State {
         var title: String?
         var login: RDPDesktopLogin?
+        var check: RDPPeerCheck?
+        var dynamicResolution = false
+        var allowSharing: (@MainActor @Sendable () -> Bool)?
         var child: pid_t = 0
         var stopped = false
         var folder: URL?
@@ -135,14 +145,46 @@ final class RDPDesktopProcess: Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: State())
     private var isStopped: Bool { lock.withLock { $0.stopped } }
 
-    @MainActor func configure(title: String, login: RDPDesktopLogin) {
+    @MainActor func configure(title: String, login: RDPDesktopLogin, check: RDPPeerCheck,
+                              dynamicResolution: Bool = false,
+                              allowSharing: (@MainActor @Sendable () -> Bool)? = nil) {
         lock.withLock { state in
             state.title = title
             state.login = login
+            state.check = check
+            state.dynamicResolution = dynamicResolution
+            state.allowSharing = allowSharing
         }
     }
 
+    private func authorizeText(_ fd: Int32, child: pid_t) -> DispatchSourceRead {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        source.setCancelHandler { close(fd) }
+        source.setEventHandler { [weak self] in
+            var request: UInt8 = 0
+            guard let self, recv(fd, &request, 1, MSG_DONTWAIT) == 1 else {
+                source.cancel()
+                return
+            }
+            let check = self.lock.withLock { state in
+                !state.stopped && state.child == child ? state.allowSharing : nil
+            }
+            var response: UInt8 = 0
+            if RDPTextOperation(rawValue: request) != nil,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == child,
+               MainActor.assumeIsolated({ check?() == true }) {
+                response = request
+            }
+            if send(fd, &response, 1, MSG_DONTWAIT) != 1 { source.cancel() }
+        }
+        source.resume()
+        return source
+    }
+
     func stop() {
+        if let check = lock.withLock({ $0.check }) {
+            DispatchQueue.main.async { check.cancel() }
+        }
         if let login = lock.withLock({ $0.login }) {
             DispatchQueue.main.async { login.cancel() }
         }
@@ -249,7 +291,8 @@ final class RDPDesktopProcess: Sendable {
     }
 
     private func spawn(_ engine: RDPDesktopEngine, folder: URL, gpu: Bool,
-                       stream: Int32, events: Int32, input: Int32, credentials: Int32) throws -> pid_t {
+                       stream: Int32, events: Int32, input: Int32, credentials: Int32, policy: Int32,
+                       files: Int32) throws -> pid_t {
         let args = ["/usr/bin/sandbox-exec", "-D", "LOCAL=" + folder.path, "-D", "GUI=" + engine.app.path,
                     "-D", "LIBS=" + engine.frameworks.path, "-D", "PFX=" + engine.frameworks.path,
                     "-f", engine.profile.path, engine.binary.path, "/args-from:fd:9"]
@@ -258,6 +301,7 @@ final class RDPDesktopProcess: Sendable {
         for name in ["HOME", "TMPDIR", "CFFIXED_USER_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"] {
             env.append(name + "=" + folder.path)
         }
+        env.append("MYTERM_FILE_CHANNEL=12")
         if !gpu { env += ["LAB_DRAW=cpu", "SDL_RENDER_DRIVER=software"] }
         #if RDP_DESKTOP_SELFTEST
         env.append("SSL_CERT_FILE=" + folder.appendingPathComponent("root.pem").path)
@@ -269,20 +313,26 @@ final class RDPDesktopProcess: Sendable {
         guard posix_spawnattr_init(&attr) == 0 else { throw RDPDesktopFailure.unavailable }
         defer { posix_spawnattr_destroy(&attr) }
         // Avoid collisions with the child's fixed descriptors, including when app files occupy 7 or 8.
-        let tcp = fcntl(stream, F_DUPFD_CLOEXEC, 11)
-        let channel = fcntl(events, F_DUPFD_CLOEXEC, 11)
-        let config = fcntl(input, F_DUPFD_CLOEXEC, 11)
-        let login = fcntl(credentials, F_DUPFD_CLOEXEC, 11)
-        defer { for fd in [tcp, channel, config, login] where fd >= 0 { close(fd) } }
-        guard tcp >= 0, channel >= 0, config >= 0, login >= 0,
+        let tcp = fcntl(stream, F_DUPFD_CLOEXEC, 13)
+        let channel = fcntl(events, F_DUPFD_CLOEXEC, 13)
+        let config = fcntl(input, F_DUPFD_CLOEXEC, 13)
+        let login = fcntl(credentials, F_DUPFD_CLOEXEC, 13)
+        let consent = fcntl(policy, F_DUPFD_CLOEXEC, 13)
+        let transfer = fcntl(files, F_DUPFD_CLOEXEC, 13)
+        defer { for fd in [tcp, channel, config, login, consent, transfer] where fd >= 0 { close(fd) } }
+        guard tcp >= 0, channel >= 0, config >= 0, login >= 0, consent >= 0,
               posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)) == 0,
               posix_spawn_file_actions_addchdir(&actions, folder.path) == 0,
               posix_spawn_file_actions_adddup2(&actions, config, 9) == 0,
               posix_spawn_file_actions_adddup2(&actions, login, 10) == 0,
+              posix_spawn_file_actions_adddup2(&actions, consent, 11) == 0,
               posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0,
               posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO) == 0,
               posix_spawn_file_actions_adddup2(&actions, tcp, 7) == 0,
               posix_spawn_file_actions_adddup2(&actions, channel, 8) == 0 else { throw RDPDesktopFailure.unavailable }
+        guard transfer >= 13, posix_spawn_file_actions_adddup2(&actions, transfer, 12) == 0 else {
+            throw RDPDesktopFailure.unavailable
+        }
         guard posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0 else {
             throw RDPDesktopFailure.unavailable
         }
@@ -338,15 +388,19 @@ final class RDPDesktopProcess: Sendable {
         guard n == bytes.count else { throw RDPDesktopFailure.interrupted }
     }
 
-    private func authenticate(_ request: RDPConnectionRequest, socket: Int32, valid: () -> Bool) throws {
-        var fingerprint = [UInt8](repeating: 0, count: 64)
+    private func proof(_ socket: Int32) throws -> RDPProof {
+        var bytes = [UInt8](repeating: 0, count: 82)
         var timeout = timeval(tv_sec: 3, tv_usec: 0)
         guard setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout,
-                         socklen_t(MemoryLayout<timeval>.size)) == 0 else { throw RDPDesktopFailure.invalid }
-        let count = fingerprint.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, MSG_WAITALL) }
-        guard count == 64, fingerprint.allSatisfy({ (48...57).contains($0) || (65...70).contains($0)
-            || (97...102).contains($0) }), valid() else { throw RDPDesktopFailure.invalid }
-        let peer = String(decoding: fingerprint, as: UTF8.self).lowercased()
+                         socklen_t(MemoryLayout<timeval>.size)) == 0,
+              bytes.withUnsafeMutableBytes({ recv(socket, $0.baseAddress, $0.count, MSG_WAITALL) }) == bytes.count
+        else { throw RDPDesktopFailure.certificate }
+        return try RDPProof(bytes: bytes)
+    }
+
+    private func authenticate(_ request: RDPConnectionRequest, socket: Int32, valid: () -> Bool) throws {
+        let peer = try proof(socket)
+        guard valid(), let check = lock.withLock({ $0.check }) else { throw RDPDesktopFailure.target }
         var packet = Data([0])
         defer { packet.resetBytes(in: packet.indices) }
         if var answer = try credentials(peer: peer, socket: socket, valid: valid) {
@@ -355,24 +409,35 @@ final class RDPDesktopProcess: Sendable {
         }
         // No fallback, partial-write retry or second credential request.
         guard valid() else { throw RDPDesktopFailure.target }
-        let sent = packet.withUnsafeBytes { send(socket, $0.baseAddress, $0.count, 0) }
-        guard sent == packet.count else { throw RDPDesktopFailure.interrupted }
+        // Make the last version check and nonblocking send indivisible with
+        // respect to main-thread revocation, account changes and card edits.
+        try DispatchQueue.main.sync {
+            guard !isStopped, packet.count == 1 || check.permitsDelivery() else {
+                throw RDPDesktopFailure.certificate
+            }
+            let sent = packet.withUnsafeBytes { send(socket, $0.baseAddress, $0.count, MSG_DONTWAIT) }
+            guard sent == packet.count else { throw RDPDesktopFailure.interrupted }
+        }
     }
 
-    private func credentials(peer: String, socket: Int32, valid: () -> Bool) throws -> RDPDesktopCredentials? {
-        #if RDP_DESKTOP_SELFTEST
-        if lock.withLock({ $0.login == nil }) {
-            guard let line = readLine() else { throw RDPDesktopFailure.invalid }
-            return .init(account: "RDP-LAB\\S1Fixture", password: Data(line.utf8))
-        }
-        #endif
-        guard let panel = lock.withLock({ $0.login }) else { throw RDPDesktopFailure.invalid }
+    private func credentials(peer: RDPProof, socket: Int32, valid: () -> Bool) throws -> RDPDesktopCredentials? {
+        guard let panel = lock.withLock({ $0.login }), let check = lock.withLock({ $0.check })
+        else { throw RDPDesktopFailure.invalid }
         let ready = DispatchSemaphore(value: 0)
         let response = OSAllocatedUnfairLock<Result<RDPDesktopCredentials?, Error>?>(initialState: nil)
         DispatchQueue.main.async {
-            panel.begin(peer: peer) { result in
+            let finish: RDPDesktopLogin.Reply = { result in
                 response.withLock { $0 = result }
                 ready.signal()
+            }
+            check.authorize(peer) { result in
+                switch result {
+                case .failure(let error): finish(.failure(error))
+                case .success(false): finish(.success(nil))
+                case .success(true):
+                    guard check.permitsDelivery() else { finish(.failure(RDPDesktopFailure.certificate)); return }
+                    panel.begin(peer: peer.peer.hash, completion: finish)
+                }
             }
         }
         defer {
@@ -441,9 +506,40 @@ final class RDPDesktopProcess: Sendable {
         defer { close(writer); close(reader) }
         let (credentials, childCredentials) = try pair()
         var pendingChild: Int32? = childCredentials
+        defer {
+            if let check = lock.withLock({ $0.check }) { DispatchQueue.main.async { check.cancel() } }
+        }
         defer { close(credentials); if let pendingChild { close(pendingChild) } }
-        let pid = try spawn(engine, folder: folder, gpu: gpu, stream: stream, events: remote,
-                            input: reader, credentials: childCredentials)
+        // All native sessions negotiate capability. No file is offered
+        // before a foreground copy or paste and a per-file confirmation.
+        let (fileParent, fileChild) = try pair()
+        var ownsChild = true
+        var bridge: RDPFileBridge?
+        defer {
+            if ownsChild { close(fileChild) }
+            if let bridge { DispatchQueue.main.async { bridge.stop() } }
+            else { close(fileParent) }
+        }
+        for socket in [fileParent, fileChild] {
+            var capacity: Int32 = 128 * 1024
+            guard setsockopt(socket, SOL_SOCKET, SO_SNDBUF, &capacity,
+                             socklen_t(MemoryLayout<Int32>.size)) == 0 else { throw RDPDesktopFailure.unavailable }
+        }
+        let (parentPolicy, childPolicy) = try pair()
+        let pid: pid_t
+        do {
+            pid = try spawn(engine, folder: folder, gpu: gpu, stream: stream, events: remote,
+                            input: reader, credentials: childCredentials, policy: childPolicy, files: fileChild)
+        } catch {
+            close(parentPolicy)
+            close(childPolicy)
+            throw error
+        }
+        close(childPolicy)
+        close(fileChild)
+        ownsChild = false
+        let policy = authorizeText(parentPolicy, child: pid)
+        defer { policy.cancel() }
         close(childCredentials)
         pendingChild = nil
         close(remote)
@@ -463,11 +559,20 @@ final class RDPDesktopProcess: Sendable {
         guard valid else { throw RDPDesktopFailure.unavailable }
         guard current() && !isStopped else { throw RDPDesktopFailure.target }
         let title = lock.withLock { $0.title } ?? RDPDesktopTitle.make(request, name: "")
+        bridge = DispatchQueue.main.sync {
+            RDPFileBridge(socket: fileParent, child: pid) { [weak self] in
+                guard let self, let allowed = self.lock.withLock({ state in
+                    !state.stopped && state.child == pid ? state.allowSharing : nil
+                }) else { return false }
+                return allowed()
+            }
+        }
         let baseOptions = ["/v:|:\(request.port)", "/server-name:\(request.host)", "/size:1920x1080",
-                       "/t:" + title, "/client-hostname:MYTERM", "/sec:ext", "-clipboard",
+                       "/t:" + title, "/client-hostname:MYTERM", "/sec:ext", "+clipboard",
                        "-grab-keyboard", "-grab-mouse", "-auto-reconnect", "/audio-mode:none",
-                       "/timeout:90000", "+rfx", "+smart-sizing"]
-        #if RDP_DESKTOP_SELFTEST
+                       "/timeout:90000", "+rfx",
+                       lock.withLock { $0.dynamicResolution } ? "+dynamic-resolution" : "+smart-sizing"]
+        #if RDP_DESKTOP_SELFTEST && !RDP_CERTIFICATE_PANEL_SELFTEST
         let options = baseOptions + ["/cert:deny"]
         #else
         let options = baseOptions
@@ -494,6 +599,14 @@ final class RDPDesktopProcess: Sendable {
             guard receive(frame.signal) else { throw RDPDesktopFailure.target }
             guard !isStopped else { throw CancellationError() }
             switch frame.signal {
+            case .reviewCertificate:
+                guard !approved, current(), engine.validProcess(pid),
+                      let check = lock.withLock({ $0.check }) else { throw RDPDesktopFailure.certificate }
+                let notice = try proof(credentials)
+                do {
+                    let action = try DispatchQueue.main.sync { try check.review(notice) }
+                    try sendBytes([action], to: credentials)
+                } catch { throw RDPDesktopFailure.certificate }
             case .confirmTarget:
                 guard !approved, current() else { throw RDPDesktopFailure.target }
                 approved = true

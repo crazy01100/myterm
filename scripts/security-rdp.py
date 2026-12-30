@@ -43,7 +43,7 @@ def source(root=ROOT):
     manifest = json.loads(checked(root/MANIFEST))
     patches = json.loads(checked(directory/'patches.json'))
     require(manifest['schema'] == 1 and manifest['arch']=='arm64' and manifest['minimum']=='27.0', 'platform')
-    require(len(patches)==26 and {v['file'] for v in patches.values()} ==
+    require(len(patches)==32 and {v['file'] for v in patches.values()} ==
             {path for path in hashes if path.startswith('patches/')}, 'patch inventory')
     for key, row in patches.items():
         require(key.startswith('client/SDL/SDL3/') and '..' not in Path(key).parts and
@@ -342,7 +342,7 @@ def scan(items, scope, report, cache, gh, advisories, affected, native):
     require(source()[1]==source_id,'inputs changed during advisory collection')
     report.setdefault('rdpCoverage',{})[scope]=dict(complete=True,sourceDigest=source_id,
         checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),components=proofs,
-        inventoryDigest=digest(sorted(rows,key=digest)),patches=26,tools=manifest['tools'],
+        inventoryDigest=digest(sorted(rows,key=digest)),patches=32,tools=manifest['tools'],
         limits='Repository advisories and official OpenSSL CNA. A mirror, font snapshot or empty feed is limited evidence.')
 
 
@@ -359,7 +359,7 @@ def validate(report,root=ROOT):
         expected=RUNTIME | (TOOLS if scope=='current-source' else set())
         require(scope in ('current-source','released-app','delivery-app') and row['complete'] is True and
                 ids==expected and len(components)==len(ids) and row['sourceDigest']==fingerprint and
-                row['patches']==26 and row['tools']==manifest['tools'], 'incomplete coverage')
+                row['patches']==32 and row['tools']==manifest['tools'], 'incomplete coverage')
         stamp=dt.datetime.fromisoformat(row['checkedAt'])
         start=dt.datetime.fromisoformat(report['checkedAt'])
         require(stamp.tzinfo and start.tzinfo and 0 <= (stamp-start).total_seconds() < 3600,'stale collection')
@@ -411,4 +411,4 @@ if __name__ == '__main__':
     import sys
     require(sys.argv[1:] == ['check'], 'expected check')
     manifest, fingerprint = source()
-    print('Verified native RDP build inputs and 26 patches:', fingerprint)
+    print('Verified native RDP build inputs and 32 patches:', fingerprint)

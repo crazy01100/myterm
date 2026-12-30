@@ -1,10 +1,11 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/Observer.hpp
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,218 @@
 +// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
 +// One isolated process, one context, no payload, no network endpoint for events.
 +#pragma once
 +#include <freerdp/event.h>
++#include "MyTermText.hpp"
 +#include <freerdp/transport_io.h>
 +#include <arpa/inet.h>
 +#include <atomic>
@@ -24,7 +25,7 @@
 +enum class Note : uint8_t {
 +    Start=1, Activated, Active, Inactive, Ready,
 +    Logon, LongLogon, Plain, Other, Warning,
-+    Rejected, Failure, Cancelled, Closed, Lost, TrustFailed, Resized, Metal, Software, Fullscreen, Windowed, ConfirmTarget
++    Rejected, Failure, Cancelled, Closed, Lost, TrustFailed, Resized, Metal, Software, Fullscreen, Windowed, ConfirmTarget, ReviewCertificate
 +};
 +static std::mutex lock;
 +static int fd=-1;
@@ -159,7 +160,7 @@
 +    } else if(target.ss_family==AF_INET6){
 +        if(ntohs(reinterpret_cast<sockaddr_in6*>(&target)->sin6_port)!=inherited)return false;
 +    } else return false;
-+    if(!*name || freerdp_settings_get_bool(s,FreeRDP_RedirectClipboard) ||
++    if(!*name || !MyTermText::permittedConfiguration(s) ||
 +       freerdp_settings_get_bool(s,FreeRDP_RedirectDrives))return false;
 +    base=*io;
 +    auto scoped=base;
@@ -208,6 +209,9 @@
 +}
 +
 +// Events carry no identity, only the local startup preamble has an optional account. One approval per child.
++bool announceCertificateReview() {
++    return MyTermObservation::emit(MyTermObservation::Note::ReviewCertificate);
++}
 +bool recheckCurrentTarget() {
 +    using namespace MyTermObservation;
 +    static std::atomic_bool asked{false};

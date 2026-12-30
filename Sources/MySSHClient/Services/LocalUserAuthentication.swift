@@ -23,6 +23,12 @@ protocol LocalUserAuthenticating: AnyObject {
 
 @MainActor
 final class LocalUserAuthentication: LocalUserAuthenticating {
+    private let reason: String
+
+    init(reason: String = "查看或複製已儲存的主機登入密碼") {
+        self.reason = reason
+    }
+
     private var context: LAContext?
     private var requestID: UUID?
 
@@ -41,7 +47,7 @@ final class LocalUserAuthentication: LocalUserAuthenticating {
         let requestID = UUID()
         self.requestID = requestID
         context.evaluatePolicy(.deviceOwnerAuthentication,
-            localizedReason: "查看或複製已儲存的主機登入密碼") { [weak self] success, error in
+            localizedReason: reason) { [weak self] success, error in
             let code = (error as? LAError)?.code
             let result: Result<Void, LocalUserAuthenticationError>
             if success { result = .success(()) }

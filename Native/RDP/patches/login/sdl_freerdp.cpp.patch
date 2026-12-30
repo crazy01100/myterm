@@ -1,30 +1,25 @@
 --- a/client/SDL/SDL3/sdl_freerdp.cpp
 +++ b/client/SDL/SDL3/sdl_freerdp.cpp
-@@ -1,3 +1,4 @@
+@@ -0,0 +1 @@
 +// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
- /**
-  * FreeRDP: A Remote Desktop Protocol Implementation
-  * FreeRDP SDL UI
-@@ -213,9 +214,7 @@
- 					case SDL_EVENT_USER_CERT_DIALOG:
- 					{
- 						SDLConnectionDialogHider hider(sdl);
+@@ -172 +173 @@
+-			while (!sdl->shallAbort() && (pending || SDL_WaitEventTimeout(nullptr, 1000)))
++			while (!sdl->shallAbort() && (pending || SDL_WaitEventTimeout(nullptr, sdl->displayWaitMs())))
+@@ -216,3 +217 @@
 -						auto title = static_cast<const char*>(windowEvent.user.data1);
 -						auto msg = static_cast<const char*>(windowEvent.user.data2);
 -						if (!sdl_cert_dialog_show(title, msg))
 +						if (!sdl_cert_dialog_show(windowEvent.user.code))
- 							throw ErrorMsg{ -1, windowEvent.type, "sdl_cert_dialog_show" };
- 					}
- 					break;
-@@ -240,9 +239,8 @@
- 					case SDL_EVENT_USER_AUTH_DIALOG:
- 					{
- 						SDLConnectionDialogHider hider(sdl);
+@@ -243,3 +242,2 @@
 -						if (!sdl_auth_dialog_show(
 -						        reinterpret_cast<const SDL_UserAuthArg*>(windowEvent.padding)))
 -							throw ErrorMsg{ -1, windowEvent.type, "sdl_auth_dialog_show" };
 +						if (!sdl_auth_dialog_show(sdl->loginExchange, windowEvent.user.code))
 +                            throw ErrorMsg{ -1, windowEvent.type, "sdl_auth_dialog_show" };
- 					}
- 					break;
- 					case SDL_EVENT_USER_UPDATE:
+@@ -805,0 +804,2 @@
++	if (!MyTermText::configure(context->settings))
++		return -1;
+@@ -808,0 +809 @@
++	MyTermText::install();
+@@ -809,0 +811 @@
++	MyTermText::uninstall();

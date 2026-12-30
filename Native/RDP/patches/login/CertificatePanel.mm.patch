@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/dialogs/CertificatePanel.mm
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,295 @@
 +// MyTerm private RDP client, macOS presentation only. See MyTerm-Changes.txt.
 +#import <AppKit/AppKit.h>
 +#include "CertificatePanel.hpp"
@@ -95,7 +95,7 @@
 +
 +@interface MTCertificateReview : NSObject <NSWindowDelegate>
 +@property(nonatomic,strong) MTCertificatePanel* panel;
-+@property(nonatomic,strong) NSButton *toggle, *cancelButton, *continueButton;
++@property(nonatomic,strong) NSButton *toggle, *cancelButton, *continueButton, *verified, *rememberButton;
 +@property(nonatomic,strong) NSScrollView* details;
 +@property(nonatomic,assign) CGFloat summaryHeight, expandedHeight;
 +@property(nonatomic,assign) BOOL finished;
@@ -192,6 +192,15 @@
 +        add(@"先前的主體",clean(info.previous.subject));
 +        add(@"先前的簽發者",clean(info.previous.issuer));
 +    }
++    if (info.mayRemember && start && end && !future && !expired && !info.changed) {
++        _verified = [NSButton checkboxWithTitle:@"已透過可信來源核對完整 SHA-256 指紋及有效期限"
++                    target:self action:@selector(checkReview:)];
++        _verified.frame = NSMakeRect(14,y,NSWidth(rows.bounds)-26,24);
++        [rows addSubview:_verified];
++        y += 32;
++        _rememberButton = button(root,@"在這台 Mac 記住",self,@selector(remember:));
++        _rememberButton.enabled = NO;
++    }
 +    [rows setFrameSize:NSMakeSize(NSWidth(rows.frame),y+6)];
 +    CGFloat available = (NSScreen.mainScreen ?: NSScreen.screens.firstObject).visibleFrame.size.height;
 +    CGFloat height = MIN(y+8, MIN(310,MAX(105,available-_summaryHeight-60)));
@@ -230,6 +239,9 @@
 +    _toggle.title=compact?@"顯示憑證":@"隱藏憑證";
 +    _toggle.image=[NSImage imageWithSystemSymbolName:compact?@"chevron.right":@"chevron.down" accessibilityDescription:nil];
 +    _toggle.frame=NSMakeRect(18,h-48,126,32);
++    _rememberButton.frame = NSMakeRect(151,h-48,168,32);
++    _rememberButton.hidden = compact;
++    if (compact) { _verified.state = NSControlStateValueOff; _rememberButton.enabled = NO; }
 +    _cancelButton.frame=NSMakeRect(w-218,h-48,84,32);
 +    _continueButton.frame=NSMakeRect(w-132,h-48,114,32);
 +}
@@ -243,6 +255,13 @@
 +    if (_finished || NSApp.modalWindow!=_panel) return;
 +    _finished=YES;
 +    [NSApp stopModalWithCode:value];
++}
++- (void)checkReview:(id)sender {
++    _rememberButton.enabled = !_details.hidden && _verified.state == NSControlStateValueOn;
++}
++- (void)remember:(id)sender {
++    if (!_details.hidden && _rememberButton.enabled && _verified.state == NSControlStateValueOn)
++        [self complete:NSAlertThirdButtonReturn];
 +}
 +- (void)acceptOnce:(id)sender { [self complete:NSModalResponseOK]; }
 +- (void)cancel:(id)sender { [self complete:NSModalResponseCancel]; }
@@ -264,6 +283,8 @@
 +    @try { result=[NSApp runModalForWindow:_panel]; }
 +    @finally { if(keys) [NSEvent removeMonitor:keys]; [_panel orderOut:nil]; _panel.delegate=nil; }
 +    if (!_finished) return myterm::Choice::failure;
++    if (result==NSAlertThirdButtonReturn && !_details.hidden && _rememberButton.enabled &&
++        _verified.state == NSControlStateValueOn) return myterm::Choice::remember;
 +    return result==NSModalResponseOK ? myterm::Choice::once : myterm::Choice::cancel;
 +}
 +@end

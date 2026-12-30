@@ -1,26 +1,32 @@
-Private MyTerm SDL3 client changes to FreeRDP 3.35.1 (2026-12-29).
+Private MyTerm SDL3 client changes to FreeRDP 3.35.1 (2026-12-30).
 Upstream copyright and licenses retained.
+client/SDL/SDL3/CMakeLists.txt [modified] select only the user-initiated text adapter instead of the SDL clipboard
 client/SDL/SDL3/Context.hpp [added] per-connection counters and lifecycle
 client/SDL/SDL3/Display.hpp [added] backend and layout state
 client/SDL/SDL3/Drawing.hpp [added] viewport and draw mapping
+client/SDL/SDL3/DynamicDisplay.hpp [added] single-screen bounded sizes, debounce, expiration and fallback
 client/SDL/SDL3/Hotspot.hpp [added] scaled cursor hotspot
-client/SDL/SDL3/Observer.hpp [added] validated local preamble, single TCP, consent and event lifecycle
+client/SDL/SDL3/MyTermText.hpp [added] bounded text channel lifecycle
+client/SDL/SDL3/MyTermText.mm [added] foreground text and single-file gestures, per-desktop nonactivating progress and no access to Mac file paths
+client/SDL/SDL3/Observer.hpp [added] validated local preamble, single TCP, consent and event lifecycle, verify exact negotiated text mask and local authorization socket before connection, sequence peer verification separately from credential delivery
 client/SDL/SDL3/Viewport.hpp [added] fixed resolution and scale
-client/SDL/SDL3/dialogs/CMakeLists.txt [modified] link system AppKit for the private macOS prompt
-client/SDL/SDL3/dialogs/CertificatePanel.hpp [added] bounded certificate presentation fields owned by this attempt
-client/SDL/SDL3/dialogs/CertificatePanel.mm [added] localized macOS certificate disclosure and explicit single-use decisions
+client/SDL/SDL3/dialogs/CMakeLists.txt [modified] link system AppKit for the private macOS prompt, use the existing pinned OpenSSL crypto library for self-signature and server purpose
+client/SDL/SDL3/dialogs/CertificatePanel.hpp [added] bounded certificate presentation fields owned by this attempt, distinguish requested local trust from one-time acceptance
+client/SDL/SDL3/dialogs/CertificatePanel.mm [added] localized macOS certificate disclosure and explicit single-use decisions, require expanded fingerprint and expiry review for local trust
 client/SDL/SDL3/dialogs/myterm_account.hpp [added] dialog-only editable account hint, never used for initial negotiation
 client/SDL/SDL3/dialogs/myterm_login.hpp [added] one-shot result with cancellation and stale event handling
 client/SDL/SDL3/dialogs/myterm_secret.hpp [added] clear owned allocations before release
-client/SDL/SDL3/dialogs/sdl_dialogs.cpp [modified] certificate snapshot, single-use review on the main thread, temporary trust and one-shot native credentials over a private socket
+client/SDL/SDL3/dialogs/sdl_dialogs.cpp [modified] certificate snapshot, single-use review on the main thread, temporary trust and one-shot native credentials over a private socket, prove the TLS leaf to the verified parent before each decision and before authentication
 client/SDL/SDL3/dialogs/sdl_dialogs.hpp [modified] per-session callback interface
 client/SDL/SDL3/dialogs/sdl_input_widget_pair.cpp [modified] mask without copying, erase on deletion
 client/SDL/SDL3/dialogs/sdl_input_widget_pair.hpp [modified] move-only secret field
 client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.cpp [modified] release paste, cancel without collecting, move on success
 client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.hpp [modified] distinct auth and demo APIs
-client/SDL/SDL3/sdl_context.cpp [modified] parent progress, desktop state and renderer
-client/SDL/SDL3/sdl_context.hpp [modified] own exactly one auth exchange and account hint per context
-client/SDL/SDL3/sdl_freerdp.cpp [modified] take only live login and certificate tickets
+client/SDL/SDL3/sdl_context.cpp [modified] parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, preserve the last rendered frame and gate input until presentation
+client/SDL/SDL3/sdl_context.hpp [modified] own exactly one auth exchange and account hint per context, own the text-only adapter, track first pixels and presentation during desktop resize
+client/SDL/SDL3/sdl_disp.cpp [modified] use verified display caps and one in-flight DISP request on the SDL event loop
+client/SDL/SDL3/sdl_disp.hpp [modified] synchronize display channel with negotiated size state
+client/SDL/SDL3/sdl_freerdp.cpp [modified] take only live login and certificate tickets, apply text direction mask and install per-desktop commands, schedule display negotiation via SDL event wait deadlines
 client/SDL/SDL3/sdl_input.cpp [modified] keyboard shortcuts and pointer mapping
 client/SDL/SDL3/sdl_pointer.cpp [modified] cursor positioning
 client/SDL/SDL3/sdl_utils.cpp [modified] post scalar tickets without borrowed login or certificate pointers

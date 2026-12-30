@@ -2,33 +2,39 @@
   "schemaVersion": 1,
   "grantsRiskException": false,
   "binding": {
-    "sourceDigest": "07a05a0bb313ca6836988cf95f0acac8d00de05ca06d2849d60d7b3edec7870f",
-    "desktopInputs": "3c71ae138c7f1a1721f19fb15161411231b5c5a2c19ec29bccf57dabcfa3065e",
-    "consumerDigest": "0ad8213a24e453c8717eb1854324e5f9fe255976286790ea3088351370b14e75"
+    "sourceDigest": "e14975a429ce5d5887788623cd8d95f4cdf60a41e16e4206c19225c5d6b1b34d",
+    "desktopInputs": "80ea1b4e5b28aa0262220f3076281c9deae83b4a7120c7206a7f242521a35399",
+    "consumerDigest": "433d5e97c271593a0954540e78deeeafe99ddbc520717f2ffeeea1a0fc88b2b7"
   },
   "build": {
     "inputs": {
-      "MyTerm-Changes.txt": "67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019",
-      "build.py": "c1c8b872340a013faa9dc316447e784f47dd704480457ba77e5f77efd4392d5e",
+      "MyTerm-Changes.txt": "e35a69f9bc0e6d6113104ca70f59f507bbb7a09c7f3439c991de81059220fe4a",
+      "build.py": "c27840b19804bb1a45cd0af01d9389b7c36d9fa9b6fce68ae08849b3acaaaa65",
       "guest.sb": "5c1cb107a046dcaa8e66db66ca00db76406922a40afa319ed60e9232c4e45117",
       "manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+      "patches/clipboard/CMakeLists.txt.patch": "400f63c6fb3f2c3997210230391617ffc947ea0a0dd22074f07584bfe37649ff",
+      "patches/clipboard/MyTermText.hpp.patch": "168fae9a6cc0d5ef1732a0bd279b4c24db2dfe0c7783a74c8de38cd3ee1607c2",
+      "patches/clipboard/MyTermText.mm.patch": "d4f5f8813c6f3895c5e4ffca5e859169fb0da48e6d3df1040d948a24350a41f9",
       "patches/display/Display.hpp.patch": "7dcdc26a9e44652d299d4fad4a3958adc3e3191d32b346e8752b7d45a4c8af66",
       "patches/display/Drawing.hpp.patch": "ecb8fe5a94b9d0ece1e9ad2c5039d27c72a84b8baf1056d667a2582d5a686ec1",
+      "patches/display/DynamicDisplay.hpp.patch": "1ca2fdfd147f738b33271126f33deeaef04325292762306d3c34ffe1c184f155",
       "patches/display/Hotspot.hpp.patch": "ecb3380eeb4e37d2e725469b1e27c5e410044a23434762086fd7cc21e350d03b",
       "patches/display/Viewport.hpp.patch": "a40e84b4c0d70f961bdd493ebea38eb61e3922a9e20b906122de7d6cdfd53fcd",
+      "patches/display/sdl_disp.cpp.patch": "fa7c85f6457bca1a7b7f5090ecfc8ea55ad42ad1edae7e8442109c2bcf7bfb0f",
+      "patches/display/sdl_disp.hpp.patch": "3c9259ce9cf52ba1b907384a5d309661928bc1825b5897f782e9165644c0a669",
       "patches/display/sdl_pointer.cpp.patch": "3ca41152e59c63b09ca2665a58af6c6d78e02cf48e45a0ba9db4452413568e26",
       "patches/display/sdl_window.cpp.patch": "f996d2e5056b5a2dad9352dcac56b4b5db2600956f9a3540b3b794ce8f251f5d",
       "patches/input/sdl_input.cpp.patch": "db68b36d335d814e5ae345aa4a941e5407cc94eaddb3d35fa2243ed43ef34c20",
-      "patches/login/CMakeLists.txt.patch": "caa4fc5f0d5f3faf4a77afb5f601c58bfd69151f45ec413afde761659d00db68",
-      "patches/login/CertificatePanel.hpp.patch": "9bf1b91e6de122c6b01e589679a388eb83e7a46309133965ffec2b962a60d7cf",
-      "patches/login/CertificatePanel.mm.patch": "7cb48fbe7ef1f89878b06f056df3f3f96f2b54591b866c92213614cfe395a5c3",
+      "patches/login/CMakeLists.txt.patch": "3399f4a991f6f3c85a915507edc996042d64f3e329b9382d92cd230c9b3ba5b6",
+      "patches/login/CertificatePanel.hpp.patch": "f8edcf96958b0959dc37ef31b8b1f87a5b1d47fbfcf0c52fb46f7ef8a39f51ef",
+      "patches/login/CertificatePanel.mm.patch": "b36f929633e71d72cad2f2f02e294fe8afc87606acca4c974ba57dd40558b45b",
       "patches/login/myterm_account.hpp.patch": "779ca26852bebeae24364f8e98186686f4b47dadd4eaec5eb7788e3251efea96",
       "patches/login/myterm_login.hpp.patch": "218ab7521908b3b813da8da90e852880f9f983c06222892af8e5739ab0de1647",
       "patches/login/myterm_secret.hpp.patch": "1de7572d15808605fc0a7368b2d85f1b0d40c772f8d1c2b744cbb6a77667cf3f",
-      "patches/login/sdl_context.hpp.patch": "9e1b11a191599a366851763e4fd1a88cbd01c6810ad908421639430ddd13b34c",
-      "patches/login/sdl_dialogs.cpp.patch": "017c1c3fb94d67e4541e72c7a803611fb8c74b2d714b803f75cd8f341f68e222",
+      "patches/login/sdl_context.hpp.patch": "9d3cdd5a825683677a068c8139989e20b56f93803d145fe58c8938a8b74d1c18",
+      "patches/login/sdl_dialogs.cpp.patch": "8f59d6e3fdbbc2281a014e246c9b9e612ba36817aa20a590fb369246e62b16ba",
       "patches/login/sdl_dialogs.hpp.patch": "17d7a6571cab1c51e6330347374143102ff9fed48f76bee9874922def3426950",
-      "patches/login/sdl_freerdp.cpp.patch": "180524864ab85fc2d5a775fcd2e6dcbd7995f5532d1e6b53624ea787af094f81",
+      "patches/login/sdl_freerdp.cpp.patch": "cdb82a670d4c249e16fce30230cd7fc542e728fa3eec17b4d0f72752281c5fb8",
       "patches/login/sdl_input_widget_pair.cpp.patch": "cc6bb87fbe54fbb7cff9c3bf2a342aee3fc5b83eae244824f4da98232cca224d",
       "patches/login/sdl_input_widget_pair.hpp.patch": "2cc9b3167743fe0c6b9ba4db90c6f323a5f676208f5b98efc97532db343cf32a",
       "patches/login/sdl_input_widget_pair_list.cpp.patch": "31a0ad1e3324be3f9a24fe38efbaa83a84f92900135e8c09d51fadef365c77ac",
@@ -36,20 +42,25 @@
       "patches/login/sdl_utils.cpp.patch": "627f92a263d41a9586c38b6b7ac80035fcddcfc6d1b50f6942e4cf488e53cf24",
       "patches/login/sdl_utils.hpp.patch": "bbc36110095060fe2142541b49f7d73a978811b2fa6b78b264bc83e7b3d9a685",
       "patches/session/Context.hpp.patch": "57f7276f89ea59f0acf5e950f11bc063d6fe711975a3db4a21e298c2dbfd3fb8",
-      "patches/session/Observer.hpp.patch": "fe7ae99d74042cfdabecd42ee30e2aca04e1a3a38b9f63a0ebdbbeca04bf1b06",
-      "patches/session/sdl_context.cpp.patch": "dba7983f156413676cc5af950b4691f3dc595f3a6d306e77946503219318032d",
-      "patches.json": "75705915381e036bbbbbf354a904a1caba8dae54e901bf878310a8b49911229d",
+      "patches/session/Observer.hpp.patch": "58a976477546147e6e55c27ec2db89e0c3d8f562d559e6211dc3266355a0cc7f",
+      "patches/session/sdl_context.cpp.patch": "eb23ca998dde16618d553852d56df2ceec3b514deb8f9c5d3c5c20d8d488df9b",
+      "patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db",
       "recipe/build.sh": "d4d563add142aab2f52529ca4d1e19de02aeca9dbb0778436cb0a321967a93c6",
-      "recipe/desktop.sh": "906328939da09a2998c71f3566b0a120b6198efa29960c609e605df6ff125d25",
+      "recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be",
       "recipe/font.sh": "87c96020c070bbb3da0751ff6d1e5185edebc18a5498601c6741b618ddc6909e",
       "recipe/offline.sb": "d5b10fb8e48b042220b8a471472844578c0b3b9ea72abba81b3061602ed800a6",
       "recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293"
     },
     "features": {
+      "CHANNEL_CLIPRDR_CLIENT": "ON",
+      "CHANNEL_DISP_CLIENT": "ON",
+      "CHANNEL_DRDYNVC_CLIENT": "ON",
       "CHANNEL_DRIVE_CLIENT": "OFF",
       "WITH_APPLE_VIDEOTOOLBOX": "ON",
       "WITH_CLIENT_SDL3": "ON",
+      "WITH_CLIPRDR_FILE_APPLE": "OFF",
       "WITH_FFMPEG": "OFF",
+      "WITH_FUSE": "OFF",
       "WITH_GSM": "OFF",
       "WITH_KRB5": "OFF",
       "WITH_RDPEUDP": "OFF",
@@ -63,10 +74,10 @@
       "prefix/lib/libSDL3.0.dylib": "8eac5485a6b97a9617a4fe07aea2c6c7bb3a15645f9281b27baf81ef5efeb85e",
       "prefix/lib/libSDL3_ttf.0.dylib": "caeac43a26231bf88689fc9d3394d68086b68b42ceecc088514d4b12e8859b4e",
       "prefix/lib/libfreetype.a": "780a14c74ea6400126726110fb5bf39dccb558cffd273722396ff12caba0493f",
-      "desktop/client/SDL/SDL3/sdl-freerdp": "2d682e9b9a3b249e7ebc66680f2fba99c6af1cee75c16c1deb448c0067ec83f8",
-      "desktop/libfreerdp/libfreerdp3.3.dylib": "6042301896ca4332ceab823134a8b9be9a704482afaa41ea8e70553ed19919d0",
+      "desktop/client/SDL/SDL3/sdl-freerdp": "7d6f903723175687366bb4dce8b29f1796f1aa7bc1e2c26a44233a5d62b19db0",
+      "desktop/libfreerdp/libfreerdp3.3.dylib": "4192d955e92a024d5ccce86ba7fefbad52b8553e396a04ffbc9639772b827232",
       "desktop/winpr/libwinpr/libwinpr3.3.dylib": "8bf9c2ca6c01f679de1ec165f36c70b52fef28387898e03c748bc1e69d1049e0",
-      "desktop/client/common/libfreerdp-client3.3.dylib": "2968e44e124592d5c67b97b7dd8afa19b702f26437f08cb82b883ee66621bde0"
+      "desktop/client/common/libfreerdp-client3.3.dylib": "871ac19c5651fba8abeab132ff45df22f6b5f0dc3d58d7eed249fd7c520046ef"
     }
   },
   "capabilities": {
@@ -100,7 +111,7 @@
       "disabled": [],
       "reason": "原生元件只接受主程式固定的連線參數，不開啟外來 RDP 設定檔。",
       "evidence": {
-        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "4205252a78f3c74b1caf082e2f18eda9a39b13360cd75dd4cb12b285e4bf4bc6",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9",
         "Sources/MySSHClient/Models/RDPConnectionRequest.swift": "6fda4918fff4d24860a092c9d7b40852eb51f7437877a599cae106c50a0d55ad",
         "Native/RDP/guest.sb": "5c1cb107a046dcaa8e66db66ca00db76406922a40afa319ed60e9232c4e45117"
       }
@@ -115,9 +126,9 @@
       ],
       "reason": "原生桌面限單一 TCP 連線，未啟用 RDP UDP 或 DTLS。",
       "evidence": {
-        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "4205252a78f3c74b1caf082e2f18eda9a39b13360cd75dd4cb12b285e4bf4bc6",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9",
         "Sources/MySSHClient/Models/RDPConnectionRequest.swift": "6fda4918fff4d24860a092c9d7b40852eb51f7437877a599cae106c50a0d55ad",
-        "Native/RDP/recipe/desktop.sh": "906328939da09a2998c71f3566b0a120b6198efa29960c609e605df6ff125d25"
+        "Native/RDP/recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be"
       }
     },
     "continue-invalid-chain": {
@@ -128,9 +139,71 @@
       "disabled": [],
       "reason": "已核對上游 X.509 驗證回呼原樣回傳結果。使用者單次決定在驗證返回後處理，不會使回呼接受每一項錯誤。",
       "evidence": {
-        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "4205252a78f3c74b1caf082e2f18eda9a39b13360cd75dd4cb12b285e4bf4bc6",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9",
         "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
-        "Native/RDP/patches.json": "75705915381e036bbbbbf354a904a1caba8dae54e901bf878310a8b49911229d"
+        "Native/RDP/patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db"
+      }
+    },
+    "ccm-multiple-aad-updates": {
+      "kind": "no-input",
+      "components": [
+        "OpenSSL"
+      ],
+      "disabled": [],
+      "reason": "WinPR 具備 CCM 名稱表，已核對的呼叫端未選用 CCM。OpenSSL TLS 在單次呼叫交付附加資料，沒有應用程式分段提供 CCM 附加資料的入口。",
+      "evidence": {
+        "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+        "Native/RDP/patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db",
+        "Native/RDP/recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be",
+        "Native/RDP/recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9"
+      }
+    },
+    "ccm-post-key-parameters": {
+      "kind": "no-input",
+      "components": [
+        "OpenSSL"
+      ],
+      "disabled": [],
+      "reason": "本版 FreeRDP 與 WinPR 呼叫端未選用 CCM。OpenSSL TLS 先設定 CCM 參數再安裝金鑰，沒有其後調整相關參數的入口。",
+      "evidence": {
+        "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+        "Native/RDP/patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db",
+        "Native/RDP/recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be",
+        "Native/RDP/recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9"
+      }
+    },
+    "rsa-x931-verification": {
+      "kind": "no-input",
+      "components": [
+        "OpenSSL"
+      ],
+      "disabled": [],
+      "reason": "已核對的憑證處理明確選擇 PKCS#1，未要求 RSA X9.31 填充。固定連線參數亦未提供選擇該驗章方式的入口。",
+      "evidence": {
+        "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+        "Native/RDP/patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db",
+        "Native/RDP/recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be",
+        "Native/RDP/recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9"
+      }
+    },
+    "gost-server-renegotiation": {
+      "kind": "no-input",
+      "components": [
+        "OpenSSL"
+      ],
+      "disabled": [
+        "WITH_SERVER"
+      ],
+      "reason": "原生桌面只連出，不建置伺服器，OpenSSL 以 no-engine 建置。缺少公告要求的 GOST 伺服器及用戶端憑證重新協商入口。",
+      "evidence": {
+        "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
+        "Native/RDP/patches.json": "80a0f437e47267b8b5230b9aea73ee15e504e09d390867162b0945432dda75db",
+        "Native/RDP/recipe/desktop.sh": "a51b83cd979610367e53f58eeb17536c813e5a903f8ac9627da701a10584e4be",
+        "Native/RDP/recipe/ssl.sh": "39ad66f242f9fc85c77e84225c984e0fc752ccac4e35b7dcfd546c1419766293",
+        "Sources/MySSHClient/Services/RDPDesktopProcess.swift": "70e52cc18329901312f97bccde1f95dd733b9746f046c631834c378969fe95a9"
       }
     }
   },
@@ -178,6 +251,42 @@
       "notice": "f01afc6190deba7e5afcb658bc0160d72fc592af74577988a739bb0d9c85b147",
       "requires": [
         "continue-invalid-chain"
+      ]
+    },
+    {
+      "component": "OpenSSL",
+      "version": "3.5.10",
+      "id": "CVE-2026-107495",
+      "notice": "528d54b1137983a65fa39ab3192c22086201cb69717cae7644b237541b6dea32",
+      "requires": [
+        "ccm-multiple-aad-updates"
+      ]
+    },
+    {
+      "component": "OpenSSL",
+      "version": "3.5.10",
+      "id": "CVE-2026-72896",
+      "notice": "b4694e819b7074b499ef2b2d417a994c937977726b8925684740bea9740ae3ac",
+      "requires": [
+        "ccm-post-key-parameters"
+      ]
+    },
+    {
+      "component": "OpenSSL",
+      "version": "3.5.10",
+      "id": "CVE-2026-133887",
+      "notice": "da7c8a541af417c1fdaed696bf432493a867cc73f221c28d7dc18ecc6cd14cde",
+      "requires": [
+        "rsa-x931-verification"
+      ]
+    },
+    {
+      "component": "OpenSSL",
+      "version": "3.5.10",
+      "id": "CVE-2026-136763",
+      "notice": "38de17f8a7d06ce5931e92286b0fd58e6285da496d410418f14d227f79399702",
+      "requires": [
+        "gost-server-renegotiation"
       ]
     }
   ]

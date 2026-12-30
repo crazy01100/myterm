@@ -15,9 +15,9 @@
     "Licenses/Sparkle.txt": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe",
     "Licenses/libsodium.txt": "508a76d186356c0dd807a670ef510964f8724557024796a2c426c6c0e19ab683",
     "Licenses/swift-sodium.txt": "65bdb1ccfab986d20315fe5384c09c9eadabaa7128eac584e1daf6bc558346d3",
-    "Native/RDP/MyTerm-Changes.txt": "67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019",
+    "Native/RDP/MyTerm-Changes.txt": "e35a69f9bc0e6d6113104ca70f59f507bbb7a09c7f3439c991de81059220fe4a",
     "Native/RDP/manifest.json": "ec90c2b23a5dbc7ebcc5f80d55269b6bf01db27e6f8cdadae30430d635e6e6eb",
-    "Package.resolved": "64ef0faa1aa2bed8440172d3ac42dc5b6db4a38768515f3477c63e4eaaf92118",
+    "Package.resolved": "c446f9edab5259143719eda1f4e2133c4bbc5c117022659d1856c27d2c494a31",
     "Sources/MySSHClient/Resources/PlatformIcons/NOTICE.txt": "7340a913b16e6b4966ee0bc64cd2eb235f7d4a618c956a44f8cc6ab23c310c63",
     "Vendor/SwiftTerm/LICENSE": "0dc6bdd99b652c675586854efcacd59de21e2679d64fcaa20424aeb951df6856",
     "Vendor/SwiftTerm/UPSTREAM.md": "9d823ca24e80f7a4eae3aba24c26b9947ca996f7148c66e9973a10d14d84731b"

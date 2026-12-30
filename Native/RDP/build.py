@@ -75,7 +75,7 @@ def patch(base):
     index = json.loads((HERE/'patches.json').read_text())
     expected = {v['file'] for v in index.values()}
     actual = {str(p.relative_to(HERE)) for p in (HERE/'patches').rglob('*') if p.is_file()}
-    require(expected == actual and len(index) == len(actual) == 26, 'incomplete patch set')
+    require(expected == actual and len(index) == len(actual) == 32, 'incomplete patch set')
     for key, row in index.items():
         require(key.startswith('client/SDL/SDL3/') and '..' not in Path(key).parts, 'patch target')
         source = base / key
@@ -159,7 +159,7 @@ def compile_client(label):
                LANG='C', LC_ALL='C', PATH=str(Path(tools['CC']).parent)+':/usr/bin:/bin:/usr/sbin:/sbin',
                SDKROOT=str(sdk), MACOSX_DEPLOYMENT_TARGET=LOCK['minimum'],
                ZERO_AR_DATE='1', SOURCE_DATE_EPOCH='1704067200', TZ='UTC', **tools)
-    print('Verified archives, font, CMake and 26 direct patches. Starting offline build.',flush=True)
+    print('Verified archives, font, CMake and 32 direct patches. Starting offline build.',flush=True)
     subprocess.run(['/usr/bin/sandbox-exec','-D','WORK='+str(work),'-D','TOOLS='+str(work/'tools'),
                     '-f',work/'offline.sb','/bin/bash',
                     work/'build.sh',work,cmake/'Contents/bin/cmake'],cwd=work,env=env,check=True)
@@ -173,7 +173,9 @@ def compile_client(label):
     options = {}
     required = {'WITH_SERVER':'OFF', 'WITH_KRB5':'OFF', 'WITH_RDPEUDP':'OFF',
                 'WITH_GSM':'OFF', 'WITH_CLIENT_SDL3':'ON', 'CHANNEL_DRIVE_CLIENT':'OFF',
-                'WITH_APPLE_VIDEOTOOLBOX':'ON', 'WITH_FFMPEG':'OFF'}
+                'WITH_APPLE_VIDEOTOOLBOX':'ON', 'WITH_FFMPEG':'OFF',
+                'CHANNEL_CLIPRDR_CLIENT':'ON', 'WITH_CLIPRDR_FILE_APPLE':'OFF', 'WITH_FUSE':'OFF',
+                'CHANNEL_DISP_CLIENT':'ON', 'CHANNEL_DRDYNVC_CLIENT':'ON'}
     for line in (work/'desktop/CMakeCache.txt').read_text().splitlines():
         m = re.fullmatch(r'([A-Z_0-9]+):[A-Z]+=(ON|OFF)',line)
         if m and m[1] in required:

@@ -1,0 +1,11 @@
+--- a/client/SDL/SDL3/CMakeLists.txt
++++ b/client/SDL/SDL3/CMakeLists.txt
+@@ -54,3 +54,2 @@
+-    sdl_clip.hpp
+-    sdl_clip.cpp
+-    sdl_clip_format_selection.hpp
++    MyTermText.hpp
++    MyTermText.mm
+@@ -76,0 +76,2 @@
++# MyTerm controls data access and uses only FreeRDP's CLIPRDR transport.
++set_source_files_properties(MyTermText.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x objective-c++ -fobjc-arc")

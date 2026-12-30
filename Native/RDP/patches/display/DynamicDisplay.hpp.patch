@@ -1,0 +1,88 @@
+--- /dev/null
++++ b/client/SDL/SDL3/DynamicDisplay.hpp
+@@ -0,0 +1,85 @@
++// MyTerm single desktop policy for FreeRDP 3.35.1. See MyTerm-Changes.txt.
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++
++namespace myterm_display {
++struct Size {
++    int w = 0, h = 0;
++    bool valid() const { return w > 0 && h > 0; }
++    bool operator==(Size b) const { return w == b.w && h == b.h; }
++    bool operator!=(Size b) const { return !(*this == b); }
++};
++
++// MS-RDPEDISP 2.2.2.1. Saturate before each multiply; the server controls all fields.
++constexpr uint64_t budget = 2560ULL * 1440;
++inline uint64_t areaLimit(uint32_t monitors, uint32_t a, uint32_t b) {
++    const auto first = std::min(budget, uint64_t(monitors) * a);
++    return std::min(budget, first * b);
++}
++
++inline Size fit(Size points, uint64_t area) {
++    if (points.w < 200 || points.h < 200 || points.w > 16384 || points.h > 16384 ||
++        area < 200*200) return {};
++    const double scale = std::min({1.,3840./points.w,2160./points.h,
++        std::sqrt(double(std::min(area,budget))/(double(points.w)*points.h))});
++    const int w = int(points.w * scale) & ~1; // DISP requires even width.
++    const int h = int(points.h * scale);
++    if (w < 200 || h < 200 || uint64_t(w)*h > area) return {};
++    return {w,h};
++}
++
++// Access serialized by the channel lock. Only the SDL thread advances the schedule.
++// Remote sizes come from successfully presented frames, never from the requested layout.
++struct Schedule {
++    uint64_t area = 0;
++    uint64_t notBefore = 0, settle = 0, expires = 0;
++    Size candidate, pending, presented;
++    bool stopped = false, dirty = false;
++    bool inFlight() const { return pending.valid(); }
++    void stop() { stopped = true; pending = {}; candidate = {}; }
++    void caps(uint32_t monitors, uint32_t a, uint32_t b, uint64_t now) {
++        if (stopped) return;
++        area = areaLimit(monitors,a,b);
++        if (area < 40000 || (inFlight() && uint64_t(pending.w)*pending.h > area)) {
++            stop();
++            return;
++        }
++        notBefore = now+500; // Windows can ignore a layout sent immediately after CAPS.
++    }
++    void frame(Size size) {
++        if (!size.valid() || presented == size) return;
++        if (inFlight()) {
++            if (pending != size) stop(); // Different live geometry: follow pixels and stop negotiating.
++            pending = {};
++        }
++        presented = size;
++    }
++    // Return the next event-loop deadline. User events interrupt this wait immediately.
++    template<class Send>
++    int poll(Size points, bool busy, uint64_t now, Send send) {
++        if (stopped || !area) return 1000;
++        if (inFlight() && now >= expires) { stop(); return 1000; }
++        Size next = fit(points,area);
++        if (candidate != next) {
++            candidate = next;
++            dirty = true;
++            settle = now+300;
++        }
++        if (inFlight()) return int(std::min<uint64_t>(1000,expires-now));
++        // A server-initiated resize alone must never cause a feedback loop.
++        if (!dirty || !next.valid() || !presented.valid()) return 1000;
++        if (next == presented) { dirty = false; return 1000; }
++        const auto due = std::max(settle,notBefore);
++        if (now < due) return int(std::min<uint64_t>(1000,due-now));
++        if (busy) return 100;
++        dirty = false;
++        pending = next;
++        expires = now+5000;
++        notBefore = now+500;
++        if (!send(next)) stop();
++        return 1000;
++    }
++};
++}

@@ -59,7 +59,7 @@ function verify(root = path.resolve(__dirname, '..')) {
       throw Error('Unexpected Firebase import path: ' + file);
     }
     const matcher = checkedPackage(createRequire(file), 'minimatch');
-    if (consumer.version !== spec.version || matcher.version !== '11.0.10') {
+    if (consumer.version !== spec.version || matcher.version !== '11.0.25') {
       throw Error('Unreviewed minimatch or consumer version for ' + spec.name);
     }
     if (hash('sha256', fs.readFileSync(file)) !== spec.upstream) {

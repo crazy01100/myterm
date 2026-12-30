@@ -16,7 +16,7 @@ test('all installed brace branches preserve normal patterns',()=>{
  assert.equal(cli('glob/package.json').version,'14.0.7');
  assert.equal(cli('cross-spawn/package.json').version,'7.1.2');
  const used=new Set(consumers.map(consumer=>{
-  assert.equal(consumer('minimatch/package.json').version,'11.0.10');
+  assert.equal(consumer('minimatch/package.json').version,'11.0.25');
   return createRequire(consumer.resolve('minimatch')).resolve('brace-expansion');
  }));
  assert.deepEqual(new Set(bracePaths),used);

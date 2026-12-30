@@ -6,9 +6,17 @@
 
 ## 原生桌面清冊與安全監測
 
+原生桌面含 CLIPRDR 用戶端。審閱公告時需涵蓋遠端格式宣告、文字請求、回應和通道解析。原生桌面固定協商雙向純文字，須核對前景操作及敏感文字的單次交付。建置收據要求 `CHANNEL_CLIPRDR_CLIENT=ON`，`WITH_CLIPRDR_FILE_APPLE`、`WITH_FUSE`、`CHANNEL_DRIVE_CLIENT` 都為 OFF。審閱 CLIPRDR 公告須包含檔案描述解析、FileContents 分段請求與回應及主程式檔案通道。即使 Apple 檔案橋接停用，所有原生工作階段仍協商這些介面。更新時重驗雙向文字、前景逐檔操作、背景進度可見性、完成回執、下載標記、暫存清理及登入前檢查。
+
+原生建置同時核對 `CHANNEL_DISP_CLIENT=ON`、`CHANNEL_DRDYNVC_CLIENT=ON`。審閱顯示相關公告時涵蓋自動模式的通道、能力及尺寸處理。預設固定模式不構成風險排除條件。
+
+審閱原生憑證相關公告時須包含 FreeRDP 的 PEM 回呼與登入前實際對端、OpenSSL X.509 解碼、伺服器用途、自簽及時間處理，以及私有通道。已記住指紋的情境仍適用所有公告及建置檢查。
+
 `Native/RDP/manifest.json` 記錄七項隨附元件與建置工具 CMake。Open Sans 採 FreeRDP 隨附快照及獨立資源摘要。`Config/Security/rdp-sources.json` 涵蓋本機受控檔案。更新鎖檔前審閱來源、可用的上游簽章、維護狀態、每項補丁的用途及移除條件。同一工具鏈下以兩個乾淨目錄斷網重建，比對簽章前輸出。準備方式見[開發指南](DEVELOPMENT.md#原生-rdp-建置)。
 
 `scripts/security-rdp.py` 核對各來源儲存庫公告與 OpenSSL CNA，驗證 FreeRDP 標籤並保留分支差異。從固定版本起交叉比對 FreeRDP 正式發行說明與已公開公告。對於僅列出 GHSA 連結的發行說明，依下述條件分類。鏡像空清單與字型快照的覆蓋有限，須併查上游公告與實際編譯選項。OpenSSL 3.5 LTS 沿用[官方支援期限](https://openssl-library.org/source/)，其餘元件在升級及交付前核對最新維護狀態。公告提到的修補版還須取得並驗證。功能停用本身不構成豁免。
+
+原生桌面使用 OpenSSL 3.5.10 時，依[官方公告](https://openssl-library.org/news/vulnerabilities-3.5/)逐筆核對實際 FreeRDP 及 WinPR 建置。CVE-2026-107495 與 CVE-2026-72896 各有不同 CCM 使用條件，WinPR 的名稱表包含 CCM，已審閱的呼叫端未選用。OpenSSL TLS 只交付一次附加資料，先設定參數再安裝金鑰。CVE-2026-133887 需要明確選擇 X9.31 驗章，現有憑證路徑沒有此選項。CVE-2026-136763 需要 GOST 伺服器設定，本用戶端未編入伺服器功能且 OpenSSL 停用 engine。四筆均保留版本命中，綁定公告、封存檔、配方、補丁、使用端程式及建置收據。證據改變即重評，有可驗證的 3.5 維護版本後再升級。這些判定只適用於已審閱用途，函式庫本身仍待修補。
 
 原始碼、已發布版本與簽署交付清冊各自核對。只出現在原始碼的新元件告警不能套到舊版外部用戶端。技術收據及監測健康檢查都要核對同輪原生元件覆蓋摘要。缺少必要證據或應用程式風險未判清時停止交付。唯讀 macOS 建置工作不使用正式簽署機密，另須本機簽署、技術驗證、政策核准及合併後監測。
 
@@ -124,7 +132,9 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 ### Sparkle 更新用途的精確判定
 
-`GHSA-gcjm-h3jh-p2vc` 的判定僅適用於已審閱的 MyTerm 官方 `.app` 更新途徑。來源固定 Sparkle 2.11.1 的版本與提交，綁定標準建置、ZIP、簽章與驗簽入口及正式產品公鑰。來源和新成品都必須明確將 `SUAllowsPackageUpdates` 設為布林值 `false`。已發布的 MyTerm 1.11.1 內附 2.10.1，僅接受原版本、Build、提交及五項資產雜湊完全相符的舊版證據。每次獨立驗證 feed 與 ZIP 簽章、解壓前驗證設定、實際框架、產品身分及僅安裝 App 的條件。原始命中保留。自架、其他產品、Beta 或未知版本不得沿用此判定。
+`GHSA-gcjm-h3jh-p2vc` 的判定僅適用於已審閱的 MyTerm 官方 `.app` 更新途徑。來源固定 Sparkle 2.11.2 的版本與提交，綁定標準建置、ZIP、簽章與驗簽入口及正式產品公鑰。來源和新成品都必須明確將 `SUAllowsPackageUpdates` 設為布林值 `false`。已發布的 MyTerm 1.11.1 內附 2.10.1，僅接受原版本、Build、提交及五項資產雜湊完全相符的舊版證據。每次獨立驗證 feed 與 ZIP 簽章、解壓前驗證設定、實際框架、產品身分及僅安裝 App 的條件。原始命中保留。自架、其他產品、Beta 或未知版本不得沿用此判定。
+
+目前原始碼採用 Sparkle 2.11.2 修補 [GHSA-x8vx-9cjg-vr2f](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-x8vx-9cjg-vr2f)。MyTerm 2.0.0 仍內附 2.11.1，獨立核對版本、Build、提交、五份資產摘要及相依版本，並要求套件安裝保持停用。只有完全相同的已簽 ZIP 可採用原來的 RDP 修改聲明，另核對聲明摘要。既有的套件安裝與啟動服務判定不能排除這筆 Autoupdate 告警。
 
 `Config/Security/applicability/sparkle-package-update.json` 與 `security-sparkle-applicability.py` 保存此限定契約。正式發布／部署另驗當次已簽署交付，不借用目前來源或舊版的判定。來源、資產、公告或保護條件變動會撤銷舊結論並觸發警示。只有確認影響才重開原單。證據或公告寫入失敗時停止一般寫入，不能關單或產生成功收據。保留原始告警、嚴重度、歷史及 main 寫入限制。
 
@@ -146,13 +156,13 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 ## 開發工具的相容性覆寫
 
-目前 npm overrides 包含 PubSub trace-context propagator、qs、`@grpc/grpc-js 1.14.5`、`glob 14.0.7` 與固定父套件使用的 `minimatch 11.0.10`。gRPC 統一修補 Firebase／Google gax 的受影響分支；glob 取代已停止免費維護的 10.x，適用於 Firebase 檔案搜尋及其壓縮與 controller 載入相依。版本精確固定，測試涵蓋實際消費端、loopback gRPC 與隔離 Firestore Emulator；`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步／非同步／串流及暫存檔案操作。上層相依允許受支援且安全的版本後應移除覆寫，至少每月重新審閱。
+目前 npm overrides 包含 PubSub trace-context propagator、qs、`@grpc/grpc-js 1.14.5`、`glob 14.0.7` 與固定父套件使用的 `minimatch 11.0.25`。gRPC 統一修補 Firebase／Google gax 的受影響分支；glob 取代已停止免費維護的 10.x，適用於 Firebase 檔案搜尋及其壓縮與 controller 載入相依。版本精確固定，測試涵蓋實際消費端、loopback gRPC 與隔離 Firestore Emulator；`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步／非同步／串流及暫存檔案操作。上層相依允許受支援且安全的版本後應移除覆寫，至少每月重新審閱。
 
 `scripts/firebase-tools.sh` 僅允許 Firestore Rules／indexes 部署、`demo-myterm` 的本機 Auth／Firestore Emulator 與基本登入／專案查詢。部署須明確提供 `--project` 和 Firestore `--only`；Emulator 只接受 loopback 設定，`emulators:exec` 只執行本專案固定的 Rules 測試。Auth 匯入、Hosting、替代設定檔與任意 Emulator 子命令均拒絕。這是專案入口限制，不能阻止本機擁有者直接執行 `node_modules` 中的 CLI。
 
 Firebase CLI 與 node-gyp 均在上游支援範圍內載入 `tar 8.1.9`。開發工具測試以 CLI 建立封包，再交由 node-gyp 安裝本機標頭。Gaxios 8.4.0 以原生 UUID 產生 multipart 邊界。這兩項均不需要覆寫。測試亦檢查 google-gax 不會從上層目錄誤載已移除的 rimraf。
 
-Firebase CLI 固定為 `16.0.1`。執行 `npm ci --ignore-scripts` 後，以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`，此旗標保留給現有 CI。安裝與啟動時均唯讀核對 CLI 的 `lib/fsAsync.js`、superstatic 12.0.0 的 `lib/utils/patterns.js`、兩處 minimatch 11.0.10 及 CLI 版本、tar 與串流相依。CLI 使用 `minimatch.Minimatch`，superstatic 原生採用具名匯入。兩份來源都必須與原廠雜湊一致，漂移時停止。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
+Firebase CLI 固定為 `16.0.1`。執行 `npm ci --ignore-scripts` 後，以專案 Node 執行 `scripts/verify-firebase-tools.cjs --apply-minimatch`，此旗標保留給現有 CI。安裝與啟動時均唯讀核對 CLI 的 `lib/fsAsync.js`、superstatic 12.0.0 的 `lib/utils/patterns.js`、兩處 minimatch 11.0.25 及 CLI 版本、tar 與串流相依。CLI 使用 `minimatch.Minimatch`，superstatic 原生採用具名匯入。兩份來源都必須與原廠雜湊一致，漂移時停止。回歸涵蓋真實 Auth JSON／CSV 和 DatabaseImporter（攔截傳輸）、分段資料、Next.js 管線語意、過深輸入拒絕，以及缺漏／過期／巢狀相依漂移。命令 allow-list 與其他仍必要的 npm overrides 保留。間接相依的安全修正優先在原相容範圍更新鎖檔，不為解決可相容更新的告警新增覆寫。
 
 `compression 1.8.2`與`proxy-addr 2.0.8`以父套件原相容範圍更新鎖檔，沒有新增覆寫。`firebase-http-dependencies.test.cjs`涵蓋gzip／deflate／Brotli回應中止後資源釋放、真實superstatic壓縮／非壓縮回應，以及Firebase與MCP使用的Express 4／5代理信任子網和loopback HTTP正反例。兩項只屬開發工具；Hosting入口限制不代替相依修補。
 

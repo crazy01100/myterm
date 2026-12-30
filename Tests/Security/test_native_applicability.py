@@ -62,6 +62,28 @@ class NativeUseTests(unittest.TestCase):
         self.assertTrue(a.blocking(r,merge_gate=True))
         self.assertNotIn('nativeProof',r['riskTriage']['rows'][-1])
 
+    def test_openssl_prerequisites_are_separate_and_bound_to_the_reviewed_inputs(self):
+        reviews=[r for r in self.policy['reviews'] if r['component']=='OpenSSL']
+        self.assertTrue(reviews)
+        for rule in reviews:
+            def change(report,_):
+                f=next(f for f in report['findings'] if f['id']==rule['id'])
+                f['nativeRecord']['notice']='0'*64
+                rows=report['rdpCoverage']['current-source']['components']
+                next(c for c in rows if c['component']=='OpenSSL')['observations'][rule['id']]='0'*64
+            with self.subTest(advisory=rule['id']):
+                report=sample(self.policy,change)
+                decisions=report['rdpCoverage']['current-source']['applicability']['decisions']
+                missing={r['id'] for r in reviews}-{r['id'] for r in decisions}
+                self.assertEqual(missing,{rule['id']})
+                self.assertTrue(a.blocking(report,merge_gate=True))
+        original=use.read
+        source='Native/RDP/recipe/ssl.sh'
+        with patch.object(use,'inputs',return_value=self.policy['binding']), \
+             patch.object(use,'read',side_effect=lambda root,n:b'changed' if n==source else original(root,n)):
+            with self.assertRaisesRegex(ValueError,'entry point changed'):
+                use.configuration(ROOT)
+
     def test_no_missing_or_mixed_delivery_authority(self):
         r=sample(self.policy)
         for stage in ('publish','deploy'):

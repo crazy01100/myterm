@@ -6,6 +6,7 @@ import runpy
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,6 +91,22 @@ class AppLicenses(unittest.TestCase):
 
         verify=licenses['verify_archive']
         verify(self.root,pack(files),True)
+        notice=HELPER+'MyTerm-Changes.txt'
+        historical=pack({**files,notice:b'previous signed notice'})
+        with self.assertRaises(ValueError):
+            verify(self.root,historical,True)
+        pins={'ARCHIVED_ZIP_SHA256':licenses['sha'](historical),
+              'ARCHIVED_CHANGES_SHA256':licenses['sha'](b'previous signed notice')}
+        with patch.dict(verify.__globals__,pins):
+            verify(self.root,historical,True)
+            # A different ZIP carrying identical old notices must fail.
+            with self.assertRaises(ValueError):
+                verify(self.root,historical+b'changed',True)
+            with patch.dict(verify.__globals__,{'ARCHIVED_CHANGES_SHA256':'0'*64}):
+                with self.assertRaisesRegex(ValueError,'changed archived RDP notice'):
+                    verify(self.root,historical,True)
+            with self.assertRaises(ValueError):
+                verify(self.root,historical,False)
         with self.assertRaises(ValueError):
             verify(self.root,pack(files),False)
         name=HELPER+'FreeRDP-WinPR.txt'
