@@ -15,6 +15,7 @@ RUNTIME = {'FreeRDP', 'WinPR', 'OpenSSL', 'SDL3', 'SDL3_ttf', 'FreeType', 'Open 
 TOOLS = {'CMake'}
 HEX = re.compile('[0-9a-f]{64}')
 QUERY = 'Native RDP sources and advisories'
+CURRENT_PATCH_COUNT = 32
 
 
 def require(condition, reason):
@@ -32,19 +33,33 @@ def checked(path):
 
 
 def source(root=ROOT):
+    manifest, fingerprint, count = _checked_source(root)
+    require(count == CURRENT_PATCH_COUNT, 'patch inventory')
+    return manifest, fingerprint
+
+
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), 'duplicate inventory field')
+    return fields
+
+
+def _checked_source(root):
+    """Check a complete source snapshot before deriving its patch count."""
     root = root.resolve(strict=True)
     directory = root/'Native/RDP'
-    policy = json.loads(checked(root/POLICY))
+    policy = json.loads(checked(root/POLICY), object_pairs_hook=_unique_fields)
     paths = [p for p in directory.rglob('*') if '__pycache__' not in p.parts]
     require(not any(p.is_symlink() for p in paths), 'redirected source')
     hashes = {str(f.relative_to(directory)): hashlib.sha256(checked(f)).hexdigest()
               for f in paths if f.is_file()}
     require(policy['files'] == hashes, 'source inventory changed')
     manifest = json.loads(checked(root/MANIFEST))
-    patches = json.loads(checked(directory/'patches.json'))
+    patches = json.loads(checked(directory/'patches.json'), object_pairs_hook=_unique_fields)
     require(manifest['schema'] == 1 and manifest['arch']=='arm64' and manifest['minimum']=='27.0', 'platform')
-    require(len(patches)==32 and {v['file'] for v in patches.values()} ==
-            {path for path in hashes if path.startswith('patches/')}, 'patch inventory')
+    files = {path for path in hashes if path.startswith('patches/')}
+    require(isinstance(patches, dict) and 0 < len(patches) == len(files) and
+            {v['file'] for v in patches.values()} == files, 'patch inventory')
     for key, row in patches.items():
         require(key.startswith('client/SDL/SDL3/') and '..' not in Path(key).parts and
                 row['patchSHA256']==hashes[row['file']] and HEX.fullmatch(row['sha256']) and
@@ -57,7 +72,7 @@ def source(root=ROOT):
         require(HEX.fullmatch(src['sha256']) and src['url'].startswith('https://') and
                 src['url'].endswith('/'+src['archive']) and c['version'] in src['archive'] and
                 c['license'] and re.fullmatch(r'[\w.-]+/[\w.-]+',c['repository']), 'unmapped component')
-    return manifest, digest(hashes)
+    return manifest, digest(hashes), len(files)
 
 
 def inventory(manifest, tools=False):
@@ -342,12 +357,21 @@ def scan(items, scope, report, cache, gh, advisories, affected, native):
     require(source()[1]==source_id,'inputs changed during advisory collection')
     report.setdefault('rdpCoverage',{})[scope]=dict(complete=True,sourceDigest=source_id,
         checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),components=proofs,
-        inventoryDigest=digest(sorted(rows,key=digest)),patches=32,tools=manifest['tools'],
+        inventoryDigest=digest(sorted(rows,key=digest)),patches=CURRENT_PATCH_COUNT,tools=manifest['tools'],
         limits='Repository advisories and official OpenSSL CNA. A mirror, font snapshot or empty feed is limited evidence.')
 
 
 def validate(report,root=ROOT):
     manifest, fingerprint=source(root)
+    return _validate_coverage(report, root, manifest, fingerprint, CURRENT_PATCH_COUNT)
+
+
+def validate_historical(report, root):
+    """Only for the data snapshot of a verified ancestor built by monitor restore."""
+    return _validate_coverage(report, root, *_checked_source(root))
+
+
+def _validate_coverage(report, root, manifest, fingerprint, patch_count):
     coverage=report.get('rdpCoverage',{})
     require('current-source' in coverage, 'coverage absent')
     tag = report.get('releaseTag')
@@ -359,7 +383,8 @@ def validate(report,root=ROOT):
         expected=RUNTIME | (TOOLS if scope=='current-source' else set())
         require(scope in ('current-source','released-app','delivery-app') and row['complete'] is True and
                 ids==expected and len(components)==len(ids) and row['sourceDigest']==fingerprint and
-                row['patches']==32 and row['tools']==manifest['tools'], 'incomplete coverage')
+                type(row.get('patches')) is int and row['patches']==patch_count and
+                row['tools']==manifest['tools'], 'incomplete coverage')
         stamp=dt.datetime.fromisoformat(row['checkedAt'])
         start=dt.datetime.fromisoformat(report['checkedAt'])
         require(stamp.tzinfo and start.tzinfo and 0 <= (stamp-start).total_seconds() < 3600,'stale collection')
@@ -411,4 +436,4 @@ if __name__ == '__main__':
     import sys
     require(sys.argv[1:] == ['check'], 'expected check')
     manifest, fingerprint = source()
-    print('Verified native RDP build inputs and 32 patches:', fingerprint)
+    print(f'Verified native RDP build inputs and {CURRENT_PATCH_COUNT} patches:', fingerprint)

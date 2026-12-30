@@ -251,8 +251,8 @@
     "Tests/Security/requirements.txt": "e68a6b31c172e75b7e89404ff40b0dda4f811baf7465f91ec9f634ccc90d308d",
     ".github/workflows/native-rdp.yml": "6d4ee1c48c67546110d8a6f35123dd7affb8e84f9dfdfdd1925a2f896d428908",
     "scripts/build-app.sh": "4cbde3df5ca93c7b6429a5beb7b0644810236dbf3ac1d9763c3a85c850b992d0",
-    "scripts/security-monitor-health.py": "9a297ac61bbcff9b7154e4c18554d3b0564127ddf0db28ba6d70a7fa92e0cecd",
-    "scripts/security-rdp.py": "b99bcfbb5e95d514339e1faec2b237948d5df976b4f1acf4a55034862b8fdd01",
+    "scripts/security-monitor-health.py": "45a3b0057992ec46e12df2d03f56138212b83d8f29472fa587b0b37647bf1141",
+    "scripts/security-rdp.py": "e0809c3f3c5c0ce1b2562a332609d96de3aa25ac2561354caf3a6b4adf682cad",
     "scripts/security-toolchain-inventory.py": "ebfcf9ab7acad29f9f6d482d62c0a06b0599628a9c701013b9c3b564ac5957b3",
     "scripts/dependency-inventory.py": "c9fe24f1c186e31f5d8b41878a0734e8ed6094a446a3bba4f6a625da97ee4a03",
     "scripts/swift-build-common.sh": "401c06c5f1e23e5747435a5a367e456188923ebca3026e5d3ac9ee21d49641bb",
@@ -284,7 +284,7 @@
         "python-runtime/cpython",
         "security-tools/cpython"
       ],
-      "consumersSHA256": "408f89b13b12c09f8a714f2005d5f1876ee3bf379f89ae8d67cd4b4fed0c56e6",
+      "consumersSHA256": "b1fa3c4da46521f828b4e796f4df3c5c03a71e7e2c622f97e24a13cd7c0e4d20",
       "stdlibSHA256": {
         "ssl.py": [
           "1cdaab9afcc26ea540d12444916421357a1fc55da4ad784cb0cd01352bb09db8",
