@@ -159,6 +159,92 @@ class HistoricalNativeTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 h.retained_report(data, **kwargs)
 
+    def historical_patches(self, change):
+        """Rebind the synthetic ancestor and its receipt to the modified inventory."""
+        from rdp_fixture import native
+        root = self.root/'Native/RDP'
+        index = root/'patches.json'
+        patches = json.loads(index.read_bytes())
+        change(patches, root)
+        index.write_text(json.dumps(patches))
+        lock = self.root/native.POLICY
+        config = json.loads(lock.read_bytes())
+        files = config['files']
+        for name in list(files):
+            if name.startswith('patches/') and not (root/name).exists():
+                del files[name]
+        files['patches.json'] = hashlib.sha256(index.read_bytes()).hexdigest()
+        lock.write_text(json.dumps(config))
+        self.git('add', '.')
+        self.git('commit', '-qm', 'historical inventory')
+        commit = self.git('rev-parse', 'HEAD')
+        self.git('commit', '-q', '--allow-empty', '-m', 'descendant')
+        self.expected['headSHA'] = self.receipt['headSHA'] = commit
+        self.report['sourceReview']['checkoutCommit'] = commit
+        coverage = self.report['rdpCoverage']
+        coverage['current-source'].update(sourceDigest=native.digest(files), patches=len(patches))
+        self.receipt['rdpDigest'] = native.digest(coverage)
+
+    def test_previous_patch_count_only_from_verified_snapshot(self):
+        from rdp_fixture import native
+        def fewer(patches, root):
+            (root/patches.popitem()[1]['file']).unlink()
+        self.historical_patches(fewer)
+        data = self.archive()
+        self.assertIn('scanCheckedAt', h.retained_report(data, expected_run=self.expected, restore=True))
+        with self.assertRaisesRegex(ValueError, 'patch inventory'):
+            native.validate(self.report, self.root)
+        coverage = self.report['rdpCoverage']
+        row = coverage['current-source']
+        for wrong in (native.CURRENT_PATCH_COUNT, float(row['patches']), 0, None):
+            with self.subTest(count=wrong), patch.dict(row, patches=wrong):
+                # Even an internally consistent report and receipt cannot set the count.
+                with patch.dict(self.receipt, rdpDigest=native.digest(coverage)):
+                    with self.assertRaisesRegex(ValueError, 'incomplete coverage'):
+                        h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_duplicate_patch_reference_rejected_in_restore(self):
+        def duplicate(patches, root):
+            patches['client/SDL/SDL3/duplicate.cpp'] = next(iter(patches.values()))
+        self.historical_patches(duplicate)
+        with self.assertRaisesRegex(ValueError, 'patch inventory'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_duplicate_patch_key_is_not_silently_collapsed(self):
+        from rdp_fixture import native
+        index = self.root/'Native/RDP/patches.json'
+        key, row = next(iter(json.loads(index.read_bytes()).items()))
+        index.write_text('{' + json.dumps(key) + ':' + json.dumps(row) + ',' + index.read_text().lstrip()[1:])
+        lock = self.root/native.POLICY
+        config = json.loads(lock.read_bytes())
+        config['files']['patches.json'] = hashlib.sha256(index.read_bytes()).hexdigest()
+        lock.write_text(json.dumps(config))
+        with self.assertRaisesRegex(ValueError, 'duplicate inventory field'):
+            native.source(self.root)
+
+    def test_missing_patch_rejected_in_restore(self):
+        def missing(patches, root):
+            (root/next(iter(patches.values()))['file']).unlink()
+        self.historical_patches(missing)
+        with self.assertRaisesRegex(ValueError, 'patch inventory'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_empty_patch_inventory_rejected_in_restore(self):
+        def empty(patches, root):
+            for item in patches.values():
+                (root/item['file']).unlink()
+            patches.clear()
+        self.historical_patches(empty)
+        with self.assertRaisesRegex(ValueError, 'patch inventory'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
+    def test_patch_hash_mismatch_rejected_in_restore(self):
+        def mismatch(patches, root):
+            next(iter(patches.values()))['patchSHA256'] = '0'*64
+        self.historical_patches(mismatch)
+        with self.assertRaisesRegex(ValueError, 'unreviewed patch'):
+            h.retained_report(self.archive(), expected_run=self.expected, restore=True)
+
     def test_commit_and_receipt_identity_must_match(self):
         for key, value in [('runAttempt', 2), ('runId', 44), ('headSHA', self.git('rev-parse','HEAD'))]:
             with self.subTest(key=key), self.assertRaises(ValueError):

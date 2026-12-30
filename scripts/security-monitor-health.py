@@ -160,7 +160,7 @@ def historical_rdp_digest(report, commit):
                 output.write(raw)
         if blobs.read(1):
             raise ValueError('Unexpected historical blob data')
-        return rdp_module().validate(report, root)
+        return rdp_module().validate_historical(report, root)
 
 
 def retained_report(blob, *, expected_run=None, require_rdp=False, restore=False):
