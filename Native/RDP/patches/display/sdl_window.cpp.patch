@@ -1,40 +1,42 @@
 --- a/client/SDL/SDL3/sdl_window.cpp
 +++ b/client/SDL/SDL3/sdl_window.cpp
-@@ -1,3 +1,4 @@
-+// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
- /**
-  * FreeRDP: A Remote Desktop Protocol Implementation
-  * SDL Client
-@@ -22,6 +23,8 @@
- #include <cmath>
- 
- #include "sdl_window.hpp"
+@@ -0,0 +1 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
+@@ -24,0 +26,2 @@
 +#include "Display.hpp"
 +#include "Drawing.hpp"
- #include "sdl_utils.hpp"
- #include "sdl_overlay.hpp"
- #include "sdl_probe_events.hpp"
-@@ -72,9 +75,13 @@
- 	SDL_SetHint(SDL_HINT_APP_NAME, "");
- 	std::ignore = SDL_SyncWindow(_window);
- 
+@@ -35,5 +38,7 @@
+-	float pd = SDL_GetDisplayContentScale(id);
+-	if (pd <= 0.0f)
+-		pd = 1.0f;
+-	const int createW = static_cast<int>(std::ceil(static_cast<float>(rect.w) / pd));
+-	const int createH = static_cast<int>(std::ceil(static_cast<float>(rect.h) / pd));
++    // Resolve once, before creating a visible Cocoa window. SDL already returns
++    // the usable bounds in points, independent of Retina backing pixels.
++    const auto target=fixedDesk::launchDisplay(SDL_getenv("MYTERM_DISPLAY_ANCHOR"));
++    const auto start=fixedDesk::launchRect(target);
++    if (start) _displayID=target;
++    const int createW=start ? start->w : 960;
++    const int createH=start ? start->h : 600;
+@@ -43,2 +48,2 @@
+-	SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, rect.x);
+-	SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, rect.y);
++    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, start ? start->x : rect.x);
++    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, start ? start->y : rect.y);
+@@ -75,5 +80,7 @@
 -	_renderer = SDL_CreateRenderer(_window, nullptr);
 -
 -	std::ignore = resizeToScale();
+-
+-	_monitor = query(_window, id, true);
 +
 +    _renderer=drawing::open(_window);
 +    if (!_renderer) throw std::runtime_error("No desktop renderer");
-+    SDL_SetWindowMinimumSize(_window,360,220);
-+    SDL_SetWindowSize(_window,960,600);
-+    SDL_SetWindowPosition(_window,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED);
++    SDL_SetWindowMinimumSize(_window,std::min(360,createW),std::min(220,createH));
 +
- 
- 	_monitor = query(_window, id, true);
- }
-@@ -397,40 +404,38 @@
- bool SdlWindow::drawScaledRects(SDL_Surface* surface, const SDL_FPoint& scale,
-                                 const std::vector<SDL_Rect>& rects)
- {
++
++    _monitor = query(_window, _displayID, true);
+@@ -400,34 +407,32 @@
 -	if (rects.empty())
 -	{
 -		return drawScaledRect(surface, scale, { 0, 0, surface->w, surface->h });
@@ -101,22 +103,10 @@
 +{
 +    // clear the back buffer together with the picture, not in a separate present
 +    return _renderer!=nullptr;
- }
- 
- bool SdlWindow::fill(SDL_Window* window, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
-@@ -648,8 +653,6 @@
- 	if (!_renderer || !surface)
- 		return false;
- 
+@@ -651,2 +655,0 @@
 -	ensureRenderTarget();
 -
- 	if (!ensureGdiTexture(surface))
- 		return false;
- 
-@@ -692,19 +695,27 @@
- 	if (!_renderer)
- 		return;
- 
+@@ -695,13 +698,45 @@
 -	ensureRenderTarget();
 -
 -	/* Copy accumulated render target to screen and present */
@@ -145,30 +135,42 @@
 +        return;
 +    }
 +#endif
-+    if (!fixedDesk::paint(_window,_renderer,_gdiTexture)) {failure();return;}
++    const auto box=fixedDesk::viewport(_window,_gdiTexture->w,_gdiTexture->h);
++    int outputW=0, outputH=0;
++    if (!box) {
++        fixedDesk::previewOnly=true;
++        return; // no usable window until the next size/expose event
++    }
++    if (!SDL_GetRenderOutputSize(_renderer,&outputW,&outputH)) {
++        if (!drawing::preview) failure();
++        return;
++    }
++    if (drawing::preview || !box->matchesOutput(outputW,outputH)) {
++        // Cocoa may still be tracking the mouse or the backing layer may
++        // still have its previous size. Fit the cached texture to the real
++        // render target. Never publish this as a new remote desktop size.
++        fixedDesk::previewOnly=true;
++        if (!drawing::preview) drawing::repaint.defer(box->pw,box->ph,SDL_GetTicks());
++        const auto temp=box->preview(outputW,outputH);
++        if (temp && fixedDesk::paint(_renderer,_gdiTexture,*temp))
++            std::ignore=SDL_RenderPresent(_renderer);
++        return;
++    }
++    if (!fixedDesk::paint(_renderer,_gdiTexture,*box)) {failure();return;}
 +    if (overlay && overlay->drawn()) drawOverlay(*overlay);
 +    if (!SDL_RenderPresent(_renderer)) {failure();return;}
++    fixedDesk::presented=box;
++    fixedDesk::previewOnly=false;
++    drawing::repaint.clear();
 +    ++drawing::frames;
 +    extern void p3Presented(bool metal,bool fullscreen);
 +    p3Presented(fixedDesk::metal(_renderer), (SDL_GetWindowFlags(_window)&SDL_WINDOW_FULLSCREEN)!=0);
- }
- 
- void SdlWindow::drawVideoOverlays()
-@@ -1008,7 +1019,9 @@
- 
- rdpMonitor SdlWindow::query(SDL_DisplayID id, bool forceAsPrimary)
- {
+@@ -1011 +1046,3 @@
 -	if (sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() || sdl::utils::isWindowsDriver())
 +	// Cocoa places the old probe in a new fullscreen Space before authentication.
 +    const auto* driver = SDL_GetCurrentVideoDriver();
 +    if ((driver && SDL_strcmp(driver, "cocoa") == 0) || sdl::utils::isWaylandDriver() || sdl::utils::isX11Driver() || sdl::utils::isWindowsDriver())
- 		return queryDisplay(id, forceAsPrimary);
- 
- 	const auto start = SDL_GetTicks();
-@@ -1050,7 +1063,14 @@
- 
- SDL_Rect SdlWindow::rect(SDL_DisplayID id, bool forceAsPrimary)
- {
+@@ -1053 +1090,8 @@
 -	std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
 +	const auto* driver = SDL_GetCurrentVideoDriver();
 +    if (driver && SDL_strcmp(driver, "cocoa") == 0)
@@ -178,6 +180,3 @@
 +                static_cast<int>(m.width), static_cast<int>(m.height)};
 +    }
 +    std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(createDummy(id), SDL_DestroyWindow);
- 	if (!window)
- 		return {};
- 

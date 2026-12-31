@@ -29,7 +29,7 @@ Swift 套件版本見 [Package.resolved](Package.resolved)，內附的 libsodium
 | [FreeType 2.15.0](https://freetype.org/) | 字型處理 | 本專案採用 [FreeType License](Licenses/RDP/FreeType.txt) · [授權選項](Licenses/RDP/FreeType-options.txt) · [來源檔附加聲明](Licenses/RDP/FreeType-additional-notices.txt) |
 | [Open Sans](https://github.com/FreeRDP/FreeRDP/tree/3.35.1/resources/font) | 隨 FreeRDP 3.35.1 提供的介面字型 | [SIL Open Font License 1.1](Licenses/RDP/Open-Sans.txt) |
 
-MyTerm 修改了 FreeRDP 的 SDL3 用戶端，涵蓋連線狀態、登入及憑證視窗、沿用 OpenSSL 的本機憑證核對、鍵鼠輸入、畫面縮放、動態解析度、純文字剪貼簿與CLIPRDR 雙向單檔複製貼上及視窗內進度。請參閱[逐檔修改聲明](Native/RDP/MyTerm-Changes.txt)、[補丁清單](Native/RDP/patches.json)及[差異檔](Native/RDP/patches/)。
+MyTerm 修改了 FreeRDP 的 SDL3 用戶端，涵蓋連線狀態、登入及憑證視窗、沿用 OpenSSL 的本機憑證核對、鍵鼠輸入、開窗定位、垂直同步、拖曳期間的即時重繪、畫面縮放、動態解析度、純文字剪貼簿與CLIPRDR 雙向單檔複製貼上及視窗內進度。請參閱[逐檔修改聲明](Native/RDP/MyTerm-Changes.txt)、[補丁清單](Native/RDP/patches.json)及[差異檔](Native/RDP/patches/)。
 
 This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit.
 

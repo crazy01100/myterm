@@ -31,11 +31,17 @@ LOCKED_INPUTS = ('Package.resolved', 'Config/Security/native-components.json',
                  'Native/RDP/manifest.json', 'Vendor/SwiftTerm/UPSTREAM.md')
 LIMIT = 128 * 1024
 
-# A signed, already published ZIP has its own immutable change notice. Only
-# this exact pair differs from today's files. New app bundles always use
-# expected() unchanged, including when their version string is forged.
-ARCHIVED_ZIP_SHA256 = 'ebea9a546c67553cebd45bc0b587e64530ec392b6c33f9a4f4efe6a3208b63a8'
-ARCHIVED_CHANGES_SHA256 = '67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019'
+# Published ZIP SHA-256 -> its own MyTerm-Changes.txt SHA-256. Add a pair
+# only after verifying the signed assets against their original sources.
+# Version labels never select a notice. Bundle checks always use expected().
+ARCHIVED_RDP_NOTICES = {
+    # 2.0.0 (20261229222922)
+    'ebea9a546c67553cebd45bc0b587e64530ec392b6c33f9a4f4efe6a3208b63a8':
+        '67266f51a0a5065e536ff74d74e6a54e5a6cb4dc003ed3ab1b5369a424076019',
+    # 2.1.0 (20261230231025)
+    'cbe501b1f19a3c69d41dd9f640c066cc7db611f942abc21b1e874b37fbcad061':
+        'e35a69f9bc0e6d6113104ca70f59f507bbb7a09c7f3439c991de81059220fe4a',
+}
 
 
 def require(ok, detail):
@@ -102,7 +108,7 @@ def bundle(root, app, *, install=False):
 def verify_archive(root, data, native):
     """Read the signed archive in memory, without extracting or executing it."""
     entries = expected(root, native)
-    archived = native and sha(data) == ARCHIVED_ZIP_SHA256
+    archived_notice = ARCHIVED_RDP_NOTICES.get(sha(data)) if native else None
     prefix = 'MyTerm.app/Contents/'
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -127,8 +133,8 @@ def verify_archive(root, data, native):
                             and 0 < info.file_size <= LIMIT, 'invalid ZIP license')
                     relative = name[len(prefix):]
                     contents = archive.read(info)
-                    if archived and relative == HELPER+'MyTerm-Changes.txt':
-                        require(sha(contents) == ARCHIVED_CHANGES_SHA256, 'changed archived RDP notice')
+                    if archived_notice is not None and relative == HELPER+'MyTerm-Changes.txt':
+                        require(sha(contents) == archived_notice, 'changed archived RDP notice')
                     else:
                         check(entries, relative, contents)
             require(protected <= seen, 'missing ZIP licenses')

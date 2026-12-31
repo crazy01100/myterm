@@ -138,7 +138,9 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 `GHSA-gcjm-h3jh-p2vc` 的判定僅適用於已審閱的 MyTerm 官方 `.app` 更新途徑。來源固定 Sparkle 2.11.2 的版本與提交，綁定標準建置、ZIP、簽章與驗簽入口及正式產品公鑰。來源和新成品都必須明確將 `SUAllowsPackageUpdates` 設為布林值 `false`。已發布的 MyTerm 1.11.1 內附 2.10.1，僅接受原版本、Build、提交及五項資產雜湊完全相符的舊版證據。每次獨立驗證 feed 與 ZIP 簽章、解壓前驗證設定、實際框架、產品身分及僅安裝 App 的條件。原始命中保留。自架、其他產品、Beta 或未知版本不得沿用此判定。
 
-目前原始碼採用 Sparkle 2.11.2 修補 [GHSA-x8vx-9cjg-vr2f](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-x8vx-9cjg-vr2f)。MyTerm 2.0.0 仍內附 2.11.1，獨立核對版本、Build、提交、五份資產摘要及相依版本，並要求套件安裝保持停用。只有完全相同的已簽 ZIP 可採用原來的 RDP 修改聲明，另核對聲明摘要。既有的套件安裝與啟動服務判定不能排除這筆 Autoupdate 告警。
+目前原始碼採用 Sparkle 2.11.2 修補 [GHSA-x8vx-9cjg-vr2f](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-x8vx-9cjg-vr2f)。MyTerm 2.0.0 仍內附 2.11.1，獨立核對版本、Build、提交、五份資產摘要及相依版本，並要求套件安裝保持停用。既有的套件安裝與啟動服務判定不能排除這筆 Autoupdate 告警。
+
+當原生 RDP 修改聲明變更時，先依原始提交驗簽已發布的五項資產，再將 ZIP 與其中 `MyTerm-Changes.txt` 的 SHA-256 配對加入 [歷史聲明對照表](scripts/security-app-licenses.py)。驗簽後依完整 ZIP 摘要選取該份聲明，兩者都必須相符。版本號不能選取舊聲明。其他授權檔、未列入對照表的 ZIP 及新建置的 App 一律按現行清單核對。
 
 `Config/Security/applicability/sparkle-package-update.json` 與 `security-sparkle-applicability.py` 保存此限定契約。正式發布／部署另驗當次已簽署交付，不借用目前來源或舊版的判定。來源、資產、公告或保護條件變動會撤銷舊結論並觸發警示。只有確認影響才重開原單。證據或公告寫入失敗時停止一般寫入，不能關單或產生成功收據。保留原始告警、嚴重度、歷史及 main 寫入限制。
 
@@ -160,7 +162,9 @@ Node 已在[12 月安全公告](https://nodejs.org/en/blog/vulnerability/decembe
 
 ## 開發工具的相容性覆寫
 
-目前 npm overrides 包含 PubSub trace-context propagator、qs、`@grpc/grpc-js 1.14.5`、`glob 14.0.7` 與固定父套件使用的 `minimatch 11.0.25`。gRPC 統一修補 Firebase／Google gax 的受影響分支；glob 取代已停止免費維護的 10.x，適用於 Firebase 檔案搜尋及其壓縮與 controller 載入相依。版本精確固定，測試涵蓋實際消費端、loopback gRPC 與隔離 Firestore Emulator；`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步／非同步／串流及暫存檔案操作。上層相依允許受支援且安全的版本後應移除覆寫，至少每月重新審閱。
+根目錄的 npm 覆寫包含 PubSub trace-context propagator、qs、`@grpc/grpc-js 1.14.5`、`glob 15.0.14` 與固定父套件使用的 `minimatch 11.0.25`。gRPC 統一修補 Firebase 與 Google gax 的受影響分支，測試涵蓋本機 gRPC 回送及隔離的 Firestore 模擬器。Firebase 檔案搜尋、壓縮與控制器載入使用 glob 15，鎖檔為 glob 單獨保留 minimatch 11.0.31。`firebase-glob.test.cjs` 驗證隱藏檔、排除規則、符號連結、同步與非同步操作、`Readable.from(globIterate(...))` 串流及暫存檔案操作。
+
+Firebase 工具透過根目錄鎖檔採用 `ws 8.23.4` 和 `js-yaml 4.3.3`。部署工具使用獨立的 [Tools/Deployment](Tools/Deployment/package.json) 清單。Wrangler 4.171.0 依賴的 Miniflare 5.20261201.0-beta 固定了較舊的 ws，因此只對這個父套件覆寫為 8.23.4。更新時須分別核對兩棵相依樹、YAML 解析及本機 WebSocket 收送。至少每月重新審閱覆寫，當上游版本範圍允許採用受支援的修正版且相容性測試通過後，移除對應覆寫。
 
 `scripts/firebase-tools.sh` 僅允許 Firestore Rules／indexes 部署、`demo-myterm` 的本機 Auth／Firestore Emulator 與基本登入／專案查詢。部署須明確提供 `--project` 和 Firestore `--only`；Emulator 只接受 loopback 設定，`emulators:exec` 只執行本專案固定的 Rules 測試。Auth 匯入、Hosting、替代設定檔與任意 Emulator 子命令均拒絕。這是專案入口限制，不能阻止本機擁有者直接執行 `node_modules` 中的 CLI。
 

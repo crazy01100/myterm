@@ -1,26 +1,64 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/Display.hpp
-@@ -0,0 +1,72 @@
-+// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+@@ -0,0 +1,113 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
 +#pragma once
 +#include "Viewport.hpp"
 +#include <SDL3/SDL.h>
 +#include <array>
 +#include <cstdio>
 +#include <cstring>
++#include <charconv>
 +
 +namespace fixedDesk {
++inline SDL_DisplayID launchDisplay(const char* anchor) {
++    if (anchor) {
++        SDL_Point point{};
++        const auto end=anchor+std::strlen(anchor);
++        const auto x=std::from_chars(anchor,end,point.x);
++        if (x.ec==std::errc{} && x.ptr!=end && *x.ptr==',') {
++            const auto y=std::from_chars(x.ptr+1,end,point.y);
++            if (y.ec==std::errc{} && y.ptr==end) {
++                const auto id=SDL_GetDisplayForPoint(&point);
++                SDL_Rect bounds{};
++                if (id && SDL_GetDisplayBounds(id,&bounds) && SDL_PointInRect(&point,&bounds))
++                    return id;
++            }
++        }
++    }
++    return SDL_GetPrimaryDisplay();
++}
++inline std::optional<InitialRect> launchRect(SDL_DisplayID id) {
++    SDL_Rect work{};
++    if (!id || !SDL_GetDisplayUsableBounds(id,&work)) return {};
++    return initialRect(work.x,work.y,work.w,work.h);
++}
 +inline bool metal(SDL_Renderer* r) {
 +    return r && !strcmp(SDL_GetRendererName(r),"metal") && SDL_GetRenderMetalLayer(r)!=nullptr;
++}
++// SDL disables presentation sync by default, including on CAMetalLayer.
++// Set it before the first frame, also for a replacement renderer.
++inline bool synchronizedPresentation(SDL_Renderer* r) {
++    int interval = 0;
++    return r && SDL_SetRenderVSync(r, 1) &&
++           SDL_GetRenderVSync(r, &interval) && interval == 1;
 +}
 +inline SDL_Renderer* renderer(SDL_Window* w,bool gpu,bool simulateUnavailable=false) {
 +    if (!w) return nullptr;
 +    SDL_Renderer* r = gpu && !simulateUnavailable ? SDL_CreateRenderer(w,"metal") : nullptr;
-+    if (r && !metal(r)) {SDL_DestroyRenderer(r);r=nullptr;}
-+    if (!r) r=SDL_CreateRenderer(w,"software");
++    if (r) {
++        if (metal(r) && synchronizedPresentation(r)) return r;
++        SDL_DestroyRenderer(r);
++    }
++    // SDL 3.4 forwards software presentation to the window surface and
++    // recreates its internal renderer on resize. Do not inspect the outer
++    // renderer's interval, which SDL does not update when it forwards.
++    SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
++    r=SDL_CreateRenderer(w,"software");
 +    if (!r) return nullptr;
-+    if (!metal(r) && strcmp(SDL_GetRendererName(r),"software")!=0) {
-+        SDL_DestroyRenderer(r);return nullptr;
++    if (strcmp(SDL_GetRendererName(r),"software")!=0 || !SDL_SetRenderVSync(r,1)) {
++        SDL_DestroyRenderer(r);
++        return nullptr;
 +    }
 +    return r;
 +}
@@ -29,11 +67,14 @@
 +    if (!w || !SDL_GetWindowSize(w,&ww,&wh) || !SDL_GetWindowSizeInPixels(w,&pw,&ph)) return {};
 +    return Viewport::fit(sw,sh,pw,ph,ww,wh);
 +}
-+inline bool paint(SDL_Window* w,SDL_Renderer* r,SDL_Texture* t) {
++// One desktop per process. Updated on the SDL thread only after a real present.
++inline std::optional<Viewport> presented;
++inline bool previewOnly=false;
++inline bool paint(SDL_Renderer* r,SDL_Texture* t,const Viewport& box) {
 +    if (!t || !r || !SDL_SetRenderTarget(r,nullptr)) return false;
-+    auto box=viewport(w,t->w,t->h);
-+    if (!box) return false;
-+    const SDL_FRect dst{float(box->dx),float(box->dy),float(box->dw),float(box->dh)};
++    const SDL_Rect output{0,0,box.pw,box.ph};
++    if (!SDL_SetRenderViewport(r,&output)) return false;
++    const SDL_FRect dst{float(box.dx),float(box.dy),float(box.dw),float(box.dh)};
 +    return SDL_SetRenderDrawColor(r,0,0,0,255) && SDL_RenderClear(r) &&
 +           SDL_RenderTexture(r,t,nullptr,&dst);
 +}

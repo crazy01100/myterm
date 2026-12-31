@@ -1,15 +1,15 @@
-Private MyTerm SDL3 client changes to FreeRDP 3.35.1 (2026-12-30).
+Private MyTerm SDL3 client changes to FreeRDP 3.35.1 (2026-12-31).
 Upstream copyright and licenses retained.
 client/SDL/SDL3/CMakeLists.txt [modified] select only the user-initiated text adapter instead of the SDL clipboard
-client/SDL/SDL3/Context.hpp [added] per-connection counters and lifecycle
-client/SDL/SDL3/Display.hpp [added] backend and layout state
-client/SDL/SDL3/Drawing.hpp [added] viewport and draw mapping
+client/SDL/SDL3/Context.hpp [added] require confirmed geometry for input, keep button releases during live resize
+client/SDL/SDL3/Display.hpp [added] synchronized Metal presentation, software fallback, local display selection and full output viewport
+client/SDL/SDL3/Drawing.hpp [added] schedule per-size repaint bursts and check late drawable recovery without dropping a session
 client/SDL/SDL3/DynamicDisplay.hpp [added] single-screen bounded sizes, debounce, expiration and fallback
-client/SDL/SDL3/Hotspot.hpp [added] scaled cursor hotspot
+client/SDL/SDL3/Hotspot.hpp [added] scale and compare cursor-local hotspots
 client/SDL/SDL3/MyTermText.hpp [added] bounded text channel lifecycle
 client/SDL/SDL3/MyTermText.mm [added] foreground text and single-file gestures, per-desktop nonactivating progress and no access to Mac file paths
 client/SDL/SDL3/Observer.hpp [added] validated local preamble, single TCP, consent and event lifecycle, verify exact negotiated text mask and local authorization socket before connection, sequence peer verification separately from credential delivery
-client/SDL/SDL3/Viewport.hpp [added] fixed resolution and scale
+client/SDL/SDL3/Viewport.hpp [added] 75 percent initial placement, proportional live preview and per-size repaint budget
 client/SDL/SDL3/dialogs/CMakeLists.txt [modified] link system AppKit for the private macOS prompt, use the existing pinned OpenSSL crypto library for self-signature and server purpose
 client/SDL/SDL3/dialogs/CertificatePanel.hpp [added] bounded certificate presentation fields owned by this attempt, distinguish requested local trust from one-time acceptance
 client/SDL/SDL3/dialogs/CertificatePanel.mm [added] localized macOS certificate disclosure and explicit single-use decisions, require expanded fingerprint and expiry review for local trust
@@ -22,13 +22,13 @@ client/SDL/SDL3/dialogs/sdl_input_widget_pair.cpp [modified] mask without copyin
 client/SDL/SDL3/dialogs/sdl_input_widget_pair.hpp [modified] move-only secret field
 client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.cpp [modified] release paste, cancel without collecting, move on success
 client/SDL/SDL3/dialogs/sdl_input_widget_pair_list.hpp [modified] distinct auth and demo APIs
-client/SDL/SDL3/sdl_context.cpp [modified] parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, preserve the last rendered frame and gate input until presentation
+client/SDL/SDL3/sdl_context.cpp [modified] parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, defer layout during preview and refresh pointer after presentation
 client/SDL/SDL3/sdl_context.hpp [modified] own exactly one auth exchange and account hint per context, own the text-only adapter, track first pixels and presentation during desktop resize
 client/SDL/SDL3/sdl_disp.cpp [modified] use verified display caps and one in-flight DISP request on the SDL event loop
 client/SDL/SDL3/sdl_disp.hpp [modified] synchronize display channel with negotiated size state
-client/SDL/SDL3/sdl_freerdp.cpp [modified] take only live login and certificate tickets, apply text direction mask and install per-desktop commands, schedule display negotiation via SDL event wait deadlines
+client/SDL/SDL3/sdl_freerdp.cpp [modified] take only live login and certificate tickets, apply text direction mask and install per-desktop commands, watch Cocoa live resize on the main thread and schedule display negotiation
 client/SDL/SDL3/sdl_input.cpp [modified] keyboard shortcuts and pointer mapping
-client/SDL/SDL3/sdl_pointer.cpp [modified] cursor positioning
+client/SDL/SDL3/sdl_pointer.cpp [modified] reuse the current cursor for unchanged geometry and scale its hotspot in both desktop modes
 client/SDL/SDL3/sdl_utils.cpp [modified] post scalar tickets without borrowed login or certificate pointers
 client/SDL/SDL3/sdl_utils.hpp [modified] remove pointer payload
-client/SDL/SDL3/sdl_window.cpp [modified] display bounds without a temporary fullscreen Space, size and focus
+client/SDL/SDL3/sdl_window.cpp [modified] display bounds without a temporary fullscreen Space, 75 percent placement, fit cached frames to live output without treating transient size differences as failure

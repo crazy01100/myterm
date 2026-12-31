@@ -135,6 +135,8 @@ Both directions start immediately. After half a second the desktop shows the fil
 
 Use one regular file at a time, up to 100 MiB. The remote computer can request content as soon as you paste. Check the destination in Windows to verify that the file was saved. A temporary Mac copy stays available for up to five minutes. Paste before replacing the clipboard, locking the Mac or closing the desktop. Finder manages name conflicts and the final copy.
 
+**Window size.** A new MyTerm desktop opens centered on the display containing the main window. Its initial width and height are each about 75% of the available work area. As you drag a window edge, the desktop scales proportionally. Black margins may appear when the aspect ratios differ. Returning to an existing desktop from its host card or with ⌘K keeps the current size.
+
 **Resolution.** In Settings → Appearance → Remote Desktop, choose MyTerm and select fixed 1920 × 1080 (default) or Fit to Window (隨視窗調整). This Mac uses your choice for new connections. Automatic mode starts at 1080p. A compatible remote desktop reflows when you resize the window or enter or leave full screen. If the host lacks support or does not respond, MyTerm fits the current image to the window and preserves its aspect ratio.
 
 **RDP certificates**  Check the address and port. Choose Show Certificate to compare the complete SHA-256 fingerprint and validity dates with an independent trusted record. Cancel if unsure. Continue Once applies only to this connection. For an eligible self-signed certificate, confirm the comparison and choose Remember on This Mac (在這台 Mac 記住). Verify your identity with macOS. Other Macs and Windows App keep separate trust decisions.

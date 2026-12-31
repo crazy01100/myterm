@@ -1,13 +1,18 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/Hotspot.hpp
-@@ -0,0 +1,24 @@
-+// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+@@ -0,0 +1,29 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
 +#pragma once
 +#include "Viewport.hpp"
 +#include <cstdint>
 +
 +namespace fixedDesk {
-+struct CursorGeometry { int x,y,width,height; };
++struct CursorGeometry {
++    int x,y,width,height;
++    bool operator==(const CursorGeometry& b) const {
++        return x==b.x && y==b.y && width==b.width && height==b.height;
++    }
++};
 +
 +// A cursor hotspot is a point inside the sprite, not a desktop position.
 +// Convert directly from remote pixels to window points. Never add dx/dy.

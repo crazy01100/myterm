@@ -1,7 +1,7 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/Viewport.hpp
-@@ -0,0 +1,36 @@
-+// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+@@ -0,0 +1,78 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
 +#pragma once
 +#include <algorithm>
 +#include <cmath>
@@ -9,11 +9,53 @@
 +#include <optional>
 +
 +namespace fixedDesk {
++// Single desktop, in logical points. Keep signed origins (left/above primary).
++struct InitialRect { int x, y, w, h; };
++inline std::optional<InitialRect> initialRect(int x, int y, int w, int h) {
++    if (w <= 0 || h <= 0 || w > 16384 || h > 16384 ||
++        int64_t(x)+w > INT32_MAX || int64_t(y)+h > INT32_MAX) return {};
++    const auto dimension=[](int available, int minimum) {
++        return std::min(available, std::max(minimum, (3*available+2)/4));
++    };
++    const int width=dimension(w,360), height=dimension(h,220);
++    return InitialRect{x+(w-width)/2, y+(h-height)/2, width, height};
++}
++
 +struct Point { double x, y; };
++
++// A window resize is not a renderer failure. Coalesce by target pixel size;
++// use a short burst, then wait for an expose or another window/frame event.
++struct ResizeRetry {
++    int width=0, height=0;
++    unsigned attempts=0;
++    uint64_t due=0;
++    void clear() { *this={}; }
++    void defer(int w,int h,uint64_t now) {
++        if (w!=width || h!=height) {
++            clear();
++            width=w;
++            height=h;
++        }
++        if (!due && attempts<12) due=now+(attempts<3 ? 16 : 100);
++    }
++    void dispatched() {
++        due=0;
++        if (attempts<12) ++attempts;
++    }
++};
 +struct Viewport {
 +    int dx, dy, dw, dh;        // content pixels, excluding borders
 +    int sw, sh, pw, ph;        // desktop and drawable pixels
 +    int ww, wh;                // local window points
++    bool matchesOutput(int w,int h) const { return w==pw && h==ph; }
++    // The unconfirmed drawable is only used for preview. Coordinates for
++    // remote input continue to require an exact, successfully presented fit.
++    std::optional<Viewport> preview(int w,int h) const {
++        return fit(sw,sh,w,h,ww,wh);
++    }
++    bool sameGeometry(const Viewport& v) const {
++        return sw==v.sw && sh==v.sh && matchesOutput(v.pw,v.ph) && ww==v.ww && wh==v.wh;
++    }
 +    static std::optional<Viewport> fit(int sw,int sh,int pw,int ph,int ww,int wh) {
 +        if (sw<=0 || sh<=0 || sw>3840 || sh>2160 || pw<=0 || ph<=0 || ww<=0 || wh<=0 ||
 +            std::max({pw,ph,ww,wh})>16384) return {};
