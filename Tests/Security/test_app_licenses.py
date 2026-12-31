@@ -92,21 +92,37 @@ class AppLicenses(unittest.TestCase):
         verify=licenses['verify_archive']
         verify(self.root,pack(files),True)
         notice=HELPER+'MyTerm-Changes.txt'
-        historical=pack({**files,notice:b'previous signed notice'})
-        with self.assertRaises(ValueError):
-            verify(self.root,historical,True)
-        pins={'ARCHIVED_ZIP_SHA256':licenses['sha'](historical),
-              'ARCHIVED_CHANGES_SHA256':licenses['sha'](b'previous signed notice')}
-        with patch.dict(verify.__globals__,pins):
-            verify(self.root,historical,True)
-            # A different ZIP carrying identical old notices must fail.
+        sha=licenses['sha']
+        first,second=b'first signed notice',b'second signed notice'
+        old=pack({**files,notice:first})
+        recent=pack({**files,notice:second})
+        pins={sha(old):sha(first),sha(recent):sha(second)}
+        table=licenses['ARCHIVED_RDP_NOTICES']
+        for historical in (old,recent):
             with self.assertRaises(ValueError):
-                verify(self.root,historical+b'changed',True)
-            with patch.dict(verify.__globals__,{'ARCHIVED_CHANGES_SHA256':'0'*64}):
+                verify(self.root,historical,True)
+        with patch.dict(table,pins,clear=True):
+            verify(self.root,pack(files),True)
+            for historical in (old,recent):
+                verify(self.root,historical,True)
+                with self.assertRaises(ValueError):
+                    verify(self.root,historical+b'changed',True)
+                with self.assertRaises(ValueError):
+                    verify(self.root,historical,False)
+            # Even a recognized ZIP must pass every other license check.
+            other=HELPER+'FreeRDP-WinPR.txt'
+            changed=pack({**files,notice:first,other:b'changed'})
+            table[sha(changed)]=sha(first)
+            with self.assertRaisesRegex(ValueError,'FreeRDP-WinPR'):
+                verify(self.root,changed,True)
+            table[sha(old)],table[sha(recent)]=sha(second),sha(first)
+            for historical in (old,recent):
                 with self.assertRaisesRegex(ValueError,'changed archived RDP notice'):
                     verify(self.root,historical,True)
-            with self.assertRaises(ValueError):
-                verify(self.root,historical,False)
+            # A recognized ZIP cannot fall back to the current notice.
+            table[sha(pack(files))]=sha(first)
+            with self.assertRaisesRegex(ValueError,'changed archived RDP notice'):
+                verify(self.root,pack(files),True)
         with self.assertRaises(ValueError):
             verify(self.root,pack(files),False)
         name=HELPER+'FreeRDP-WinPR.txt'

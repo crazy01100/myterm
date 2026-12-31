@@ -12,11 +12,19 @@ const hosting=createRequire(cli.resolve('superstatic'));
 const consumers=[cli,glob,readdir,hosting];
 const lock=local('./package-lock.json');
 const bracePaths=Object.keys(lock.packages).filter(p=>p.endsWith('/brace-expansion')).map(p=>local.resolve('./'+p));
+test('Firebase and its schema parser read the same YAML configuration',()=>{
+ const parser=createRequire(cli.resolve('@apidevtools/json-schema-ref-parser'));
+ const config={name:'本機測試',paths:['data/a','data/b'],enabled:false};
+ const yaml=cli('js-yaml');
+ assert.equal(cli('js-yaml/package.json').version,'4.3.3');
+ assert.equal(parser.resolve('js-yaml'),cli.resolve('js-yaml'));
+ assert.deepEqual(parser('js-yaml').load(yaml.dump(config)),config);
+});
 test('all installed brace branches preserve normal patterns',()=>{
- assert.equal(cli('glob/package.json').version,'14.0.7');
+ assert.equal(cli('glob/package.json').version,'15.0.14');
  assert.equal(cli('cross-spawn/package.json').version,'7.1.2');
  const used=new Set(consumers.map(consumer=>{
-  assert.equal(consumer('minimatch/package.json').version,'11.0.25');
+  assert.equal(consumer('minimatch/package.json').version,consumer===glob?'11.0.31':'11.0.25');
   return createRequire(consumer.resolve('minimatch')).resolve('brace-expansion');
  }));
  assert.deepEqual(new Set(bracePaths),used);

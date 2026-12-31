@@ -1,25 +1,77 @@
 --- a/client/SDL/SDL3/sdl_freerdp.cpp
 +++ b/client/SDL/SDL3/sdl_freerdp.cpp
 @@ -0,0 +1 @@
-+// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
-@@ -172 +173 @@
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
+@@ -73,0 +75,2 @@
++#include "Display.hpp"
++#include "Drawing.hpp"
+@@ -160,0 +164,39 @@
++// Cocoa runs a nested tracking loop inside SDL's wait/pump. SDL3 marks its
++// live-resize exposes with data1=1. Only present the cached texture here:
++// never acquire the session lock, read the decoder or post more events.
++class LiveResizeWatch {
++    SdlContext* const context;
++    bool pumping=false;
++    bool installed=false;
++
++    static bool SDLCALL watch(void* data, SDL_Event* event) {
++        if (event->type!=SDL_EVENT_WINDOW_EXPOSED || event->window.data1!=1 ||
++            !SDL_IsMainThread()) return true;
++        auto& self=*static_cast<LiveResizeWatch*>(data);
++        if (!self.pumping || drawing::preview || drawing::fallback) return true;
++        auto* win=self.context->getWindowForId(event->window.windowID);
++        if (!win) return true;
++        drawing::preview=true;
++        win->updateSurface();
++        drawing::preview=false;
++        return true;
++    }
++  public:
++    explicit LiveResizeWatch(SdlContext* ctx):context(ctx) {
++        installed=SDL_AddEventWatch(watch,this);
++    }
++    LiveResizeWatch(const LiveResizeWatch&)=delete;
++    LiveResizeWatch& operator=(const LiveResizeWatch&)=delete;
++    ~LiveResizeWatch() {
++        if (installed) SDL_RemoveEventWatch(watch,this);
++    }
++    bool poll(bool pending) {
++        const int timeout=pending ? 0 : context->displayWaitMs();
++        pumping=true;
++        if (pending) SDL_PumpEvents();
++        const bool ready=pending || SDL_WaitEventTimeout(nullptr,timeout);
++        pumping=false;
++        return ready;
++    }
++};
++
+@@ -167,0 +210 @@
++        LiveResizeWatch resize(sdl);
+@@ -172 +215 @@
 -			while (!sdl->shallAbort() && (pending || SDL_WaitEventTimeout(nullptr, 1000)))
-+			while (!sdl->shallAbort() && (pending || SDL_WaitEventTimeout(nullptr, sdl->displayWaitMs())))
-@@ -216,3 +217 @@
++			while (!sdl->shallAbort() && resize.poll(pending))
+@@ -174,6 +216,0 @@
+-				/* SDL_WaitEventTimeout(nullptr, ...) walks the whole event queue, so a
+-				 * backlog takes quadratic time to process if it is called before every
+-				 * event. Only wait once the queue is drained, just pump in between. */
+-				if (pending)
+-					SDL_PumpEvents();
+-
+@@ -216,3 +253 @@
 -						auto title = static_cast<const char*>(windowEvent.user.data1);
 -						auto msg = static_cast<const char*>(windowEvent.user.data2);
 -						if (!sdl_cert_dialog_show(title, msg))
 +						if (!sdl_cert_dialog_show(windowEvent.user.code))
-@@ -243,3 +242,2 @@
+@@ -243,3 +278,2 @@
 -						if (!sdl_auth_dialog_show(
 -						        reinterpret_cast<const SDL_UserAuthArg*>(windowEvent.padding)))
 -							throw ErrorMsg{ -1, windowEvent.type, "sdl_auth_dialog_show" };
 +						if (!sdl_auth_dialog_show(sdl->loginExchange, windowEvent.user.code))
 +                            throw ErrorMsg{ -1, windowEvent.type, "sdl_auth_dialog_show" };
-@@ -805,0 +804,2 @@
+@@ -805,0 +840,2 @@
 +	if (!MyTermText::configure(context->settings))
 +		return -1;
-@@ -808,0 +809 @@
+@@ -808,0 +845 @@
 +	MyTermText::install();
-@@ -809,0 +811 @@
+@@ -809,0 +847 @@
 +	MyTermText::uninstall();

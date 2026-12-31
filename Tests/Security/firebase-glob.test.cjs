@@ -5,6 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {createRequire}=require('node:module');
 const {once}=require('node:events');
+const {Readable}=require('node:stream');
 const {setTimeout: delay}=require('node:timers/promises');
 const local=createRequire(path.resolve(__dirname,'../../package.json'));
 const cli=createRequire(local.resolve('firebase-tools/package.json'));
@@ -77,7 +78,8 @@ test('glob sync, async and stream preserve Data Connect style brace patterns',as
  const pattern='**/*.{gql,graphql}';
  assert.deepEqual(glob.sync(pattern,options).sort(),expected);
  assert.deepEqual((await glob.glob(pattern,options)).sort(),expected);
- const streamed=[];for await(const file of glob.globStream(pattern,options))streamed.push(file);
+ const streamed=[];
+ for await(const file of Readable.from(glob.globIterate(pattern,options)))streamed.push(file);
  assert.deepEqual(streamed.sort(),expected);
 });
 test('archiver file expansion and real zip contents retain filtering',async t=>{

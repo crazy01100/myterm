@@ -137,6 +137,7 @@ final class RDPDesktopProcess: Sendable {
         var login: RDPDesktopLogin?
         var check: RDPPeerCheck?
         var dynamicResolution = false
+        var displayAnchor: String?
         var allowSharing: (@MainActor @Sendable () -> Bool)?
         var child: pid_t = 0
         var stopped = false
@@ -147,12 +148,23 @@ final class RDPDesktopProcess: Sendable {
 
     @MainActor func configure(title: String, login: RDPDesktopLogin, check: RDPPeerCheck,
                               dynamicResolution: Bool = false,
+                              screen: NSScreen? = nil,
                               allowSharing: (@MainActor @Sendable () -> Bool)? = nil) {
+        // SDL and Core Graphics use top-left global points. The native display ID
+        // is not an SDL display ID. Only the local child receives this anchor.
+        let anchor = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+            .flatMap { number -> String? in
+                let bounds = CGDisplayBounds(number.uint32Value)
+                guard !bounds.isEmpty, let x = Int32(exactly: bounds.midX.rounded(.down)),
+                      let y = Int32(exactly: bounds.midY.rounded(.down)) else { return nil }
+                return "\(x),\(y)"
+            }
         lock.withLock { state in
             state.title = title
             state.login = login
             state.check = check
             state.dynamicResolution = dynamicResolution
+            state.displayAnchor = anchor
             state.allowSharing = allowSharing
         }
     }
@@ -302,6 +314,9 @@ final class RDPDesktopProcess: Sendable {
             env.append(name + "=" + folder.path)
         }
         env.append("MYTERM_FILE_CHANNEL=12")
+        if let anchor = lock.withLock({ $0.displayAnchor }) {
+            env.append("MYTERM_DISPLAY_ANCHOR=\(anchor)")
+        }
         if !gpu { env += ["LAB_DRAW=cpu", "SDL_RENDER_DRIVER=software"] }
         #if RDP_DESKTOP_SELFTEST
         env.append("SSL_CERT_FILE=" + folder.appendingPathComponent("root.pem").path)

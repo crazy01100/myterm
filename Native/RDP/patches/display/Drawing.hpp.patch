@@ -1,12 +1,34 @@
 --- /dev/null
 +++ b/client/SDL/SDL3/Drawing.hpp
-@@ -0,0 +1,24 @@
-+// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
+@@ -0,0 +1,46 @@
++// MyTerm private RDP client, added for FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
 +#pragma once
 +#include <stdexcept>
 +namespace drawing {
 +inline bool fallback=false, tested=false;
 +inline uint64_t frames=0;
++// Only the UI thread accesses the preview and repaint state.
++inline bool preview=false;
++inline fixedDesk::ResizeRetry repaint;
++inline int retryWait(SDL_Window* w, SDL_Renderer* renderer) {
++    if (fixedDesk::hidden(w)) return 1000;
++    const auto now=SDL_GetTicks();
++    if (!repaint.due) {
++        // After the burst, poll readiness at idle, without continually
++        // uploading the image. A late backing change need not send an event.
++        if (!fixedDesk::previewOnly || !renderer) return 1000;
++        int pw=0,ph=0,rw=0,rh=0;
++        if (!SDL_GetWindowSizeInPixels(w,&pw,&ph) || pw<=0 || ph<=0 ||
++            !SDL_GetRenderOutputSize(renderer,&rw,&rh) || pw!=rw || ph!=rh) return 1000;
++    }
++    if (now<repaint.due) return static_cast<int>(repaint.due-now);
++    SDL_Event event{};
++    event.type=SDL_EVENT_WINDOW_EXPOSED;
++    event.window.windowID=SDL_GetWindowID(w);
++    if (SDL_PushEvent(&event)) repaint.dispatched();
++    else repaint.due=now+100;
++    return 100;
++}
 +inline bool mode(const char* expected){
 +    const char* name=SDL_getenv("LAB_DRAW");
 +    return name && !strcmp(name,expected);

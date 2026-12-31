@@ -13,35 +13,35 @@
   "client/SDL/SDL3/Context.hpp": {
     "action": "added",
     "group": "session",
-    "reason": "per-connection counters and lifecycle",
+    "reason": "require confirmed geometry for input, keep button releases during live resize",
     "source": null,
-    "sha256": "f704dd127bcdd8d6965c8d98ed8415d2e12b9950ebb10eb51e1d0fe1e2655e14",
-    "verify": "C1",
+    "sha256": "eeb3fe225dec6aa9f0dd0c06d07bb73c14f72c7802430438bc0fe4c1d7c7d18f",
+    "verify": "C1 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/session/Context.hpp.patch",
-    "patchSHA256": "57f7276f89ea59f0acf5e950f11bc063d6fe711975a3db4a21e298c2dbfd3fb8"
+    "patchSHA256": "635fe16038c3a02e6b8fd2d737996e5e8fd79b7c9754ebb41edb345648431f6e"
   },
   "client/SDL/SDL3/Display.hpp": {
     "action": "added",
     "group": "display",
-    "reason": "backend and layout state",
+    "reason": "synchronized Metal presentation, software fallback, local display selection and full output viewport",
     "source": null,
-    "sha256": "a698fccb025b48eeccf5be6a70b8de38d93ddcce59f19adb32994adfe90292ed",
-    "verify": "C1 + C2",
+    "sha256": "2ab23e50e9ab06f0da3dd8b828cd17897d8488570e1623feb3236329acbbf3b9",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/Display.hpp.patch",
-    "patchSHA256": "7dcdc26a9e44652d299d4fad4a3958adc3e3191d32b346e8752b7d45a4c8af66"
+    "patchSHA256": "9bdc6a57c78bbd40081b623a9e6e7404a0f2e9d725fa4f1e8c51957fb8ea7d42"
   },
   "client/SDL/SDL3/Drawing.hpp": {
     "action": "added",
     "group": "display",
-    "reason": "viewport and draw mapping",
+    "reason": "schedule per-size repaint bursts and check late drawable recovery without dropping a session",
     "source": null,
-    "sha256": "a5fb0e918ccdadb49a499688d02402734d538704dfb84c522253ba67be7d3ce7",
-    "verify": "C1 + C2",
+    "sha256": "1cd2fb37fe222b37bcd6c0393204235113a82fb8c277bba54e45ec92cc3729d4",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/Drawing.hpp.patch",
-    "patchSHA256": "ecb8fe5a94b9d0ece1e9ad2c5039d27c72a84b8baf1056d667a2582d5a686ec1"
+    "patchSHA256": "052d516bf582345e4058101fbede433804439357f61bd3cd0cd1587cf3697853"
   },
   "client/SDL/SDL3/DynamicDisplay.hpp": {
     "action": "added",
@@ -57,13 +57,13 @@
   "client/SDL/SDL3/Hotspot.hpp": {
     "action": "added",
     "group": "display",
-    "reason": "scaled cursor hotspot",
+    "reason": "scale and compare cursor-local hotspots",
     "source": null,
-    "sha256": "b0b8d4ee0930c1049c5428c61deb91c9646b8e5108c76acd1c603175c4bd52c7",
-    "verify": "C1 + C2",
+    "sha256": "f777de6dd35a9f64755c298157cc11536aef9543e3d5cf7cf1b5729ff05aadca",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/Hotspot.hpp.patch",
-    "patchSHA256": "ecb3380eeb4e37d2e725469b1e27c5e410044a23434762086fd7cc21e350d03b"
+    "patchSHA256": "aa3480384823c50b2bf448df258aca43ce1ac1cf8ae33081a275a02d3c523c5b"
   },
   "client/SDL/SDL3/MyTermText.hpp": {
     "action": "added",
@@ -101,13 +101,13 @@
   "client/SDL/SDL3/Viewport.hpp": {
     "action": "added",
     "group": "display",
-    "reason": "fixed resolution and scale",
+    "reason": "75 percent initial placement, proportional live preview and per-size repaint budget",
     "source": null,
-    "sha256": "6a73256aee48c8bfa0eecb5b185674e46c0f2361ae12d036e9cb28daf71a34f0",
-    "verify": "C1 + C2",
+    "sha256": "2320037967e7bd689f5595f7a4852caad9b85d9d250c62e0143ba6f50ef453e8",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/Viewport.hpp.patch",
-    "patchSHA256": "a40e84b4c0d70f961bdd493ebea38eb61e3922a9e20b906122de7d6cdfd53fcd"
+    "patchSHA256": "d67f3ee50063a6c7b522d89f6cb8660d59e54a8bfd6e40930f22f076c25cb3de"
   },
   "client/SDL/SDL3/dialogs/CMakeLists.txt": {
     "action": "modified",
@@ -244,13 +244,13 @@
   "client/SDL/SDL3/sdl_context.cpp": {
     "action": "modified",
     "group": "session",
-    "reason": "parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, preserve the last rendered frame and gate input until presentation",
+    "reason": "parent progress, desktop state and renderer, invalidate text on focus loss and ignore automatic clipboard events, defer layout during preview and refresh pointer after presentation",
     "source": "c25865842f426d34e207e3c065f01280dff695d15fa94239b523775298843655",
-    "sha256": "878401518112d31c78fe5801d0a00a744180b1824d2bca1ef4d4c4f9d9d9b35a",
-    "verify": "C1 + P1 + P2",
+    "sha256": "60096616ebf93b75936060d0f1684911427213d7917e7cf552387114ebffa41b",
+    "verify": "C1 + P1 + P2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/session/sdl_context.cpp.patch",
-    "patchSHA256": "eb23ca998dde16618d553852d56df2ceec3b514deb8f9c5d3c5c20d8d488df9b"
+    "patchSHA256": "349a798a50c78933c94ba53471f15477a4c963900889a48f664460e84ab660e7"
   },
   "client/SDL/SDL3/sdl_context.hpp": {
     "action": "modified",
@@ -288,13 +288,13 @@
   "client/SDL/SDL3/sdl_freerdp.cpp": {
     "action": "modified",
     "group": "login",
-    "reason": "take only live login and certificate tickets, apply text direction mask and install per-desktop commands, schedule display negotiation via SDL event wait deadlines",
+    "reason": "take only live login and certificate tickets, apply text direction mask and install per-desktop commands, watch Cocoa live resize on the main thread and schedule display negotiation",
     "source": "88d0557caff1d136c0a8d7b0e625c38e465f071d79b123d270b39be247a6f9fd",
-    "sha256": "0896601f3ebea22a9a94c123a21c938af83ff6d46bd4f375ef6c2e1825edb257",
-    "verify": "A1-A5 + C1 + C2 + P1 + P2",
+    "sha256": "7205bbdcd4a9bba2157c3b5cfa28a1a35635a9018cbb30407275d89013bae5de",
+    "verify": "A1-A5 + C1 + C2 + P1 + P2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/login/sdl_freerdp.cpp.patch",
-    "patchSHA256": "cdb82a670d4c249e16fce30230cd7fc542e728fa3eec17b4d0f72752281c5fb8"
+    "patchSHA256": "f4e6a52ed37338e8e2ca63cda78f725c1dc64603b485f74181c3c29ee75af20a"
   },
   "client/SDL/SDL3/sdl_input.cpp": {
     "action": "modified",
@@ -310,13 +310,13 @@
   "client/SDL/SDL3/sdl_pointer.cpp": {
     "action": "modified",
     "group": "display",
-    "reason": "cursor positioning",
+    "reason": "reuse the current cursor for unchanged geometry and scale its hotspot in both desktop modes",
     "source": "27f9bf5b4c3a5f7bcc0423789822e72f76b7b0d56f57928b47b5cc08c36cf013",
-    "sha256": "e9f4d18db9f91a1765024d7722fffe9c72daf46e9beba365458746a4f7b08cdf",
-    "verify": "C1 + C2",
+    "sha256": "16f9bb6318cfa22dadcafc3f36dbc60737248734997910d05bcce5dd838158f7",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/sdl_pointer.cpp.patch",
-    "patchSHA256": "3ca41152e59c63b09ca2665a58af6c6d78e02cf48e45a0ba9db4452413568e26"
+    "patchSHA256": "bfc07f8fd3e7cd8bb8a6f3e1f2f27adce774ba270592ec7cfe0797f070fffbee"
   },
   "client/SDL/SDL3/sdl_utils.cpp": {
     "action": "modified",
@@ -343,12 +343,12 @@
   "client/SDL/SDL3/sdl_window.cpp": {
     "action": "modified",
     "group": "display",
-    "reason": "display bounds without a temporary fullscreen Space, size and focus",
+    "reason": "display bounds without a temporary fullscreen Space, 75 percent placement, fit cached frames to live output without treating transient size differences as failure",
     "source": "2b44d341766aa17d4f745b225b5e09348f6bab59f374814d6513a4a20c79b05a",
-    "sha256": "49f0122095227214725445b36a9680e8576afc7f5102e4e9288bad788043691a",
-    "verify": "C1 + C2",
+    "sha256": "49785ed543ac5b10f720d50039da745c4eae846155023a53c5e03c14a7f9d548",
+    "verify": "C1 + C2 + display pacing",
     "retire": "Reviewed upstream equivalent and all mapped tests pass, or corresponding feature retired",
     "file": "patches/display/sdl_window.cpp.patch",
-    "patchSHA256": "f996d2e5056b5a2dad9352dcac56b4b5db2600956f9a3540b3b794ce8f251f5d"
+    "patchSHA256": "225ca4ba8725020d68c29c03c7f448fd5a5c7993df9e7adb2f80e224e3a55b4c"
   }
 }

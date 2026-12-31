@@ -233,7 +233,8 @@ final class RDPDesktopSessions: ObservableObject {
                 return secret
             }
             let dynamic = UserDefaults.standard.bool(forKey: RDPDesktopPreferences.dynamicResolution)
-            worker.configure(title: title, login: login, check: check, dynamicResolution: dynamic) { [weak self, weak session, weak store] in
+            worker.configure(title: title, login: login, check: check, dynamicResolution: dynamic,
+                             screen: parent?.screen ?? NSScreen.main) { [weak self, weak session, weak store] in
                 guard let self, let session, let store, self.source === store,
                       self.sessions[item.id] === session, session.approved,
                       !session.revoked, session.attempt.permitsTextTransfer, session.phase == .online,

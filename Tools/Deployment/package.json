@@ -8,5 +8,10 @@
   },
   "dependencies": {
     "wrangler": "4.171.0"
+  },
+  "overrides": {
+    "miniflare@5.20261201.0-beta": {
+      "ws": "8.23.4"
+    }
   }
 }

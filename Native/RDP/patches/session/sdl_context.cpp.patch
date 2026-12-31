@@ -1,7 +1,7 @@
 --- a/client/SDL/SDL3/sdl_context.cpp
 +++ b/client/SDL/SDL3/sdl_context.cpp
 @@ -0,0 +1 @@
-+// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-29. See MyTerm-Changes.txt.
++// MyTerm private RDP client, modified from FreeRDP 3.35.1 on 2026-12-31. See MyTerm-Changes.txt.
 @@ -45,0 +47,3 @@
 +#include "Observer.hpp"
 +#include "Context.hpp"
@@ -48,21 +48,22 @@
 -	freerdp_disconnect(instance);
 +	MyTermObservation::emit(MyTermObservation::Note::Lost);
 +    freerdp_disconnect(instance);
-@@ -1044,0 +1038,10 @@
+@@ -1044,0 +1038,11 @@
 +int SdlContext::displayWaitMs()
 +{
-+    if (!isConnected() || !freerdp_settings_get_bool(context()->settings,FreeRDP_DynamicResolutionUpdate))
-+        return 1000;
++    if (!isConnected()) return 1000;
 +    auto* window = overlayWindow();
-+    const bool busy = desk::held.dragging() || _awaitingPresentation.load() ||
++    const int redraw=window ? drawing::retryWait(window->window(),window->renderer()) : 1000;
++    if (!freerdp_settings_get_bool(context()->settings,FreeRDP_DynamicResolutionUpdate)) return redraw;
++    const bool busy = fixedDesk::previewOnly || desk::held.dragging() || _awaitingPresentation.load() ||
 +        std::any_of(desk::held.keys.begin(), desk::held.keys.end(), [](bool key){ return key; });
-+    return _disp.pollWindow(window ? window->window() : nullptr,busy);
++    return std::min(redraw,_disp.pollWindow(window ? window->window() : nullptr,busy));
 +}
 +
-@@ -1059,2 +1061,0 @@
+@@ -1059,2 +1062,0 @@
 -	auto size = window.rect();
 -
-@@ -1063,13 +1064,10 @@
+@@ -1063,13 +1065,10 @@
 -		window.setOffsetX(0);
 -		window.setOffsetY(0);
 -		if (gdi->width < size.w)
@@ -86,9 +87,10 @@
 +        auto fit=fixedDesk::viewport(window.window(),surface->w,surface->h);
 +        if (!fit) return true;
 +        _localScale={float(fit->dw)/float(surface->w),float(fit->dh)/float(surface->h)};
-@@ -1088,2 +1086,10 @@
+@@ -1088,2 +1087,16 @@
 -	window.updateSurface((&window == overlayWindow()) ? &_overlay : nullptr);
 -	return true;
++    const auto previous=fixedDesk::presented;
 +    const auto before = drawing::frames;
 +    window.updateSurface((&window == overlayWindow()) ? &_overlay : nullptr);
 +    if (drawing::frames != before && useLocalScale()) {
@@ -97,16 +99,21 @@
 +        desk::height = surface->h;
 +        if (changed) _disp.presented(surface->w,surface->h);
 +        _awaitingPresentation.store(false);
++        if (SDL_GetMouseFocus()==window.window() && fixedDesk::presented &&
++            (!previous || !previous->sameGeometry(*fixedDesk::presented))) {
++            lock.unlock();
++            return restoreCursor();
++        }
 +    }
 +    return true;
-@@ -1362 +1368 @@
+@@ -1362 +1375 @@
 -sdlClip& SdlContext::getClipboardChannelContext()
 +MyTermText& SdlContext::getClipboardChannelContext()
-@@ -1407,0 +1414 @@
+@@ -1407,0 +1421 @@
 +	if(!desk::active(ev.windowID))return true;
-@@ -1440,0 +1448 @@
+@@ -1440,0 +1455 @@
 +	if(!desk::active(ev.windowID))return true;
-@@ -1455,0 +1464,25 @@
+@@ -1455,0 +1471,25 @@
 +    if (window && isConnected()) {
 +        switch(ev.type) {
 +        case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -132,13 +139,18 @@
 +        default:break;
 +        }
 +    }
-@@ -1569,0 +1603 @@
+@@ -1557,2 +1596,0 @@
+-				if (!restoreCursor())
+-					return false;
+@@ -1568,2 +1606 @@
+-			if (!restoreCursor())
+-				return false;
 +			MyTermObservation::redraw(ev.data1,ev.data2);
-@@ -1593 +1627,2 @@
+@@ -1593 +1630,2 @@
 -			SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
 +			MyTermObservation::emit(MyTermObservation::Note::Closed);
 +            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "Window closed, terminating RDP session...");
-@@ -1670,3 +1705,11 @@
+@@ -1670,3 +1708,11 @@
 -	if (!screenToRdp(ev.windowID, { ev.x, ev.y }, pos))
 -		return true;
 -	copy.button.x = pos.x;
@@ -153,7 +165,7 @@
 +    }
 +    desk::held.buttons[key]=down;
 +    copy.button.x = pos.x;
-@@ -1804,4 +1847,6 @@
+@@ -1804,4 +1850,6 @@
 -	if (_rail.enabled() && _rail.dragPointer(id, rpos))
 -		return true;
 -	const auto origin = inputOrigin();
@@ -164,7 +176,7 @@
 +        return true;
 +    const auto origin = inputOrigin();
 +    std::optional<size_t> source;
-@@ -1920,2 +1965,9 @@
+@@ -1920,2 +1968,9 @@
 -	SDL_FPoint rpos{};
 -	if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
 +
@@ -176,12 +188,12 @@
 +    }
 +    SDL_FPoint rpos{};
 +    if (!SDL_RenderCoordinatesToWindow(renderer, pos.x, pos.y, &rpos.x, &rpos.y))
-@@ -1929 +1981,3 @@
+@@ -1929 +1984,3 @@
 -	const auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
 +	auto size = pixelToScreen(id, SDL_FPoint{ pos.w, pos.h });
 +    auto base = pixelToScreen(id, SDL_FPoint{0,0});
 +    size.x-=base.x;size.y-=base.y;
-@@ -1963,6 +2017,16 @@
+@@ -1963,6 +2020,16 @@
 -	if (!isConnected())
 -		return true;
 -
@@ -204,30 +216,30 @@
 +        case SDL_EVENT_TEXT_EDITING:
 +            return true; // use scancodes only; composition remains on the remote desktop
 +        case SDL_EVENT_FINGER_DOWN:
-@@ -1988,3 +2052,2 @@
+@@ -1988,3 +2055,2 @@
 -		case SDL_EVENT_MOUSE_MOTION:
 -
 -		{
 +        case SDL_EVENT_MOUSE_MOTION:
 +        {
-@@ -2007,2 +2070 @@
+@@ -2007,2 +2073 @@
 -			const auto& cev = ev.clipboard;
 -			return getClipboardChannelContext().handleEvent(cev);
 +			return true; // No automatic clipboard forwarding.
-@@ -2014 +2076,2 @@
+@@ -2014 +2079,2 @@
 -			return getInputChannelContext().handleEvent(cev);
 +			if(!getWindowForId(cev.windowID) || !desk::held.key(cev,desk::active(cev.windowID)))return true;
 +            return getInputChannelContext().handleEvent(cev);
-@@ -2108,2 +2171,3 @@
+@@ -2108,2 +2174,3 @@
 -	if (freerdp_settings_get_bool(context()->settings, FreeRDP_SmartSizing))
 -		return true;
 +    if (freerdp_settings_get_bool(context()->settings, FreeRDP_SmartSizing) ||
 +        freerdp_settings_get_bool(context()->settings, FreeRDP_DynamicResolutionUpdate))
 +        return true;
-@@ -2126 +2190 @@
+@@ -2126 +2193 @@
 -	return !dynResize && !fs && !multimon;
 +	return !multimon && (dynResize || !fs);
-@@ -2193,5 +2257,11 @@
+@@ -2193,5 +2260,11 @@
 -	gdi = context->gdi;
 -	if (!gdi_resize(gdi, freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth),
 -	                freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight)))
@@ -244,7 +256,7 @@
 +    sdl->_primary.reset();
 +    if (!gdi_resize(gdi,width,height)) return FALSE;
 +    return sdl->createPrimary();
-@@ -2456 +2526,3 @@
+@@ -2456 +2529,3 @@
 -	bool use = (dyn && enable) || smart;
 +	// Even without DISP the local renderer can scale the last usable surface.
 +    bool use = dyn || smart;
